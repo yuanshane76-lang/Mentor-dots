@@ -1,240 +1,214 @@
-# AI Teaching Skills
+# MentorSkill
 
-> Transform any LLM into your personal 1-on-1 tutor
+> AI导师技能：记忆进度、验证理解、守护目标
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Compatible: Trae](https://img.shields.io/badge/Compatible-Trae-blue)](https://trae.ai)
 [![Compatible: Claude](https://img.shields.io/badge/Compatible-Claude-orange)](https://claude.ai)
 
-A comprehensive skill set that transforms LLMs into structured, personalized teaching agents with **memory**, **strategy**, and **goal alignment**.
+一套完整的技能集，将LLM转化为结构化、个性化的教学智能体，具备**记忆**、**策略**和**目标对齐**能力。
 
 ---
 
-## 🎯 What Makes This Different?
+## 🎯 有什么不同？
 
-| Traditional LLM Teaching | With AI Teaching Skills |
+| 传统LLM教学 | 使用MentorSkill |
 |:---|:---|
-| Starts from zero every conversation | ✅ **Remembers** your progress, resumes where you left off |
-| Jumps around topics randomly | ✅ **Systematic** knowledge dependency chains |
-| Takes "I understand" at face value | ✅ **Validates** with scenario-based questions |
-| Drifts off-topic | ✅ **Guards** learning goals, prevents scope creep |
-| One-size-fits-all | ✅ **Adapts** to your background and pace |
+| 每次对话从零开始 | ✅ **记住**你的进度，从上次中断处继续 |
+| 随机跳跃话题 | ✅ **系统化**的知识依赖链 |
+| 相信"我懂了" | ✅ 用场景化问题**验证**理解 |
+| 偏离主题 | ✅ **守护**学习目标，防止范围蔓延 |
+| 一刀切 | ✅ 根据你的背景和节奏**自适应** |
 
 ---
 
-## 🚀 Quick Start
+## 🚀 快速开始
 
-### Installation
+### 安装
 
-**Option 1: Trae AI**
+**方式1: Trae AI**
 ```bash
 cp -r ai-teaching-skills/ your-project/.trae/skills/
 ```
 
-**Option 2: Claude Code**
+**方式2: Claude Code**
 ```bash
 cp -r ai-teaching-skills/ ~/.claude/skills/
 ```
 
-**Option 3: Claude Desktop**
-1. Zip the `ai-teaching-skills/` folder
-2. Settings → Capabilities → Skills → Upload
+**方式3: Claude Desktop**
+1. 压缩 `ai-teaching-skills/` 文件夹
+2. 设置 → 能力 → Skills → 上传
 
-### Start Learning
+### 开始学习
 
-Just say:
+只需说：
 ```
-"I want to learn Web development"
+"我想学习Web开发"
 ```
 
-The AI automatically:
-1. **Diagnoses** your background (2-3 questions)
-2. **Creates** your learning profile (`memory.md`)
-3. **Plans** optimal starting point
-4. **Teaches** systematically with validation
+AI自动：
+1. **诊断**你的背景（2-3个问题）
+2. **创建**你的学习档案（`memory.md`）
+3. **规划**最佳起点
+4. **系统教学**并验证理解
 
 ---
 
-## 📚 How It Works
+## 📚 工作原理
 
-### The Teaching Loop
+### 教学循环
 
 ```
-You: "I want to learn X"
+你: "我想学习X"
     ↓
-AI: [memory-init] "What's your current level?"
+AI: [memory-init] "你当前是什么水平？"
     ↓
-AI: [student-memory] Reads your profile
+AI: [student-memory] 读取你的档案
     ↓
-AI: [learning-guardian] Confirms learning goal
+AI: [learning-guardian] 确认学习目标
     ↓
-AI: [deep-inquiry] Analyzes what you need to know
+AI: [deep-inquiry] 分析你需要知道什么
     ↓
-AI: Teaches concept (following teaching_rules.md)
+AI: 教学概念（遵循teaching_rules.md）
     ↓
-AI: [concept-check] "If API returns 404, why?"
+AI: [concept-check] "如果API返回404，为什么？"
     ↓
-You: Answer the scenario question
+你: 回答场景问题
     ↓
-AI: [conversation-reflection] Updates your profile
+AI: [conversation-reflection] 更新你的档案
     ↓
-Repeat until goal achieved
+重复直到达成目标
 ```
 
-### Six Core Skills
+### 六大核心技能
 
-| Skill | Purpose | When Used |
-|-------|---------|-----------|
-| **memory-init** | Create learning profile | First-time users |
-| **student-memory** | Read existing profile | Every conversation start |
-| **learning-guardian** | Guard learning goals | Before off-topic content |
-| **deep-inquiry** | Analyze knowledge gaps | When stuck on concept |
-| **concept-check** | Verify understanding | After each concept |
-| **conversation-reflection** | Update profile | End of conversation |
+| 技能 | 用途 | 何时使用 |
+|------|------|---------|
+| **memory-init** | 创建学习档案 | 首次使用 |
+| **student-memory** | 读取现有档案 | 每次对话开始 |
+| **learning-guardian** | 守护学习目标 | 在可能偏离主题前 |
+| **deep-inquiry** | 分析知识缺口 | 卡在某个概念时 |
+| **concept-check** | 验证理解 | 每个概念后 |
+| **conversation-reflection** | 更新档案 | 对话结束时 |
 
 ---
 
-## 🎓 Learning Stages
+## 🎓 学习阶段
 
-### Stage 1: 0 → 1 (Foundation)
-**AI leads**, you follow:
-- Diagnoses starting point
-- Plans optimal path
-- Teaches systematically
-- Validates every step
+### 阶段1: 0 → 1（基础）
+**AI主导**，你跟随：
+- 诊断起点
+- 规划最优路径
+- 系统教学
+- 验证每一步
 
-### Stage 2: 1 → 10 (Growth)
-**AI assists**, you drive:
-- Answers your questions
-- Analyzes dependencies
-- Validates understanding
-- You set the pace
+### 阶段2: 1 → 10（成长）
+**AI辅助**，你主导：
+- 回答你的问题
+- 分析依赖关系
+- 验证理解
+- 你设定节奏
 
-### Stage 3: 10 → 100 (Mastery)
-**AI accompanies**, you practice:
-- Discusses problems
-- Provides feedback
-- You do the work
-- AI supports reflection
+### 阶段3: 10 → 100（精通）
+**AI陪伴**，你实践：
+- 讨论问题
+- 提供反馈
+- 你做实际工作
+- AI支持反思
 
-> **Note:** Deep mastery requires deliberate practice. AI accelerates learning but can't replace hands-on experience.
-
----
-
-## 🧠 Theoretical Foundation
-
-This framework is grounded in learning science:
-
-**Zone of Proximal Development** (Vygotsky)  
-Learning happens between "what you know" and "what you can learn with guidance". We diagnose your true level to find the optimal starting point.
-
-**Mastery Learning** (Bloom)  
-Students must master current content before progressing. We validate understanding at every step to prevent "false confidence" accumulation.
-
-**Cognitive Load Theory** (Sweller)  
-Working memory is limited. We reduce load through chunked instruction, progressive disclosure, and dependency analysis.
+> **注意：** 深度精通需要刻意练习。AI加速学习但不能替代动手实践。
 
 ---
 
-## 💡 Example: Learning Web Development
+## 🧠 理论基础
 
-**Traditional approach:**
-```
-You: "I want to learn Web dev"
-AI: "Web dev includes HTML, CSS, JS, React, Node..."
-    (30 minutes later)
-You: "I already know HTML/CSS"
-AI: "Oh... what about React?"
-You: "Know that too"
-AI: "Then what do you want to learn?"
-You: "..."
-```
+本框架基于学习科学：
 
-**With AI Teaching Skills:**
-```
-You: "I want to learn Web dev"
-AI: "What's your level?
-    - Complete beginner
-    - Know HTML/CSS
-    - Have programming experience"
-    
-You: "Know HTML/CSS, no backend experience"
+**最近发展区**（维果茨基）
+学习发生在"你知道的"和"在指导下能学会的"之间。我们诊断你的真实水平以找到最佳起点。
 
-AI: "Got it. Starting with backend.
-    
-    [Teaches API concepts]
-    
-    Validation: If frontend calls API and gets 404,
-    what are possible reasons?"
-    
-You: "Wrong endpoint or resource doesn't exist"
+**掌握学习**（布鲁姆）
+学生必须掌握当前内容才能继续。我们在每一步验证理解，防止"虚假自信"累积。
 
-AI: "Correct! Continuing..."
-    [Profile updated: API concepts ✓]
-```
-
-**Key differences:**
-- ✅ Diagnoses first, teaches second
-- ✅ No repetition of known content
-- ✅ Validates understanding
-- ✅ Remembers progress
+**认知负荷理论**（斯韦勒）
+工作记忆有限。我们通过分块教学、渐进式披露和依赖分析来减少负荷。
 
 ---
 
-## 🌍 Supported Domains
+## 💡 完整示例
 
-Works with any structured knowledge domain:
+查看 [Transformer架构学习对话](examples/transformer-learning-session.md) 了解完整的教学流程：
 
-- 💻 **Programming** - Python, JavaScript, Rust, Go
-- 🏗️ **Architecture** - Web, Distributed Systems, Cloud
-- 🛠️ **Tools** - Git, Docker, Kubernetes, AWS
-- 🧮 **Algorithms** - Data Structures, Machine Learning
-- 🎨 **Design** - UI/UX, Photography
-- 📊 **Business** - Product, Data Analysis
+- 目标确认与背景评估
+- RNN局限性讲解（传话游戏类比）
+- Self-Attention核心概念（QKV机制）
+- 场景化概念验证（"它指代谁"）
+- 位置编码教学
+- 实时进度跟踪
+
+**示例亮点：**
+- ✅ 类比教学（传话游戏→RNN，图书馆→QKV）
+- ✅ 场景化验证（指代消解测试）
+- ✅ 深度追问（澄清QK关系）
+- ✅ 错误转化（将错误回答变为教学机会）
 
 ---
 
-## 📁 Project Structure
+## 🌍 适用领域
+
+适用于任何结构化知识领域：
+
+- 💻 **编程** - Python、JavaScript、Rust、Go
+- 🏗️ **架构** - Web、分布式系统、云
+- 🛠️ **工具** - Git、Docker、Kubernetes、AWS
+- 🧮 **算法** - 数据结构、机器学习
+- 🎨 **设计** - UI/UX、摄影
+- 📊 **商业** - 产品、数据分析
+
+---
+
+## 📁 项目结构
 
 ```
 ai-teaching-skills/
-├── SKILL.md                    # Main skill definition
-├── README.md                   # This file
-├── LICENSE                     # MIT License
+├── SKILL.md                    # 主技能定义
+├── README.md                   # 本文件
+├── LICENSE                     # MIT许可证
 ├── rules/
-│   └── teaching_rules.md      # Pedagogical principles
-├── skills/                     # Individual skills
+│   └── teaching_rules.md      # 教学原则
+├── skills/                     # 独立技能
 │   ├── memory-init/
 │   ├── student-memory/
 │   ├── learning-guardian/
 │   ├── deep-inquiry/
 │   ├── concept-check/
+│   ├── progress-tracker/
 │   └── conversation-reflection/
-└── examples/                   # Sample learning profiles
-    ├── memory-web-development.md
-    └── memory-machine-learning.md
+└── examples/                   # 示例学习档案
+    └── transformer-learning-session.md
 ```
 
 ---
 
-## 🤝 Contributing
+## 🤝 贡献
 
-We welcome contributions:
+欢迎贡献：
 
-- 🐛 Bug reports
-- 💡 Feature suggestions
-- 📚 Domain-specific knowledge chains
-- 🌍 Translations
-- 📖 Documentation improvements
+- 🐛 Bug报告
+- 💡 功能建议
+- 📚 领域特定知识链
+- 🌍 翻译
+- 📖 文档改进
 
 ---
 
-## 📄 License
+## 📄 许可证
 
-[MIT License](LICENSE)
+[MIT许可证](LICENSE)
 
 ---
 
 <p align="center">
-  <i>Empowering everyone to have their personal AI tutor</i>
+  <i>让每个人都能拥有自己的AI导师</i>
 </p>

@@ -1,7 +1,7 @@
 ---
-name: "ai-teaching-skills"
-description: "A comprehensive skill set that transforms LLMs into structured, personalized teaching agents with memory, strategy, and goal alignment. Based on Zone of Proximal Development and Mastery Learning theories."
-version: "1.0.0"
+name: "MentorSkill"
+description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories."
+version: "2.0.0"
 author: "Your Name"
 license: "MIT"
 tags:
@@ -10,6 +10,7 @@ tags:
   - learning
   - tutoring
   - pedagogy
+  - mentoring
 supported-agents:
   - trae
   - claude
@@ -17,7 +18,7 @@ supported-agents:
   - any-llm-agent
 ---
 
-# AI Teaching Skills
+# MentorSkill
 
 Transform any LLM into your personal 1-on-1 tutor.
 
