@@ -7,11 +7,14 @@ description: "初始化新的学习领域。在多领域系统中，用于创建
 
 ## Purpose
 
-在多领域学习系统中，为新学习领域创建初始配置。这是添加新领域的**技术实现层**（区别于`learning-goal-manager`的管理层）。
+在多领域学习系统中，为新学习领域创建初始配置。这是添加新领域的**执行层**——`learning-goal-manager` 负责收集信息、与学生交互、更新索引；本 skill 负责具体的目录和文件创建。
 
-**When to use**:
-- `learning-goal-manager`确定要创建新领域后
-- 需要生成领域目录和初始memory文件
+**调用关系：**
+```
+[Student] → [learning-goal-manager] → [memory-init] → 创建目录和文件
+```
+
+本 skill 持有**所有领域 memory 文件的标准模板**（包括通用模板和领域特定模板），是模板的唯一权威来源。
 
 ## When to Invoke
 
@@ -159,7 +162,7 @@ mkdir memories\[domain_id]
 - 文件路径
 - 建议的下一步（填充领域特定内容）
 
-## 领域特定模板
+## 领域特定模板（预置）
 
 ### Web Development 模板
 
@@ -242,17 +245,20 @@ mkdir memories\[domain_id]
 
 ## Integration
 
+`memory-init` 是被调方，不直接与学生交互：
+
 ```
 [Student] "我想学Web开发"
     ↓
-[learning-goal-manager] 收集信息，确定domain_id
-    ↓
-[memory-init] 创建目录和初始memory文件
-    ↓
-[learning-goal-manager] 更新index.md，询问是否切换
+[learning-goal-manager]  
+    ├── 收集信息（目标、水平、优先级）
+    ├── 调用 [memory-init] 创建目录和初始文件
+    └── 更新 index.md，询问是否切换
     ↓
 [domain-switcher] 如需要，切换到新领域
 ```
+
+**关键原则：** `memory-init` 只接收参数执行创建，不直接与学生对话。所有用户交互由 `learning-goal-manager` 完成。
 
 ## Important Notes
 

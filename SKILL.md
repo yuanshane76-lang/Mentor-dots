@@ -220,9 +220,10 @@ AI accompanies:
 ## Examples
 
 See `examples/` directory:
+- `transformer-learning-session.md` - Full single-domain teaching session example
+- `multi-domain-switching-session.md` - ⭐ v3.0 Multi-domain switching session (cross-domain context restoration, independent progress tracking, dashboard overview)
 - `memory-web-development.md` - Web dev learning profile
 - `memory-machine-learning.md` - ML learning profile
-- `transformer-learning-session.md` - Full teaching session example
 
 ## File Structure
 
@@ -256,9 +257,10 @@ ai-teaching-skills/
 │   └── conversation-reflection/
 │       └── SKILL.md
 └── examples/                             # Example learning profiles
+    ├── transformer-learning-session.md
+    ├── multi-domain-switching-session.md  # ⭐ v3.0 NEW
     ├── memory-web-development.md
-    ├── memory-machine-learning.md
-    └── transformer-learning-session.md
+    └── memory-machine-learning.md
 ```
 
 ## Theoretical Foundation

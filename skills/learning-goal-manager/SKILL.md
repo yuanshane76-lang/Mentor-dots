@@ -47,18 +47,9 @@ description: "管理学习目标和领域。用于添加新学习领域、修改
 3. **当前水平** - 初学者/有基础/进阶
 4. **优先级** - P0(最高) / P1 / P2
 
-**创建领域目录和文件：**
-```
-memories/
-└── [domain-id]/
-    └── memory.md
-```
-
-**更新索引文件：**
-在 `memories/index.md` 中添加新领域条目
-
-**初始化Memory文件：**
-使用标准模板创建memory.md（参考memory-init skill）
+**执行创建：**
+1. 调用 `memory-init` 创建目录结构和初始 memory 文件（memory-init 持有标准模板和领域特定模板）
+2. 在 `memories/index.md` 中添加新领域条目
 
 #### 操作B: 列出所有目标
 
@@ -97,99 +88,6 @@ memories/
 - ✅ `transformer-llm`
 - ❌ `Web Development`
 - ❌ `machine_learning`
-
-## 新领域Memory模板
-
-```markdown
-# Learning Profile - [领域名称]
-
-> 领域ID: `[domain-id]`
-> 创建时间: [日期]
-
----
-
-## Learning Goal Statement
-
-**Primary Goal**: [学生描述的目标]
-
-**Scope Definition**:
-- ✅ In Scope: 
-  - [具体内容]
-- ❌ Out of Scope: 
-  - [排除内容]
-
-**Success Criteria**: 
-- [衡量标准]
-
-**Goal Evolution Log**:
-| Date | Change | Reason |
-|------|--------|--------|
-| [日期] | Initial goal set | Starting learning journey |
-
----
-
-## Learner Information
-- **Learning Style**: [学生偏好]
-- **Current Status**: [当前水平]
-- **Key Gaps**: [待发现]
-- **Teaching Preferences**: [待发现]
-
----
-
-## Domain Configuration
-
-**Current Domain**: [领域名称]
-
-### Domain-Specific Priorities
-- [待填充]
-
-### Concept Depth Classification
-| Level | Description | Examples |
-|-------|-------------|----------|
-| **Must Understand** | 核心概念 | [待定义] |
-| **Need to Know** | 重要细节 | [待定义] |
-| **Awareness Only** | 知道存在 | [待定义] |
-
-### Knowledge Dependency Chains
-```
-[待构建]
-```
-
----
-
-## Knowledge Graph
-
-### [主要分类]
-| Concept | Status | Notes |
-|---------|--------|-------|
-| [概念1] | ⬜ Not Started | |
-
----
-
-## Pending Questions Queue
-
-### Currently Active
-| Priority | Question | Source | Status |
-|----------|----------|--------|--------|
-
----
-
-## Learning Records
-
-| Date | Topic | Key Takeaways | Next Steps |
-|------|-------|---------------|------------|
-
----
-
-## Pending Projects Checklist
-
-- [ ] [项目1]
-
----
-
-*Learning profile created on [日期]*
-*Last updated: [日期]*
-```
 
 ## 示例对话
 

@@ -194,9 +194,10 @@ ai-teaching-skills/
 │   ├── concept-check/
 │   └── conversation-reflection/
 └── examples/                             # 示例学习档案
+    ├── transformer-learning-session.md
+    ├── multi-domain-switching-session.md  # ⭐ v3.0 多领域切换
     ├── memory-web-development.md
-    ├── memory-machine-learning.md
-    └── transformer-learning-session.md
+    └── memory-machine-learning.md
 ```
 
 ---
