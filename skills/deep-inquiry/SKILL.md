@@ -42,6 +42,63 @@ description: "When teaching a concept, performs dependency chain analysis to ide
 2. 对每个前置知识递归问同样的问题
 3. 停在已掌握的概念（查memory.md确认）
 
+---
+
+## ⭐ 关键新增：隐含知识检查
+
+### 问题背景
+
+除了显式依赖的概念，某些知识是**隐含的、容易被忽略的**，但学生可能不知道：
+- 讲Decoder输出时，需要知道"词表"是什么
+- 讲Attention计算时，需要知道"Softmax"是什么
+- 讲Embedding时，需要知道"词向量"是什么
+
+**如果不检查这些隐含知识，会导致教学断裂**（学生听不懂，但不知道哪里不懂）。
+
+### 隐含知识映射表
+
+| 当前概念 | 显式依赖 | 隐含知识（必须检查） |
+|---------|---------|-------------------|
+| Decoder输出 | Self-Attention, Cross-Attention | **词表**, **Softmax**, **Embedding** |
+| Attention计算 | QKV概念 | **矩阵乘法**, **Softmax** |
+| 位置编码 | Self-Attention | **正弦/余弦函数**（可选） |
+| 残差连接 | 深层网络 | **梯度消失**（可选） |
+| FFN输出 | Attention | **激活函数**, **非线性变换** |
+
+### 检查流程
+
+```
+准备讲解[目标概念]
+    ↓
+列出所有显式依赖（前置概念）
+    ↓
+列出所有隐含知识（查上表）
+    ↓
+查询memory.md中这些概念的状态
+    ↓
+如果有⚠️ Gap或⬜ Not Started
+    ↓
+先补这些基础概念，再讲目标概念
+```
+
+### 示例
+
+**场景**：准备讲Decoder如何输出词
+
+**检查**：
+1. 显式依赖：Self-Attention ✅, Cross-Attention ✅
+2. 隐含知识：
+   - 词表 ⬜ Not Started ← **发现缺口！**
+   - Softmax ⬜ Not Started ← **发现缺口！**
+   - Embedding ✅ Mastered
+
+**行动**：
+- 先快速确认"词表"概念（"模型认识哪些词，怎么选词输出"）
+- 再快速确认"Softmax"概念（"怎么把分数变成概率"）
+- 然后讲Decoder输出
+
+**不要假设这些基础概念学生已知！**
+
 ### Step 2: 查询memory.md
 
 读取memory.md中的：

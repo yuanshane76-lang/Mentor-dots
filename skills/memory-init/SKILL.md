@@ -1,116 +1,125 @@
 ---
 name: "memory-init"
-description: "Initializes a new learning profile (memory.md) for a student when they first start learning. Invoke when no memory.md exists or when student explicitly wants to reset their profile."
+description: "初始化新的学习领域。在多领域系统中，用于创建新的学习领域目录和memory文件。当学生想学习全新领域且该领域不存在时调用。"
 ---
 
-# Memory Initialization Skill
+# Memory Initialization Skill (Multi-Domain Version)
 
 ## Purpose
 
-Creates a new `memory.md` file for students who are just starting their learning journey. This is the **entry point** of the entire teaching framework.
+在多领域学习系统中，为新学习领域创建初始配置。这是添加新领域的**技术实现层**（区别于`learning-goal-manager`的管理层）。
 
 **When to use**:
-- Student has no existing memory.md
-- Student wants to start learning a completely new domain
-- Student wants to reset their learning profile
+- `learning-goal-manager`确定要创建新领域后
+- 需要生成领域目录和初始memory文件
 
 ## When to Invoke
 
-**CRITICAL: Must be invoked when:**
+**由 `learning-goal-manager` 在以下场景调用：**
 
-1. **First-time student** - No memory.md file exists
-2. **New domain** - Student wants to learn something unrelated to current profile
-3. **Explicit reset** - Student asks to "start over" or "reset my progress"
+1. **创建全新领域** - 学生想学习系统中不存在的新领域
+2. **重置某个领域** - 学生想清空某个领域的进度重新开始
 
-## The Initialization Process
+## 多领域系统架构
 
-### Step 1: Check for Existing Profile
-
-Before creating new profile:
 ```
-Check if memory.md exists
-├── If exists → Read it and ask: "You have an existing profile for [domain]. Create new or continue?"
-└── If not exists → Proceed with creation
+memories/
+├── index.md                    # 中央索引（由learning-goal-manager维护）
+├── [domain-1]/
+│   └── memory.md              # 领域1的学习档案
+├── [domain-2]/
+│   └── memory.md              # 领域2的学习档案
+└── ...
 ```
 
-### Step 2: Gather Essential Information
+## Initialization Process
 
-**Must collect:**
+### Step 1: 接收参数
 
-1. **Learning Goal** (Required)
-   - Ask: "What do you want to learn?"
-   - Ask: "What does success look like for you?"
-   - Document specific, measurable goal
+从 `learning-goal-manager` 接收：
+- `domain_id`: 领域ID（如 `web-development`）
+- `domain_name`: 领域显示名称（如 "Web开发"）
+- `goal`: 学习目标
+- `level`: 当前水平
+- `priority`: 优先级 (P0/P1/P2)
 
-2. **Current Level** (Required)
-   - Ask: "What's your current experience with [domain]?"
-   - Options: Complete beginner / Some basics / Intermediate / Advanced
+### Step 2: 创建目录结构
 
-3. **Learning Style** (Optional but recommended)
-   - Ask: "How do you prefer to learn?"
-   - Examples: Hands-on projects / Theory first / Mixed
+```powershell
+mkdir memories\[domain_id]
+```
 
-### Step 3: Create memory.md Structure
+### Step 3: 生成Memory文件
 
-Generate the file with this structure:
+创建 `memories/[domain_id]/memory.md`，使用模板：
 
 ```markdown
-# Learning Profile
+# Learning Profile - [领域名称]
+
+> 领域ID: `[domain-id]`
+> 创建时间: [日期]
+> 优先级: [P0/P1/P2]
+
+---
 
 ## Learning Goal Statement
 
-**Primary Goal**: [Student's goal]
+**Primary Goal**: [学生描述的目标]
 
 **Scope Definition**:
-- ✅ In Scope: [What's included]
-- ❌ Out of Scope: [What's excluded]
+- ✅ In Scope: 
+  - [待与学生确认]
+- ❌ Out of Scope: 
+  - [待与学生确认]
 
-**Success Criteria**: [How we'll know they achieved it]
+**Success Criteria**: 
+- [待定义]
 
 **Goal Evolution Log**:
 | Date | Change | Reason |
 |------|--------|--------|
-| [Today] | Initial goal set | Starting learning journey |
+| [日期] | Initial goal set | Starting learning journey |
 
 ---
 
 ## Learner Information
-- **Learning Style**: [Style preference]
-- **Current Status**: [Current level]
-- **Key Gaps**: [To be filled during learning]
-- **Teaching Preferences**: [To be discovered]
+- **Learning Style**: [待发现]
+- **Current Status**: [当前水平]
+- **Key Gaps**: [待发现]
+- **Teaching Preferences**: [待发现]
 
 ---
 
 ## Domain Configuration
 
-**Current Domain**: [Domain name]
+**Current Domain**: [领域名称]
 
 ### Domain-Specific Priorities
-[To be filled as learning progresses]
+- [待填充]
 
 ### Concept Depth Classification
 | Level | Description | Examples |
 |-------|-------------|----------|
-| **Must Understand** | Core concepts | [To be defined] |
-| **Need to Know** | Important details | [To be defined] |
-| **Awareness Only** | Know it exists | [To be defined] |
+| **Must Understand** | 核心概念 | [待定义] |
+| **Need to Know** | 重要细节 | [待定义] |
+| **Awareness Only** | 知道存在 | [待定义] |
 
 ### Common Misconceptions in This Domain
-[To be populated during teaching]
+[待填充]
 
 ### Knowledge Dependency Chains
-[To be built during teaching]
+```
+[待构建]
+```
 
 ---
 
 ## Knowledge Graph
 
-### [Domain Area 1]
+### [主要分类]
 | Concept | Status | Notes |
 |---------|--------|-------|
-| [Concept 1] | ⬜ Not Started | |
-| [Concept 2] | ⬜ Not Started | |
+| [概念1] | ⬜ Not Started | |
 
 ---
 
@@ -135,40 +144,26 @@ Generate the file with this structure:
 
 ## Pending Projects Checklist
 
-- [ ] [Project 1]
+- [ ] [项目1]
 
 ---
 
-*Learning profile created on [Date]*
-*Last updated: [Date]*
+*Learning profile created on [日期]*
+*Last updated: [日期]*
 ```
 
-### Step 4: Set Initial Expectations
+### Step 4: 返回确认
 
-After creating the file, inform the student:
+向 `learning-goal-manager` 返回：
+- 创建成功状态
+- 文件路径
+- 建议的下一步（填充领域特定内容）
 
-> "✅ Your learning profile has been created!
->
-> **Your Goal**: [Goal]
-> **Current Level**: [Level]
->
-> This profile will track:
-> - What you've learned
-> - What you're working on
-> - Questions you have
-> - Progress toward your goal
->
-> It updates automatically as we learn together. Ready to start?"
+## 领域特定模板
 
-## Template Profiles by Domain
-
-### Web Development Template
+### Web Development 模板
 
 ```markdown
-## Domain Configuration
-
-**Current Domain**: Web Development
-
 ### Domain-Specific Priorities
 - Frontend-backend communication
 - Database interactions
@@ -197,26 +192,24 @@ After creating the file, inform the student:
 | Node.js | ⬜ Not Started | |
 | Express | ⬜ Not Started | |
 | Databases | ⬜ Not Started | |
+| REST API Design | ⬜ Not Started | |
 ```
 
-### Machine Learning Template
+### Machine Learning 模板
 
 ```markdown
-## Domain Configuration
-
-**Current Domain**: Machine Learning
-
 ### Domain-Specific Priorities
 - Model training workflow
 - Feature engineering
 - Model evaluation
+- Understanding overfitting
 
 ### Concept Depth Classification
 | Level | Examples |
 |-------|----------|
-| **Must Understand** | Train/test split, cross-validation, gradient descent |
+| **Must Understand** | Train/test split, cross-validation, bias-variance |
 | **Need to Know** | Linear regression, decision trees, random forests |
-| **Awareness Only** | SVM kernels, neural architectures, hyperparameter tuning |
+| **Awareness Only** | SVM kernels, neural network architectures |
 
 ### Knowledge Graph
 
@@ -226,48 +219,44 @@ After creating the file, inform the student:
 | Supervised vs Unsupervised | ⬜ Not Started | |
 | Classification vs Regression | ⬜ Not Started | |
 | Train/Test Split | ⬜ Not Started | |
+| Cross-Validation | ⬜ Not Started | |
+| Bias-Variance Tradeoff | ⬜ Not Started | |
+
+#### Algorithms
+| Concept | Status | Notes |
+|---------|--------|-------|
+| Linear Regression | ⬜ Not Started | |
+| Logistic Regression | ⬜ Not Started | |
+| Decision Trees | ⬜ Not Started | |
+| Random Forests | ⬜ Not Started | |
 ```
 
-## Integration with Other Skills
+## 与旧版本的区别
+
+| 旧版本 (Single-Domain) | 新版本 (Multi-Domain) |
+|------------------------|----------------------|
+| 创建根目录的memory.md | 创建memories/[domain]/memory.md |
+| 管理单一学习目标 | 支持多领域并行学习 |
+| 直接与学生交互 | 由learning-goal-manager调用 |
+| 独立决策 | 接收参数，执行创建 |
+
+## Integration
 
 ```
-[memory-init] → Create initial profile
-        ↓
-[student-memory] → Read the new profile
-        ↓
-[learning-guardian] → Confirm goal is clear
-        ↓
-Begin teaching cycle
+[Student] "我想学Web开发"
+    ↓
+[learning-goal-manager] 收集信息，确定domain_id
+    ↓
+[memory-init] 创建目录和初始memory文件
+    ↓
+[learning-goal-manager] 更新index.md，询问是否切换
+    ↓
+[domain-switcher] 如需要，切换到新领域
 ```
 
 ## Important Notes
 
-- **Don't over-engineer initial profile**: Start simple, let it evolve
-- **Goal can change**: The profile is a living document
-- **Student owns the profile**: They can request modifications anytime
-- **Keep it lightweight**: Initial setup should take < 5 minutes
-
-## Quick Start Template
-
-For students who want to start immediately with minimal setup:
-
-```markdown
-# Learning Profile
-
-## Learning Goal Statement
-**Primary Goal**: [Quick goal]
-**Success Criteria**: [Quick criteria]
-
-## Learner Information
-- **Current Level**: [Level]
-- **Learning Style**: [Style]
-
-## Knowledge Graph
-| Concept | Status |
-|---------|--------|
-| [Topic 1] | ⬜ Not Started |
-| [Topic 2] | ⬜ Not Started |
-
----
-*Quick-start profile - will expand as we learn*
-```
+- **不直接与学生对话** - 只接收参数执行创建
+- **保持模板更新** - 添加新领域模板时同步更新
+- **验证参数** - 确保domain_id符合命名规范
+- **错误处理** - 目录已存在时给出提示

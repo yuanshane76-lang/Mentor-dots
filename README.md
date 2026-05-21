@@ -1,24 +1,26 @@
-# MentorSkill
+# MentorSkill v3.0
 
-> AI导师技能：记忆进度、验证理解、守护目标
+> AI导师技能：记忆进度、验证理解、守护目标、管理多领域学习
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Compatible: Trae](https://img.shields.io/badge/Compatible-Trae-blue)](https://trae.ai)
 [![Compatible: Claude](https://img.shields.io/badge/Compatible-Claude-orange)](https://claude.ai)
+[![Version: 3.0](https://img.shields.io/badge/Version-3.0-green)]()
 
-一套完整的技能集，将LLM转化为结构化、个性化的教学智能体，具备**记忆**、**策略**和**目标对齐**能力。
+一套完整的技能集，将LLM转化为结构化、个性化的教学智能体，具备**记忆**、**策略**、**目标对齐**和**多领域管理**能力。
 
 ---
 
 ## 🎯 有什么不同？
 
-| 传统LLM教学 | 使用MentorSkill |
+| 传统LLM教学 | 使用MentorSkill v3.0 |
 |:---|:---|
 | 每次对话从零开始 | ✅ **记住**你的进度，从上次中断处继续 |
 | 随机跳跃话题 | ✅ **系统化**的知识依赖链 |
 | 相信"我懂了" | ✅ 用场景化问题**验证**理解 |
 | 偏离主题 | ✅ **守护**学习目标，防止范围蔓延 |
 | 一刀切 | ✅ 根据你的背景和节奏**自适应** |
+| 只能学一个主题 | ✅ **多领域并行学习**，独立进度互不干扰 ⭐ v3.0 |
 
 ---
 
@@ -53,44 +55,65 @@ AI自动：
 3. **规划**最佳起点
 4. **系统教学**并验证理解
 
+多领域模式下，还可以：
+```
+"切换到Transformer领域"  → 无缝切换，恢复上下文
+"我学得怎么样了"         → 查看所有领域总览
+"我想再学机器学习"       → 添加新领域，并行学习
+```
+
 ---
 
 ## 📚 工作原理
 
-### 教学循环
+### 教学循环 (v3.0 多领域版)
 
 ```
-你: "我想学习X"
+对话开始
     ↓
-AI: [memory-init] "你当前是什么水平？"
+[domain-switcher] 确认/切换当前领域
     ↓
-AI: [student-memory] 读取你的档案
+[student-memory] 读取当前领域档案
     ↓
-AI: [learning-guardian] 确认学习目标
+[learning-guardian] 确认学习目标
     ↓
-AI: [deep-inquiry] 分析你需要知道什么
+[deep-inquiry] 分析知识依赖
+    ↓
+[learning-guardian] 检查对齐
     ↓
 AI: 教学概念（遵循teaching_rules.md）
     ↓
-AI: [concept-check] "如果API返回404，为什么？"
+[concept-check] 场景化验证
     ↓
-你: 回答场景问题
+通过 → [progress-tracker] 更新领域memory + 同步中央索引
+失败 → [deep-inquiry] 找缺口，重新教学
     ↓
-AI: [conversation-reflection] 更新你的档案
+[conversation-reflection] 更新档案
     ↓
-重复直到达成目标
+[multi-domain-dashboard] 可选查看总览
 ```
 
-### 六大核心技能
+### 十大核心技能
 
-| 技能 | 用途 | 何时使用 |
+#### v3.0 新增（多领域管理）
+
+| 技能 | 用途 | 触发时机 |
 |------|------|---------|
-| **memory-init** | 创建学习档案 | 首次使用 |
-| **student-memory** | 读取现有档案 | 每次对话开始 |
-| **learning-guardian** | 守护学习目标 | 在可能偏离主题前 |
-| **deep-inquiry** | 分析知识缺口 | 卡在某个概念时 |
-| **concept-check** | 验证理解 | 每个概念后 |
-| **conversation-reflection** | 更新档案 | 对话结束时 |
+| **domain-switcher** | 领域切换与上下文恢复 | 对话开始 / "切换到XX" |
+| **learning-goal-manager** | 添加/管理学习领域 | "我想学XX" |
+| **multi-domain-dashboard** | 多领域进度总览 | "我学得怎么样了" |
+| **progress-tracker** | 更新领域进度+同步索引 | concept-check通过后 |
+
+#### 核心教学技能
+
+| 技能 | 用途 | 触发时机 |
+|------|------|---------|
+| **memory-init** | 创建新领域学习档案 | 新领域创建时 |
+| **student-memory** | 读取当前领域档案 | 每次对话开始 |
+| **learning-guardian** | 守护学习目标防跑题 | 可能偏离主题前 |
+| **deep-inquiry** | 分析知识依赖链 | 学生不理解时 |
+| **concept-check** | 场景化验证理解 | 每个概念教完后 |
+| **conversation-reflection** | 对话结束更新档案 | 每次教学对话后 |
 
 ---
 
@@ -136,33 +159,14 @@ AI: [conversation-reflection] 更新你的档案
 
 ---
 
-## 💡 完整示例
-
-查看 [Transformer架构学习对话](examples/transformer-learning-session.md) 了解完整的教学流程：
-
-- 目标确认与背景评估
-- RNN局限性讲解（传话游戏类比）
-- Self-Attention核心概念（QKV机制）
-- 场景化概念验证（"它指代谁"）
-- 位置编码教学
-- 实时进度跟踪
-
-**示例亮点：**
-- ✅ 类比教学（传话游戏→RNN，图书馆→QKV）
-- ✅ 场景化验证（指代消解测试）
-- ✅ 深度追问（澄清QK关系）
-- ✅ 错误转化（将错误回答变为教学机会）
-
----
-
 ## 🌍 适用领域
 
 适用于任何结构化知识领域：
 
-- 💻 **编程** - Python、JavaScript、Rust、Go
-- 🏗️ **架构** - Web、分布式系统、云
-- 🛠️ **工具** - Git、Docker、Kubernetes、AWS
-- 🧮 **算法** - 数据结构、机器学习
+- 💻 **编程** - Python、JavaScript、Rust、Go、Java
+- 🏗️ **架构** - Web、分布式系统、云、数据仓库
+- 🛠️ **工具** - Git、Docker、Kubernetes、AWS、Hadoop
+- 🧮 **算法** - 数据结构、机器学习、大模型
 - 🎨 **设计** - UI/UX、摄影
 - 📊 **商业** - 产品、数据分析
 
@@ -172,20 +176,26 @@ AI: [conversation-reflection] 更新你的档案
 
 ```
 ai-teaching-skills/
-├── SKILL.md                    # 主技能定义
-├── README.md                   # 本文件
-├── LICENSE                     # MIT许可证
+├── SKILL.md                              # 主技能定义
+├── README.md                             # 本文件
+├── INSTALL.md                            # 安装指南
+├── LICENSE                               # MIT许可证
 ├── rules/
-│   └── teaching_rules.md      # 教学原则
-├── skills/                     # 独立技能
-│   ├── memory-init/
-│   ├── student-memory/
+│   └── teaching_rules.md                # 教学原则 (v3.0)
+├── skills/                               # 独立技能 (10个)
+│   ├── domain-switcher/                  # ⭐ v3.0 新增
+│   ├── learning-goal-manager/            # ⭐ v3.0 新增
+│   ├── multi-domain-dashboard/           # ⭐ v3.0 新增
+│   ├── progress-tracker/                 # 多领域版
+│   ├── memory-init/                      # 多领域版
+│   ├── student-memory/                   # 多领域版
 │   ├── learning-guardian/
 │   ├── deep-inquiry/
 │   ├── concept-check/
-│   ├── progress-tracker/
 │   └── conversation-reflection/
-└── examples/                   # 示例学习档案
+└── examples/                             # 示例学习档案
+    ├── memory-web-development.md
+    ├── memory-machine-learning.md
     └── transformer-learning-session.md
 ```
 
@@ -206,6 +216,25 @@ ai-teaching-skills/
 ## 📄 许可证
 
 [MIT许可证](LICENSE)
+
+---
+
+## 版本历史
+
+**v3.0 (多领域管理)**:
+- 新增 domain-switcher、learning-goal-manager、multi-domain-dashboard
+- 更新 student-memory、progress-tracker、memory-init 支持多领域
+- 新增中央索引 (`memories/index.md`)
+- 新增跨领域引用支持
+
+**v2.0 (进度追踪)**:
+- 新增 progress-tracker
+- 强化 deep-inquiry 教学顺序管理
+- 新增 concept-check "一次一个概念" 约束
+
+**v1.0 (初始版本)**:
+- 6个核心教学技能
+- 基于 memory.md 的学习档案
 
 ---
 

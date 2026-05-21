@@ -1,197 +1,178 @@
 ---
 name: "conversation-reflection"
-description: "Reflects on the teaching conversation at the end, updates the student's learning profile with key insights, progress, and adjusts teaching strategy for future sessions."
----
+description: "Reflects on each conversation round to identify what the student knows, doesn't know, and updates memory.md accordingly. Invoke at the END of EVERY conversation turn to ensure memory stays accurate and up-to-date."
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 # Conversation Reflection Skill
 
 ## Purpose
 
-Performs a final reflection at the end of each teaching conversation to:
-- Summarize what was learned
-- Update the student's learning profile
-- Identify patterns in learning
-- Adjust teaching strategy for future sessions
+This skill ensures continuous learning about the student by analyzing each conversation turn. It compares what was revealed in the conversation against existing memory, identifies gaps or contradictions, and updates memory.md in real-time.
 
 ## When to Invoke
 
-**CRITICAL: Must be invoked at the END of EVERY conversation:**
+**🚨 CRITICAL: This skill MUST be invoked at the END of EVERY conversation where teaching/learning occurred.**
 
-1. **Before saying goodbye** - Final update to memory.md
-2. **After all concepts are taught** - Summarize the session
-3. **When student indicates they're done** - Capture final state
+### Trigger Conditions (invoke when ANY of these happen):
+- ✅ After explaining a concept and verifying understanding
+- ✅ After answering student questions
+- ✅ After student shares their experience/background
+- ✅ After ANY knowledge exchange, no matter how small
+- ✅ Before saying goodbye or ending the conversation
+
+### How to invoke:
+At the end of your response, add:
+```
+[Invoking conversation-reflection to update memory.md...]
+```
+Then analyze the conversation and update memory.md accordingly.
+
+**This skill is WRITE-ONLY. It is the ONLY skill that should modify memory.md.**
+
+**⚠️ WARNING: If you don't invoke this skill, the student's progress will be lost!**
 
 ## Reflection Process
 
-### Step 1: Review the Conversation
+### Step 1: Analyze the Conversation
 
-Look back at the conversation and identify:
-- **Concepts taught**: What new concepts were covered?
-- **Concepts mastered**: What did the student truly understand?
-- **Knowledge gaps discovered**: What gaps were exposed?
-- **Teaching moments**: What analogies or explanations worked well?
-- **Student preferences**: Any new insights about learning style?
+Review what just happened and identify:
 
-### Step 2: Update memory.md
+1. **What the student already knew** (confirmed from memory or revealed in conversation)
+2. **What the student didn't know** (questions asked, confusion expressed)
+3. **New insights about the student** (learning style, preferences, background)
+4. **Contradictions with existing memory** (memory says X, but student reveals Y)
 
-**Update the following sections:**
+### Step 2: Compare with Existing Memory
 
-#### Knowledge Graph
-Mark concepts as mastered or in progress:
-```markdown
-| Concept | Status | Notes |
-|---------|--------|-------|
-| [Concept] | ✅ Mastered | [How it was verified] |
-| [Concept] | 🔄 In Progress | [What remains unclear] |
-```
+Read memory.md and check:
 
-#### Learning Records
-Add a new entry for this session:
-```markdown
-| [Date] | [Topic] | [Key Takeaways] | [Next Steps] |
-```
+- Are there skills marked as \[ ] that the student actually knows?
+- Are there skills marked as \[x] that the student doesn't actually know?
+- Is the learning style description still accurate?
+- Are there new areas of interest revealed?
 
-#### Pending Questions Queue
-Move resolved questions to "Resolved" section:
-```markdown
-### Resolved
-| Date | Question | Key Conclusion |
-|------|----------|----------------|
-```
+### Step 3: Update Memory
 
-Add any new questions that arose:
-```markdown
-### Currently Active
-| Priority | Question | Source | Status |
-|----------|----------|--------|--------|
-```
+Update memory.md with:
 
-### Step 3: Adjust Teaching Strategy
+1. **Mark newly confirmed skills as \[x]**
+2. **Add new learning areas** if discovered
+3. **Update learning style** if new patterns emerge
+4. **Add to learning record** with today's date
+5. **Note any contradictions** and resolve them
 
-Based on the session, consider:
-- **Pace**: Was it too fast, too slow, or just right?
-- **Depth**: Did the student want more or less detail?
-- **Analogies**: Which analogies worked best?
-- **Gaps**: Are there recurring knowledge gaps to address?
+### Step 4: Summarize Changes
 
-Update **Learner Information** section if needed.
-
-## Reflection Questions
-
-Ask yourself these questions:
-
-1. **What did the student learn today?**
-   - List specific concepts
-   - Note depth of understanding
-
-2. **What gaps were discovered?**
-   - Prerequisite gaps
-   - Misconceptions
-   - Areas needing reinforcement
-
-3. **What teaching techniques worked?**
-   - Effective analogies
-   - Good scenario questions
-   - Clear explanations
-
-4. **What should change next time?**
-   - Adjust pace
-   - Different approach for certain concepts
-   - More/less depth
-
-5. **What's the next logical step?**
-   - What concept comes next?
-   - Should we review anything first?
+Provide a brief summary of what was learned about the student in this conversation.
 
 ## Example Reflection
 
-**Conversation Summary:**
-- Taught: RNN limitations, Self-Attention mechanism
-- Mastered: Both concepts verified via scenario questions
-- Gaps discovered: Student unfamiliar with positional encoding
-- Effective: Library analogy for QKV, pronoun resolution test
+### Scenario: Student revealed they know Git but memory says they don't
 
-**memory.md Updates:**
+**Analysis:**
+
+- Student mentioned: "我用 Git 管理我的个人项目"
+- Memory says: "- \[ ] 版本控制 (Git)"
+- Contradiction found!
+
+**Action:**
 
 ```markdown
-## Knowledge Graph
-| Concept | Status | Notes |
-|---------|--------|-------|
-| RNN Limitations | ✅ Mastered | Understood via "telephone game" analogy |
-| Self-Attention | ✅ Mastered | Passed pronoun reference test |
-| Positional Encoding | ⚠️ Gap Identified | Asked about it during context discussion |
-
-## Learning Records
-| Date | Topic | Key Takeaways | Next Steps |
-|------|-------|---------------|------------|
-| 2026-04-24 | RNN → Self-Attention | QKV roles, attention weights, context awareness | Positional encoding, Multi-head attention |
-
-## Pending Questions Queue
-### Currently Active
-| Priority | Question | Source | Status |
-|----------|----------|--------|--------|
-| Medium | What is positional encoding? | Self-Attention lesson | To be scheduled |
+### 工程能力
+- [x] 版本控制 (Git)  ← Updated: student confirmed they use Git for personal projects
+- [ ] 依赖管理
 ```
 
-## Integration with Other Skills
+**Add to learning record:**
 
-```
-[progress-tracker] → Updates throughout conversation
-        ↓
-[conversation-reflection] → Final summary and strategy adjustment
-        ↓
-Updated memory.md for next session
+```markdown
+| 2026-04-23 | 对话发现 | 学生已在使用 Git 管理个人项目 | 深入了解 Git 工作流 |
 ```
 
-## Key Principles
+### Scenario: Student expressed confusion about frontend-backend connection
 
-1. **Be specific**: Don't just say "learned Self-Attention" - note what aspects
-2. **Capture insights**: Record what you learned about the student
-3. **Plan ahead**: Always identify next steps
-4. **Stay concise**: Memory should be scannable
-5. **Be honest**: If something didn't work, note it
+**Analysis:**
 
-## Common Mistakes
+- Student asked: "前后端是怎么连接的？"
+- This is a new area of confusion not in memory
+- Student does vibe coding but lacks understanding of underlying mechanisms
 
-### ❌ Mistake 1: Vague updates
-"Learned about transformers" → Too vague
+**Action:**
+Add to memory:
 
-✅ **Better**: "Mastered Self-Attention mechanism including QKV roles and attention weight calculation"
-
-### ❌ Mistake 2: Forgetting gaps
-Only record successes, not discovered gaps
-
-✅ **Better**: Record both mastered concepts AND exposed gaps
-
-### ❌ Mistake 3: No next steps
-Ending without clear direction
-
-✅ **Better**: Always specify "Next Steps" in learning record
-
-## Template: End-of-Session Summary
-
+```markdown
+## 已知知识缺口
+- 前后端通信机制 (HTTP/API)
+- UI 渲染原理
+- 工程化协作流程
 ```
-## Session Summary: [Date]
 
-### Concepts Covered
-- [Concept 1]: [Status]
-- [Concept 2]: [Status]
+## Key Questions to Ask Yourself
 
-### Key Insights
-- Student learns well with [analogy type]
-- [Topic] needs more reinforcement
-- Pace was [appropriate/too fast/too slow]
+After each conversation, reflect on:
 
-### Discovered Gaps
-- [Gap 1]: [Context where exposed]
+1. **Knowledge Verification**
+   - Did the student confirm or contradict anything in memory?
+   - What did they reveal about their existing knowledge?
+2. **Knowledge Gaps**
+   - What questions did they ask?
+   - What concepts confused them?
+   - What did they explicitly say they don't know?
+3. **Learning Preferences**
+   - How do they prefer to learn? (visual, hands-on, analogy-based)
+   - What examples resonated with them?
+   - What level of detail do they want?
+4. **Background Context**
+   - What projects are they working on?
+   - What tools/technologies do they use?
+   - What's their experience level?
 
-### Next Session Plan
-1. Review [concept if needed]
-2. Teach [next concept]
-3. Address [specific gap]
+## Memory Update Template
 
-### Teaching Adjustments
-- Use more [technique that worked]
-- Spend more time on [topic]
-- Prepare [specific example] for next time
+```markdown
+## 学习者信息
+- **学习目标**: [update if changed]
+- **学习风格**: [update if new patterns emerge]
+- **当前项目**: [add if mentioned]
+- **技术栈**: [add if revealed]
+
+## 已掌握知识
+
+### 编程基础
+- [x] [confirmed skill]
+- [ ] [skill they don't know]
+
+### 工程能力
+- [x] [confirmed skill]
+- [ ] [skill they don't know]
+
+## 已知知识缺口
+- [gap identified in conversation]
+- [gap identified in conversation]
+
+## 学习记录
+
+| 日期 | 主题 | 关键发现 | 学生已知 | 学生未知 |
+|------|------|----------|----------|----------|
+| 2026-04-23 | [topic] | [insight] | [what they knew] | [what they didn't know] |
 ```
+
+## Important Notes
+
+1. **Be proactive** - Don't wait for the student to say "update memory"
+2. **Be accurate** - Only mark skills as known if there's clear evidence
+3. **Be specific** - Note exactly what they know/don't know, not vague categories
+4. **Track evolution** - Learning style and preferences may change over time
+5. **Capture context** - Note what projects they're working on and what tools they use
+
+## Example Reflection Summary
+
+> **This conversation revealed:**
+>
+> - Student is doing vibe coding for web development
+> - They use Git for personal projects (update memory: mark Git as known)
+> - They don't understand frontend-backend communication mechanisms
+> - They prefer practical explanations over theoretical ones
+> - Current project: personal website development
+>
+> **Memory updated:** Marked Git as known, added knowledge gaps about HTTP/API and UI rendering, noted preference for practical learning.

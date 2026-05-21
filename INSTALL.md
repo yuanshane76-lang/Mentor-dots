@@ -45,20 +45,40 @@ The AI should:
 
 If this happens, the skills are working correctly!
 
+### Multi-Domain Features (v3.0)
+
+To verify multi-domain support:
+```
+"I also want to learn Machine Learning"
+```
+
+The AI should:
+1. Create a separate domain profile
+2. Maintain independent progress for each domain
+3. Allow switching between domains
+
 ## File Structure After Installation
 
 ```
 .trae/skills/ai-teaching-skills/
-├── SKILL.md                    # Main skill definition
-├── README.md                   # Documentation
-├── LICENSE                     # MIT License
-├── INSTALL.md                  # This file
+├── SKILL.md                              # Main skill definition (v3.0)
+├── README.md                             # Documentation
+├── LICENSE                               # MIT License
+├── INSTALL.md                            # This file
 ├── rules/
-│   └── teaching_rules.md      # Core teaching principles
-├── skills/                     # Individual skills
-│   ├── memory-init/
+│   └── teaching_rules.md                # Core teaching principles (v3.0)
+├── skills/                               # Individual skills (10 total)
+│   ├── domain-switcher/                  # ⭐ v3.0 NEW
 │   │   └── SKILL.md
-│   ├── student-memory/
+│   ├── learning-goal-manager/            # ⭐ v3.0 NEW
+│   │   └── SKILL.md
+│   ├── multi-domain-dashboard/           # ⭐ v3.0 NEW
+│   │   └── SKILL.md
+│   ├── progress-tracker/                 # Multi-Domain Version
+│   │   └── SKILL.md
+│   ├── memory-init/                      # Multi-Domain Version
+│   │   └── SKILL.md
+│   ├── student-memory/                   # Multi-Domain Version
 │   │   └── SKILL.md
 │   ├── learning-guardian/
 │   │   └── SKILL.md
@@ -68,9 +88,10 @@ If this happens, the skills are working correctly!
 │   │   └── SKILL.md
 │   └── conversation-reflection/
 │       └── SKILL.md
-└── examples/                   # Example learning profiles
+└── examples/                             # Example learning profiles
     ├── memory-web-development.md
-    └── memory-machine-learning.md
+    ├── memory-machine-learning.md
+    └── transformer-learning-session.md
 ```
 
 ## Troubleshooting
@@ -87,3 +108,8 @@ If this happens, the skills are working correctly!
 ### Skills not triggering
 - Make sure to mention learning/teaching keywords
 - Try: "I want to learn..." or "Teach me..."
+
+### Domain switching not working
+- Ensure `memories/index.md` exists and has correct structure
+- Verify all 10 skill directories exist
+- Check that NEW v3.0 skills (domain-switcher, learning-goal-manager, multi-domain-dashboard) are installed

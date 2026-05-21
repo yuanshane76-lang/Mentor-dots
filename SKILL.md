@@ -1,7 +1,7 @@
 ---
 name: "MentorSkill"
-description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories."
-version: "2.0.0"
+description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories. v3.0 adds multi-domain learning management."
+version: "3.0.0"
 author: "Your Name"
 license: "MIT"
 tags:
@@ -11,6 +11,7 @@ tags:
   - tutoring
   - pedagogy
   - mentoring
+  - multi-domain
 supported-agents:
   - trae
   - claude
@@ -18,9 +19,9 @@ supported-agents:
   - any-llm-agent
 ---
 
-# MentorSkill
+# MentorSkill v3.0
 
-Transform any LLM into your personal 1-on-1 tutor.
+Transform any LLM into your personal 1-on-1 tutor with multi-domain learning management.
 
 ## Overview
 
@@ -29,6 +30,8 @@ This skill set equips AI agents with structured teaching capabilities based on e
 - **Zone of Proximal Development** (Vygotsky) - Find the optimal learning starting point
 - **Mastery Learning** (Bloom) - Ensure true understanding before progressing
 - **Cognitive Load Theory** (Sweller) - Reduce mental overhead through chunked instruction
+
+**v3.0 NEW**: Multi-domain learning management - track progress across multiple subjects independently.
 
 ## What It Does
 
@@ -39,6 +42,7 @@ This skill set equips AI agents with structured teaching capabilities based on e
 | Takes your "I understand" at face value | ✅ Validates understanding with scenario-based questions |
 | Drifts off-topic (Web dev → Fourier transforms) | ✅ Guards learning goals, alerts on deviations |
 | One-size-fits-all depth | ✅ Adapts depth and path to your background |
+| Can only learn one subject at a time | ✅ **Multi-domain**: learn multiple subjects in parallel, independent progress tracking ⭐ v3.0 |
 
 ## Quick Start
 
@@ -76,46 +80,36 @@ The AI will automatically:
 
 ## Skill Components
 
-This package includes 6 interconnected skills:
+This package includes 10 interconnected skills:
 
-### 1. memory-init
-**Purpose:** Initialize learning profile for new students  
-**When to use:** First-time users or when switching domains  
-**Files:** `skills/memory-init/SKILL.md`
+### v3.0 New: Multi-Domain Skills
 
-### 2. student-memory
-**Purpose:** Read existing learning profile  
-**When to use:** At the start of every conversation  
-**Files:** `skills/student-memory/SKILL.md`
+| Skill | Purpose | When to Use |
+|-------|---------|-------------|
+| **domain-switcher** | Switch between learning domains, restore context | At conversation start / when switching topics |
+| **learning-goal-manager** | Add/manage learning domains and goals | "I want to learn X" |
+| **multi-domain-dashboard** | Show progress overview across all domains | "How am I doing?" |
+| **progress-tracker** | Update domain-specific progress and sync index | After concept-check passes |
 
-### 3. learning-guardian
-**Purpose:** Monitor alignment with learning goals  
-**When to use:** Before explaining potentially off-topic concepts  
-**Files:** `skills/learning-guardian/SKILL.md`
+### Core Teaching Skills
 
-### 4. deep-inquiry
-**Purpose:** Analyze knowledge dependency chains  
-**When to use:** When student doesn't understand a concept  
-**Files:** `skills/deep-inquiry/SKILL.md`
+| Skill | Purpose | When to Use |
+|-------|---------|-------------|
+| **memory-init** | Initialize learning profile for new domains | When starting a new domain |
+| **student-memory** | Read current domain's learning profile | At the start of every conversation |
+| **learning-guardian** | Monitor alignment with learning goals | Before explaining potentially off-topic concepts |
+| **deep-inquiry** | Analyze knowledge dependency chains | When student doesn't understand a concept |
+| **concept-check** | Verify true understanding vs. false confidence | After teaching each concept |
+| **conversation-reflection** | Update learning profile after session | End of each conversation |
 
-### 5. concept-check
-**Purpose:** Verify true understanding vs. false confidence  
-**When to use:** After teaching each concept  
-**Files:** `skills/concept-check/SKILL.md`
-
-### 6. conversation-reflection
-**Purpose:** Update learning profile after session  
-**When to use:** End of each conversation  
-**Files:** `skills/conversation-reflection/SKILL.md`
-
-## Teaching Workflow
+## Teaching Workflow (v3.0 Multi-Domain)
 
 ```
-New Learner
+Conversation Start
     ↓
-[memory-init] Create initial profile
+[domain-switcher] Confirm/Switch active domain
     ↓
-[student-memory] Read profile
+[student-memory] Read current domain profile
     ↓
 [learning-guardian] Confirm learning goal
     ↓
@@ -127,15 +121,24 @@ Teach concept (following teaching_rules.md)
     ↓
 [concept-check] Verify understanding
     ↓
-If passed → Continue to next concept
+If passed → [progress-tracker] Update domain memory + sync index
 If failed → Return to [deep-inquiry]
     ↓
 [conversation-reflection] Update profile
+    ↓
+[multi-domain-dashboard] Optional overview
     ↓
 Loop until goal achieved
 ```
 
 ## Core Mechanisms
+
+### Multi-Domain Management (v3.0)
+- **Central Index**: `memories/index.md` tracks all domains
+- **Independent Progress**: Each domain has its own memory file
+- **Context Switching**: Switch domains without losing progress
+- **Dashboard Overview**: See all learning progress at a glance
+- **Cross-Domain References**: Compare concepts across domains
 
 ### Progressive Disclosure
 Skills load information only when needed:
@@ -144,7 +147,8 @@ Skills load information only when needed:
 - **Level 3:** Additional resources (loaded on demand)
 
 ### Memory Management
-- `memory.md` serves as persistent learning档案
+- `memories/[domain]/memory.md` serves as persistent learning档案 per domain
+- `memories/index.md` serves as central index
 - Tracks: goals, progress, knowledge gaps, preferences
 - Enables continuity across conversations
 
@@ -157,33 +161,36 @@ Prevents knowledge scope creep:
 ### Dependency Analysis
 Finds true knowledge gaps:
 - Analyzes prerequisite chains
-- Identifies missing foundations
+- Identifies missing foundations (including hidden knowledge)
 - Plans optimal learning paths
+- Strictly maintains teaching order
 
 ### Understanding Validation
 Distinguishes true understanding from false confidence:
 - Scenario-based questions (not "Do you understand?")
 - Application-level probes
 - Identifies "I kinda get it" warning signs
+- **One Concept at a Time** constraint
 
 ## Teaching Rules
 
-Core pedagogical principles in `rules/teaching_rules.md`:
+Core pedagogical principles in `rules/teaching_rules.md` (v3.0 Multi-Domain):
 
-- **Student-centered:** Pace determined by understanding, not content volume
-- **Concept granularity:** Maximum 3 core points per concept
-- **Analogy-first:** Explain unfamiliar concepts with familiar scenarios
-- **Misconception alerts:** Proactively correct common errors
-- **False confidence detection:** Recognize "I more or less understand" signals
+- **Multi-domain context**: Domain switching, progress coordination
+- **Student-centered**: Pace determined by understanding, not content volume
+- **Concept granularity**: Maximum 3 core points per concept
+- **Analogy-first**: Explain unfamiliar concepts with familiar scenarios
+- **Misconception alerts**: Proactively correct common errors
+- **False confidence detection**: Recognize "I more or less understand" signals
 
 ## Supported Domains
 
 Works with any domain having clear knowledge structures:
 
-- 💻 Programming (Python, JavaScript, Rust, Go)
-- 🏗️ System Architecture (Web, Distributed Systems, Cloud)
-- 🛠️ Tools (Git, Docker, Kubernetes, AWS)
-- 🧮 Algorithms (Data Structures, Machine Learning)
+- 💻 Programming (Python, JavaScript, Rust, Go, Java)
+- 🏗️ System Architecture (Web, Distributed Systems, Cloud, Data Warehouse)
+- 🛠️ Tools (Git, Docker, Kubernetes, AWS, Hadoop)
+- 🧮 Algorithms (Data Structures, Machine Learning, LLMs)
 - 🎨 Design (UI/UX, Photography)
 - 📊 Business (Product Management, Data Analysis)
 
@@ -215,19 +222,30 @@ AI accompanies:
 See `examples/` directory:
 - `memory-web-development.md` - Web dev learning profile
 - `memory-machine-learning.md` - ML learning profile
+- `transformer-learning-session.md` - Full teaching session example
 
 ## File Structure
 
 ```
 ai-teaching-skills/
-├── SKILL.md                          # This file - main entry point
-├── README.md                         # Human-readable documentation
+├── SKILL.md                              # This file - main entry point
+├── README.md                             # Human-readable documentation
+├── INSTALL.md                            # Installation guide
+├── LICENSE                               # MIT License
 ├── rules/
-│   └── teaching_rules.md            # Core pedagogical principles
-├── skills/                           # Individual skills
-│   ├── memory-init/
+│   └── teaching_rules.md                # Core pedagogical principles (v3.0)
+├── skills/                               # Individual skills (10 total)
+│   ├── domain-switcher/                  # ⭐ v3.0 NEW
 │   │   └── SKILL.md
-│   ├── student-memory/
+│   ├── learning-goal-manager/            # ⭐ v3.0 NEW
+│   │   └── SKILL.md
+│   ├── multi-domain-dashboard/           # ⭐ v3.0 NEW
+│   │   └── SKILL.md
+│   ├── progress-tracker/                 # Multi-Domain Version
+│   │   └── SKILL.md
+│   ├── memory-init/                      # Multi-Domain Version
+│   │   └── SKILL.md
+│   ├── student-memory/                   # Multi-Domain Version
 │   │   └── SKILL.md
 │   ├── learning-guardian/
 │   │   └── SKILL.md
@@ -237,10 +255,10 @@ ai-teaching-skills/
 │   │   └── SKILL.md
 │   └── conversation-reflection/
 │       └── SKILL.md
-├── examples/                         # Example learning profiles
-│   ├── memory-web-development.md
-│   └── memory-machine-learning.md
-└── LICENSE                           # MIT License
+└── examples/                             # Example learning profiles
+    ├── memory-web-development.md
+    ├── memory-machine-learning.md
+    └── transformer-learning-session.md
 ```
 
 ## Theoretical Foundation
@@ -253,6 +271,24 @@ Students must master current content before progressing. `concept-check` ensures
 
 **Cognitive Load Theory** (Sweller)  
 Working memory is limited. The framework reduces load through chunked instruction, progressive disclosure, and knowledge dependency analysis.
+
+## Version History
+
+**v3.0 (Multi-Domain)**:
+- New: domain-switcher, learning-goal-manager, multi-domain-dashboard skills
+- Updated: student-memory, progress-tracker, memory-init for multi-domain support
+- New: Central index (`memories/index.md`) coordination
+- New: Domain-independent progress tracking
+- New: Cross-domain reference support
+
+**v2.0 (Progress Tracking)**:
+- New: progress-tracker skill
+- Enhanced: deep-inquiry with strict teaching order
+- Enhanced: concept-check with One Concept at a Time constraint
+
+**v1.0 (Initial Release)**:
+- 6 core teaching skills
+- memory.md based learning profiles
 
 ## Contributing
 
@@ -271,4 +307,4 @@ MIT License - See LICENSE file
 This skill set is designed to work with:
 - ✅ Trae AI
 - ✅ Claude Code
--
+- ✅ Claude Desktop

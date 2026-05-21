@@ -1,84 +1,82 @@
 ---
 name: "progress-tracker"
-description: "实时跟踪和更新学生学习进度。在concept-check通过后立即调用，将已掌握概念标记到memory.md中。"
+description: "在多领域系统中更新学习进度。根据当前活跃领域，更新对应领域的memory.md和中央索引。在concept-check通过后立即调用。"
 ---
 
-# Progress Tracker Skill
+# Progress Tracker (Multi-Domain Version)
 
 ## Purpose
 
-解决教学过程中**memory更新滞后**的问题。在确认学生掌握某个概念后，**立即**更新memory.md，确保后续教学能准确反映学生的知识状态。
+在多领域学习系统中，将学习进度更新到正确的领域档案，并同步中央索引。
 
 ## When to Invoke
 
 **CRITICAL: 必须在以下场景调用：**
 
-1. **concept-check通过后** - 学生确认理解当前概念
-2. **发现新的知识缺口** - 学生暴露出不理解的概念
-3. **学生主动表示学会了某概念** - 即使不是当前教学内容
-4. **对话结束前** - 确保本次对话的所有进度都被记录
+1. **concept-check通过后** - 更新当前领域的知识图谱
+2. **发现新的知识缺口** - 添加到当前领域待学习队列
+3. **学生主动表示学会** - 标记为已掌握
+4. **对话结束前** - 确保进度被记录
+5. **领域状态变化** - 如完成一个里程碑
 
-## 更新流程
+## Multi-Domain Update Process
 
-### Step 1: 确定更新内容
+### Step 1: 确定当前领域
 
-从对话中提取：
-- **已掌握概念**: 通过concept-check的概念
-- **新发现缺口**: 学生不理解的概念
-- **误解纠正**: 纠正的错误认知
+读取 `memories/index.md` 获取 `current_active_domain`
 
-### Step 2: 更新memory.md
+### Step 2: 更新领域Memory
 
-**必须更新的字段：**
+更新 `memories/[domain]/memory.md`：
+- 知识图谱状态
+- 学习记录
+- 待解决问题
 
+### Step 3: 同步中央索引
+
+如有需要，更新 `memories/index.md`：
+- 领域进度百分比
+- 最后更新时间
+- 里程碑完成状态
+
+### Step 4: 验证一致性
+
+确保index和domain memory中的信息一致
+
+## 更新类型
+
+### 类型A: 概念掌握
+
+**触发**: concept-check通过
+
+**更新内容**:
 ```markdown
 ## Knowledge Graph
+### [分类]
 | Concept | Status | Notes |
 |---------|--------|-------|
-| [概念A] | ✅ Mastered | [理解程度/备注] |
-| [概念B] | 🔄 In Progress | [当前状态] |
-| [概念C] | ⬜ Not Started | [待学习] |
+| [概念名] | ✅ Mastered | 通过[测试方式]验证 |
 ```
 
-**同时更新：**
-- **学习记录表** - 记录本次学习的内容
-- **待学习项目清单** - 添加新发现的知识缺口
-
-### Step 3: 验证更新
-
-更新后检查：
-- [ ] 概念状态是否正确标记
-- [ ] 学习记录是否包含关键收获
-- [ ] 新发现的知识缺口是否已添加
-
-## 更新模板
-
-### 模板1: 概念掌握
-
+**同时添加**:
 ```markdown
-## Knowledge Graph
-### [领域]
-| Concept | Status | Notes |
-|---------|--------|-------|
-| [概念名] | ✅ Mastered | 学生通过[测试方式]验证理解 |
-```
-
-同时添加学习记录：
-```markdown
+## Learning Records
 | [日期] | [概念名] | [关键理解点] | [下一步] |
 ```
 
-### 模板2: 发现知识缺口
+### 类型B: 发现知识缺口
 
+**触发**: 学生暴露不理解
+
+**更新内容**:
 ```markdown
 ## Knowledge Graph
-### [领域]
 | Concept | Status | Notes |
 |---------|--------|-------|
-| [概念名] | ⚠️ Gap Identified | 在[场景]中暴露出不理解 |
+| [概念名] | ⚠️ Gap Identified | 在[场景]中暴露 |
 ```
 
-同时添加到待学习清单：
+**同时添加**:
 ```markdown
 ## Pending Questions Queue
 ### Currently Active
@@ -87,109 +85,101 @@ description: "实时跟踪和更新学生学习进度。在concept-check通过�
 | High | [具体问题] | [概念名] | 待解决 |
 ```
 
-## 关键原则
+### 类型C: 里程碑完成
 
-### 1. 即时性
-- concept-check通过后**立即**更新
-- 不要等待对话结束再批量更新
-- 每次更新后，后续教学要参考最新memory
+**触发**: 完成重要阶段
 
-### 2. 准确性
-- 只标记**确实掌握**的概念
-- 对于部分理解的概念，标记为🔄 In Progress
-- 记录具体的理解程度，不要笼统写"已掌握"
+**更新index.md**:
+```markdown
+## 领域详情
 
-### 3. 完整性
-- 不仅记录学会了什么，还要记录**如何验证**的
-- 记录学生的**典型误解**，供未来参考
-- 记录**教学偏好**（如喜欢的类比方式）
-
-## 与concept-check的集成
-
-```
-[concept-check] 验证概念理解
-       ↓
-   如果通过
-       ↓
-[progress-tracker] 立即更新memory
-       ↓
-   标记概念为✅ Mastered
-   添加学习记录
-       ↓
-继续下一个概念
+### [domain-id]
+- **关键里程碑**:
+  - [x] 已完成里程碑
+  - [ ] 下一个里程碑
 ```
 
-## 示例
+### 类型D: 领域进度更新
 
-### 示例1: 学生掌握Self-Attention
+**触发**: 定期或重大进展
 
-**对话中：**
-- 学生通过场景测试，正确理解Self-Attention机制
+**更新index.md**:
+```markdown
+| 领域ID | 领域名称 | 状态 | 优先级 | 进度 | 最后更新 |
+|--------|----------|------|--------|------|----------|
+| [id] | [名称] | 🟢 活跃 | P0 | [新%] | [日期] |
+```
 
-**立即更新memory：**
+## 更新检查清单
+
+### 必须更新
+- [ ] 知识图谱中的概念状态
+- [ ] 学习记录表
+- [ ] 最后更新时间
+
+### 视情况更新
+- [ ] 中央索引中的进度百分比
+- [ ] 里程碑完成状态
+- [ ] 待学习项目清单
+- [ ] 待解决问题队列
+
+### 验证项
+- [ ] index.md和domain memory一致
+- [ ] 日期格式统一
+- [ ] 状态标记正确
+
+## 与旧版本的区别
+
+| 旧版本 (Single-Domain) | 新版本 (Multi-Domain) |
+|------------------------|----------------------|
+| 更新单一memory.md | 更新对应领域的memory.md |
+| 无需考虑领域上下文 | 需要读取index确定当前领域 |
+| 独立文件操作 | 需要同步中央索引 |
+| 简单路径 | 动态构建文件路径 |
+
+## Integration Flow
+
+```
+[concept-check通过]
+    ↓
+[progress-tracker] 确定当前领域
+    ↓
+更新 memories/[domain]/memory.md
+    ↓
+同步更新 memories/index.md
+    ↓
+[继续教学]
+```
+
+## 示例更新
+
+### 场景: 学生掌握Self-Attention
+
+**当前领域**: transformer-llm
+
+**更新1 - 领域Memory**:
 ```markdown
 ## Knowledge Graph
 ### Transformer核心
 | Concept | Status | Notes |
 |---------|--------|-------|
-| Self-Attention | ✅ Mastered | 通过"它指代谁"场景测试，理解QKV机制和上下文感知 |
+| Self-Attention | ✅ Mastered | 通过指代消解场景测试，理解QKV三角色 |
+
+## Learning Records
+| 2026-04-24 | Self-Attention | 理解QKV三角色、注意力权重计算 | 学习位置编码 |
 ```
 
-**添加学习记录：**
+**更新2 - 中央索引**:
 ```markdown
-| 2026-04-24 | Self-Attention | 理解QKV三角色、注意力权重计算、上下文感知能力 | 学习多头注意力 |
+| 领域ID | 领域名称 | 状态 | 优先级 | 进度 | 最后更新 |
+|--------|----------|------|--------|------|----------|
+| transformer-llm | Transformer与大模型 | 🟢 活跃 | P0 | 45% | 2026-04-24 |
 ```
 
-### 示例2: 发现学生对位置编码不熟悉
+## Important Notes
 
-**对话中：**
-- 解释上下文敏感时，学生问"位置编码是什么"
-- 暴露知识缺口
-
-**立即更新memory：**
-```markdown
-## Knowledge Graph
-### Transformer核心
-| Concept | Status | Notes |
-|---------|--------|-------|
-| 位置编码 | ⚠️ Gap Identified | 在解释上下文敏感时暴露，学生不熟悉此概念 |
-```
-
-**添加到待学习队列：**
-```markdown
-## Pending Questions Queue
-### Currently Active
-| Priority | Question | Source | Status |
-|----------|----------|--------|--------|
-| Medium | 位置编码是什么？为什么需要它？ | Self-Attention讲解 | 待安排 |
-```
-
-## 常见错误
-
-### ❌ 错误1: 延迟更新
-等到对话结束才更新memory，导致中间教学失去上下文。
-
-### ❌ 错误2: 过度标记
-学生只是"似乎理解"就标记为Mastered，没有通过concept-check验证。
-
-### ❌ 错误3: 遗漏缺口
-学生暴露出的不理解没有记录，下次还会遇到同样问题。
-
-### ✅ 正确做法
-- concept-check后立即更新
-- 只标记验证通过的概念
-- 所有知识缺口都要记录
-
-## 集成到Rules
-
-在teaching_rules.md的执行流程中，progress-tracker应该在：
-- concept-check之后
-- 进入下一个概念之前
-
-修改后的流程：
-```
-[concept-check] Verify understanding
-       ↓
-If passed → [progress-tracker] Update memory → Continue to next concept
-If failed → [deep-inquiry] Find gap, re-teach
-```
+- **确定领域后再更新** - 避免更新到错误的领域
+- **保持索引同步** - index.md是总览，必须及时更新
+- **记录验证方式** - 说明通过什么测试确认掌握
+- **更新后验证** - 检查文件是否正确更新
+- **支持批量更新** - 对话结束时可批量更新多个概念
