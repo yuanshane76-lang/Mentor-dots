@@ -26,6 +26,10 @@
 
 ## 🚀 快速开始
 
+### 按课件陪学
+
+用 [课程 PPT 陪学](skills/course-ppt-tutor/README.md) 在聊天里跟着老师的 PPT 或 PDF 学习。它沿用 MentorSkill 的续学、目标对齐和小步讲解，按课件和已有计划推进。带上课件说“从上次停的位置继续”，或者说“我想自己做原题”。这个 Skill 可以单独安装。
+
 ### 安装
 
 **方式1: Trae AI**
@@ -182,7 +186,8 @@ ai-teaching-skills/
 ├── LICENSE                               # MIT许可证
 ├── rules/
 │   └── teaching_rules.md                # 教学原则 (v3.0)
-├── skills/                               # 独立技能 (10个)
+├── skills/                               # 10 个核心技能和课件陪学
+│   ├── course-ppt-tutor/                  # 可单独安装的课件陪学
 │   ├── domain-switcher/                  # ⭐ v3.0 新增
 │   ├── learning-goal-manager/            # ⭐ v3.0 新增
 │   ├── multi-domain-dashboard/           # ⭐ v3.0 新增

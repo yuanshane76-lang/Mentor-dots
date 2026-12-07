@@ -1,12 +1,14 @@
 # Installation Guide
 
+For the standalone course slide tutoring skill, follow the [Course PPT Tutor installation instructions](skills/course-ppt-tutor/README.md#安装到-codex).
+
 ## Quick Install
 
 ### For Trae AI
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-repo/ai-teaching-skills.git
+git clone https://github.com/yuanshane76-lang/Mentorskill.git ai-teaching-skills
 
 # Copy to your project's .trae/skills/ directory
 cp -r ai-teaching-skills/ your-project/.trae/skills/
@@ -16,7 +18,7 @@ cp -r ai-teaching-skills/ your-project/.trae/skills/
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-repo/ai-teaching-skills.git
+git clone https://github.com/yuanshane76-lang/Mentorskill.git ai-teaching-skills
 
 # Copy to global skills directory
 cp -r ai-teaching-skills/ ~/.claude/skills/
@@ -67,7 +69,9 @@ The AI should:
 ├── INSTALL.md                            # This file
 ├── rules/
 │   └── teaching_rules.md                # Core teaching principles (v3.0)
-├── skills/                               # Individual skills (10 total)
+├── skills/                               # Core skills and course slide tutoring
+│   ├── course-ppt-tutor/                  # Standalone course slide tutoring
+│   │   └── SKILL.md
 │   ├── domain-switcher/                  # ⭐ v3.0 NEW
 │   │   └── SKILL.md
 │   ├── learning-goal-manager/            # ⭐ v3.0 NEW

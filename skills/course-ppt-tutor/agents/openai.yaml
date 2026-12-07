@@ -1,0 +1,4 @@
+interface:
+  display_name: "课程 PPT 陪学"
+  short_description: "沿着老师课件从上次停处续讲，在聊天里读图表、拆解卡点和练习原题"
+  default_prompt: "用 $course-ppt-tutor 陪我学这份课件，按老师的页序一次讲一个小点。"

@@ -1,8 +1,8 @@
 ---
 name: "MentorSkill"
-description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories. v3.0 adds multi-domain learning management."
+description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories. Includes multi-domain learning management and course slide tutoring in chat."
 version: "3.0.0"
-author: "Your Name"
+author: "yuanshane76-lang"
 license: "MIT"
 tags:
   - education
@@ -46,6 +46,10 @@ This skill set equips AI agents with structured teaching capabilities based on e
 
 ## Quick Start
 
+### Course Slide Tutoring
+
+When a learner wants to study a specific course deck in chat or resume an existing slide-tutoring session, follow [Course PPT Tutor](skills/course-ppt-tutor/SKILL.md) for that session. It carries over the learner’s goal, progress and one-concept pacing. The course deck and the learner’s plan set the sequence. This workflow takes precedence over learning-profile setup, dependency-based ordering, mandatory concept checks and automatic progress writes during slide tutoring.
+
 ### 1. Installation
 
 **For Trae:**
@@ -80,7 +84,7 @@ The AI will automatically:
 
 ## Skill Components
 
-This package includes 10 interconnected skills:
+This package includes 10 interconnected skills and [Course PPT Tutor](skills/course-ppt-tutor/README.md), which can also be installed on its own.
 
 ### v3.0 New: Multi-Domain Skills
 
@@ -235,7 +239,9 @@ ai-teaching-skills/
 ├── LICENSE                               # MIT License
 ├── rules/
 │   └── teaching_rules.md                # Core pedagogical principles (v3.0)
-├── skills/                               # Individual skills (10 total)
+├── skills/                               # Core skills and course slide tutoring
+│   ├── course-ppt-tutor/                  # Standalone course slide tutoring
+│   │   └── SKILL.md
 │   ├── domain-switcher/                  # ⭐ v3.0 NEW
 │   │   └── SKILL.md
 │   ├── learning-goal-manager/            # ⭐ v3.0 NEW
