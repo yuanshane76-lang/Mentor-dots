@@ -167,6 +167,7 @@ class CourseBuilder:
                 check(j.route["revision"]==self.status()["revision"],"模型设置已变化，请重新预览。")
                 if graph is None:
                     return
+                graph.pop("automatic",None)
                 room.setdefault("studyOrder",{})["before"] = order(graph)
                 stamp = syllabus.store(db,j.course,room,ids,graph)
                 # Only retire an unconfirmed proposal. Never replace the live timetable.

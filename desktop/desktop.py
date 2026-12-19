@@ -43,7 +43,11 @@ class Desktop(Studio):
         self._delivery={}
         self._grants={}
         self._grants_lock=threading.Lock()
-        self._cfg=self._school.call()["settings"]
+        from preparation import Teacher
+        self._teacher=Teacher(self._school,self.model_status,self._sender,lambda:self._quitting)
+        restored=self._school.call()
+        self._teacher.recover(restored)
+        self._cfg=restored["settings"]
         self._focused=False
         self._bar=None
 
@@ -83,6 +87,18 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op=="_prepare":
+                raise ValueError("内部操作")
+            quick=(op=="enroll" and a.get("quick") is True) or op in ("retryPreparation","prepareExisting")
+            if quick:
+                route=self.model_status()
+                online=(not self._sample and bool(route["model"]) and
+                        route["revision"]==a.get("modelRevision"))
+                if op=="retryPreparation" and not online:
+                    raise ValueError("模型设置已变化，请检查当前服务。")
+                request=a.get("cloud") is True or op=="retryPreparation"
+                a=dict(a,cloud=request and online,localReason=(
+                    "模型配置已变更，本次仅在本机处理。" if request and not online else ""))
             if op=="openModels":
                 spawn(self._open,"main",None,"modelSettings")
                 return {}
@@ -260,6 +276,9 @@ class Desktop(Studio):
                             self._windows["study"].evaluate_js("void act('load')")
                 with self._grants_lock:self._grants.clear()
             else:state=self._school.call(op,a)
+            if quick and a["cloud"]:
+                owner=state["selected"]
+                spawn(self._teacher.run,owner,state["rooms"][owner],route)
             if op!="get":self._last=state["selected"]
             if op=="visit":spawn(self._open,"study",k,a)
             self._cfg=state["settings"]

@@ -47,7 +47,7 @@ async function run(op,a={},close=true){
    k=r.selected;syncComposer(r.rooms[k],true)
    dismiss()
   }
-  if(['quiz','reviewPoint','visit','select','resume','lesson','teachPoint','reflect','draft','approve','reject'].includes(op))dismiss()
+  if(['quiz','reviewPoint','visit','select','resume','lesson','startPrepared','teachPoint','reflect','draft','approve','reject'].includes(op))dismiss()
   if(op==='answer'&&a.id)delete answerDrafts[a.id]
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
   S=r;paint(true);if(op==='sample')info('正在打开独立示例课…')
@@ -61,6 +61,12 @@ async function selectRoom(id){
  await run('seen',{k:id});$('msg').focus()
 }
 function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.modelRevision,s.startup])}
+async function pollRooms(){
+ try{await refresh()}finally{
+  const running=S&&Object.values(S.rooms).some(r=>r.preparation?.phase==='running')
+  setTimeout(pollRooms,running?900:2600)
+ }
+}
 async function refresh(){
  if(busy||pending||dirty||$('modal').open)return
  let id=tag, r=await rpc('get')
@@ -77,6 +83,7 @@ const av=(id,size=37)=>face(identity(id).avatar,size)
 function stateOf(id){
  const r=S.rooms[id]
  if(r.archive)return '已归档'
+ if(r.preparation?.phase==='running')return '正在制定教学计划…'
  if(r.mute)return '已静音'
  if(S.watch?.k===id)return S.watch.paused?'跟课已暂停':'正在跟课'
  if(id==='home')return S.proposal?'在等你确认调整':'统筹学习时间和考试节点'
@@ -87,8 +94,8 @@ function stateOf(id){
 function person(id){
  const r=S.rooms[id],last=r.messages.at(-1),{name,role}=identity(id),state=stateOf(id)
  const time=last?(last.at.startsWith(S.today)?last.at.slice(11,16):last.at.slice(5,10)):''
- const snippet=r.quiz?r.quiz.q:last?.text||state
- return `<button class="person ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc(name+' · '+role+' · '+state)}">
+ const snippet=r.preparation?.phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:last?.text||state
+ return `<button class="person ${r.preparation?.phase==='running'?'planning':''} ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc(name+' · '+role+' · '+state)}">
   ${av(id,49)}<span class="pinfo"><span class="pname"><b>${esc(name)}</b><span>${esc(role)}</span><time>${time}</time></span>
   <span class="subline"><span class="state">${esc(state)}</span><span class="snip">${esc(snippet)}</span></span></span></button>`
 }
@@ -143,7 +150,7 @@ function welcome(){
  return `<div class="hero sheet welcome" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
   <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
   <h2>今天想从哪门课开始？</h2>
-  <p>拖入同一门课的 PDF 或 PPTX。老师会从课件里挑出一个知识点，陪你练到能独立作答。</p>
+  <p>拖入同一门课的 PDF 或 PPTX，老师会整理知识点、安排学习计划。考试时间可以稍后再填。</p>
   <div class="quick">${btn('导入课件','enroll()','Plus','p')}${btn('先试一道题','trySample()','Play','pill')}</div>
   <small>示例课在独立窗口中运行，关闭即清除，不影响你的记录。</small>
   ${btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link')}</div>`
@@ -163,9 +170,16 @@ function thread(scroll){
   const last=i===c.messages.length-1
   if(!prev||prev.slice(0,10)!==m.at.slice(0,10)||Date.parse(m.at)-Date.parse(prev)>1800000) html+=stampFor(m.at)
   prev=m.at
+  if(m.preparation&&m.preparation===c.preparation?.id){
+   html+=message(preparationCard(c.preparation))
+   continue
+  }
   if(m.mine){html+=`<div class="mine">${esc(m.text)}</div>`;continue}
   let extra=m.reason?`<small>${esc(m.reason)}</small>`:''
   if(last&&!q&&!p&&!first&&action)extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('知识体系','courseMap()','BookMarked','pill'):''):''}</div>`
+  if(last&&!home&&!q&&!c.archive&&!c.preparation&&c.ids.length&&c.outline?.mode!=='wiki'&&!c.outline?.checked&&!S.sample&&m.action==='read'){
+   extra+=existingPlanAction()
+  }
   html+=message(`<div class="bodyText">${esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
@@ -271,4 +285,4 @@ document.addEventListener('keydown',e=>{
  }
 })
 window.addEventListener('resize',()=>{if(innerWidth>760)$('app').classList.remove('mobile');resizeInput()})
-window.addEventListener('pywebviewready',async()=>{await refresh();setInterval(refresh,2600)})
+window.addEventListener('pywebviewready',async()=>{await refresh();setTimeout(pollRooms,900)})

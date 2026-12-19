@@ -38,14 +38,15 @@ async function courseMap(reset=false){
  const title=esc(c.name)
  dialog(wiki?'课程 Wiki · 知识网络':'课程知识体系',`<div class="syllabus">
  <div class="syllabusTop"><div><strong>${title}</strong><small>${files.length} 份材料　${pages} 页　·　${nodes.length} ${wiki?'个知识点':'条本地候选'}　${shared} 个跨材料　${g.edges.length} 条学习顺序</small></div>
- <div class="mapButtons">${nodes.length?btn('全课网络','showNetwork()','','pill'):''}${wiki&&!data.archive?btn('编辑','openBuilder(true)','','pill'):''}${!S.sample&&!data.archive&&files.length?btn(wiki?'重新备课':'AI 备课','openBuilder()','','p'):''}</div></div>
+ <div class="mapButtons">${nodes.length?btn('全课网络','showNetwork()','','pill'):''}${wiki&&!data.archive?btn('编辑','openBuilder(true)','','pill'):''}${!S.sample&&!data.archive&&files.length&&c.preparation?.phase!=='running'?btn(wiki?'重新备课':'手动备课','openBuilder()','','p'):''}</div></div>
+ ${!wiki&&!S.sample&&!c.preparation&&!data.archive&&files.length&&!c.outline?.checked?existingPlanAction():''}
  ${routeHead(syllabusView)}
  ${warnings.length?`<details class="mapNotice"><summary>${warnings.length} 条需核对的解析或术语提示</summary>${warnings.map(w=>`<small>${esc(w)}</small>`).join('')}</details>`:''}
  <div class="mapFilters"><input id="topicSearch" type="search" placeholder="查术语、英文别名或原句" aria-label="查知识点" oninput="filterTopics()">
  <select id="mapFile" aria-label="筛选课件" onchange="filterTopics()"><option value="">全部课件</option>${files.map((d,i)=>`<option value="${d.id}">${i+1} · ${esc(d.name)}</option>`).join('')}</select>
  <select id="mapType" aria-label="筛选关联" onchange="filterTopics()"><option value="">全部知识点</option><option value="shared">跨材料</option><option value="link">有先修关系</option><option value="ai">有概念解释</option><option value="due">到期复测</option><option value="learn">待验证</option></select></div>
  <div class="mapGrid"><div id="topicList" aria-label="知识点目录"></div><article id="topicDetail" aria-live="polite"></article></div>
- <div class="prepFoot"><small>${wiki?('已确认 · '+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${wiki||g.audits?.length||reviewed?btn('恢复本地索引','resetMap()','','pill'):''}</div>
+ <div class="prepFoot"><small>${wiki?((g.automatic?'自动备课 · ':'已确认 · ')+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${wiki||g.audits?.length||reviewed?btn('恢复本地索引','resetMap()','','pill'):''}</div>
  ${g.audits?.length?`<details class="exchange"><summary>AI 校订记录 · 最近 ${g.audits.length} 批</summary>${g.audits.map((a,i)=>`<small>第 ${i+1} 批 · 学科老师提出 ${a.proposed} 条，教研复核否决 ${a.vetoed} 条，本地校验拒绝 ${a.rejected} 条。保留短释 ${a.noted} 条、合并 ${a.merged} 组、加入先修 ${a.added} 条。</small>`).join('')}</details>`:''}
  </div>`)
  filterTopics()
@@ -92,7 +93,7 @@ function topicDetail(i,count=12){
  el.innerHTML=`<small>知识点　/　${n.shared} 份材料　·　${n.refs.length} 处原页</small><h2>${esc(n.label)}</h2>
  ${n.aliases.length?`<p class="altNames">${esc(n.aliases.join('　/　'))}</p>`:''}
  ${topicNetwork(v,n,edges)}
- ${n.summary?`<div class="mapNote"><b>${esc(n.goal)}</b><p>${esc(n.summary)}</p><small>${n.edited?'已手动编辑':'经确认的备课稿'} · ${esc(n.chapter)}</small></div>`:''}
+ ${n.summary?`<div class="mapNote"><b>${esc(n.goal)}</b><p>${esc(n.summary)}</p><small>${n.edited?'已手动编辑':n.local?'本地原页':v.graph.automatic?'AI 自动备课 · 可编辑':'经确认的备课稿'} · ${esc(n.chapter)}</small></div>`:''}
  ${n.note?`<div class="mapNote">${esc(n.note.summary)}<small>AI 短释 · 待核对　依据「${esc(n.note.quote)}」</small></div>`:''}
  ${edges.map(e=>{
   const pre=e.after===n.id,t=v.topics.get(pre?e.before:e.after)

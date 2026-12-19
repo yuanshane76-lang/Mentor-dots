@@ -32,17 +32,89 @@ function prefs(){
  let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'离线学习')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}`)
 }
 function enroll(append=false,files=[]){
+ if(busy||pending)return
  batch=[]
- const used=Object.values(S.rooms).flatMap(r=>r.ids),available=Object.keys(S.docs).filter(id=>!used.includes(id))
- dialog(append?'追加到 '+c.name:'创建学科老师',`${append?'':field('课程名称','subject')+field('老师称呼（留空自动分配）','teacherName')+avatarPicker(1+(Object.keys(S.rooms).length-1)%4)}<div class="card tone" ondragover="event.preventDefault()" ondrop="event.preventDefault();addFiles(event.dataTransfer.files)">拖入同科课件或选择文件<input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)"><small>支持多份 PPTX、PDF。自动按文件名排序，建立可回查原页的中英知识体系。图片页会先尝试本机 OCR。</small></div><div id="queue"></div>${available.length?'<b>关联已有材料</b>'+available.map(i=>`<label><input type="checkbox" name="existing" value="${i}"> ${esc(S.docs[i].name)}</label>`).join(''):''}<select id="goal"><option value="auto">自动 · 课件逐点 / 论文速览</option><option value="points">逐点学习</option><option value="overview">论文速览</option><option value="exam">考前自测</option><option value="custom">自定义</option></select><input id="custom" placeholder="自定义目标时填写"><small>已有材料保留原目标和进度。追加后重新核对术语与引用，来源变化的 AI 校订需重做。</small>${btn(append?'确认追加':'创建老师','upload('+append+')','Plus','p')}`)
+ const used=new Set(Object.values(S.rooms).flatMap(r=>r.ids))
+ const available=Object.keys(S.docs).filter(id=>!used.has(id))
+ const identity=append?'':`<label>课程名称<input id="subject" maxlength="40" placeholder="根据文件名自动填写" oninput="quickSummary()"></label>
+  <label>老师称呼<input id="teacherName" maxlength="12" placeholder="自动分配"></label>
+  ${avatarPicker(1+(Object.keys(S.rooms).length-1)%4)}`
+ const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])"> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
+ dialog(append?'追加到 '+c.name:'上传课件',`<div id="quickImport">
+  <label class="quickDrop" for="file" ondragover="event.preventDefault()" ondrop="event.preventDefault();addFiles(event.dataTransfer.files)">
+   ${ico('FolderOpen',25)}<b>拖入课件，或点击选择</b><small>同一门课可多选 PDF、PPTX</small>
+   <input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)" aria-label="选择课件">
+  </label>
+  <div id="queue" aria-live="polite"></div>
+  ${field('考试时间（选填）','quickExam',append?c.exam||'':'','datetime-local')}
+  <details id="quickMore"><summary>更多选项<span id="quickSummary" class="cut"></span></summary>
+   <div class="quickOptions">${existing}${identity}
+    <label>学习目标<select id="goal" onchange="$('custom').hidden=this.value!=='custom'"><option value="auto">自动 · 课件逐点 / 论文速览</option><option value="points">逐点学习</option><option value="overview">论文速览</option><option value="exam">考前自测</option><option value="custom">自定义</option></select></label>
+    <input id="custom" hidden maxlength="400" placeholder="输入学习目标" aria-label="自定义学习目标">
+   </div>
+  </details>
+  <div class="quickActions">
+   <div class="quickRoute"><small id="quickNotice"></small><label for="quickLocal"><input type="checkbox" id="quickLocal">仅本地</label></div>
+   <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定教学计划</button>
+  </div>
+ </div>`)
+ const form=$('quickImport')
+ form.owner=append?k:'home'
+ form.originRoom=k
+ form.appending=append
+ function setRoute(current){
+  const {model,providerLabel}=current,online=!!model&&!current.sample
+  form.online=online
+  form.modelRevision=current.modelRevision
+  $('quickLocal').checked=!online
+  $('quickLocal').disabled=!online
+  $('quickLocal').onchange=()=>{
+   $('quickNotice').textContent=$('quickLocal').checked?'仅在本机解析和排课。':`本次所选课件正文将发送给 ${providerLabel} · ${model}，按量计费。`
+  }
+  $('quickLocal').onchange()
+ }
+ form.setRoute=setRoute
+ setRoute(S)
  addFiles(files)
 }
+function courseNameFromFiles(names,rooms){
+ if(!names.length)return ''
+ const stems=names.map(n=>n.replace(/\.[^.]+$/,'').trim()||'新课程')
+ const clean=s=>s.replace(/^[-_.\s、]+|[-_.\s、]+$/g,'')
+ const titles=stems.map(s=>clean(s.replace(/^(?:第\s*)?\d+\s*[章节讲](?:\s*[-_.、])?|^\d+[-_.、\s]+/u,'')))
+ let shared=titles[0]
+ for(const title of titles.slice(1)){
+  let n=0
+  while(n<shared.length&&shared[n]===title[n])n++
+  shared=shared.slice(0,n)
+ }
+ const common=clean(shared.replace(/(?:第\s*\d*|\d+)[章节讲]?\s*$/u,''))
+ const title=clean(titles[0].replace(/(?:第\s*\d+\s*[章节讲]|[-_\s]+\d+).*$/u,''))
+ const base=Array.from(common.length>=2&&titles.length>1?common:title||titles[0]||stems[0]).slice(0,40)
+ const used=new Set(Object.values(rooms).map(r=>r.name))
+ let name=base.join('')
+ for(let i=2;used.has(name);i++){
+  const suffix=`（${i}）`
+  name=base.slice(0,40-suffix.length).join('')+suffix
+ }
+ return name
+}
+function quickSummary(){
+ const selected=document.querySelectorAll('#quickImport [name=existing]:checked').length
+ $('quickSummary').textContent=[$('subject')?.value.trim(),selected?'已关联 '+selected+' 份':''].filter(Boolean).join(' · ')
+ $('quickSubmit').disabled=!batch.length&&!selected
+}
 function addFiles(fs){
- if(busy)return
+ if(busy||!$('quickImport'))return
  batch.push(...Array.from(fs).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true,sensitivity:'base'})))
- if($('file'))$('file').value=''
- if($('subject')&&!$('subject').value&&batch.length)$('subject').value=batch[0].name.replace(/\.[^.]+$/,'').replace(/[-_ ]*第?\d+[章节讲]?.*$/,'').trim()||batch[0].name.split('.')[0]
- $('queue').innerHTML=(batch.length?`<small>${batch.length} 份文件 · 可调整讲次顺序</small>`:'')+batch.map((f,i)=>`<div class="batchRow"><span class="cut" title="${esc(f.name)}">${i+1}　${esc(f.name)}</span>${i?btn('上移','moveDeck('+i+',-1)','','pill'):''}${i<batch.length-1?btn('下移','moveDeck('+i+',1)','','pill'):''}${btn('移除','batch.splice('+i+',1);addFiles([])','','pill')}</div>`).join('')
+ $('file').value=''
+ const subject=$('subject')
+ if(subject&&(!subject.value.trim()||subject.value===subject.dataset.suggested)){
+  const names=batch.map(f=>f.name).concat(Array.from(document.querySelectorAll('[name=existing]:checked'),el=>S.docs[el.value].name))
+  subject.value=subject.dataset.suggested=courseNameFromFiles(names,S.rooms)
+ }
+ quickSummary()
+ $('queue').innerHTML=(batch.length>1?`<small>${batch.length} 份课件</small>`:'')+batch.map((f,i)=>`<div class="batchRow"><span class="cut" title="${esc(f.name)}">${i+1}　${esc(f.name)}</span>${i?btn('上移','moveDeck('+i+',-1)','','pill'):''}${i<batch.length-1?btn('下移','moveDeck('+i+',1)','','pill'):''}${btn('移除','batch.splice('+i+',1);addFiles([])','','pill')}</div>`).join('')
 }
 function moveDeck(i,step){
  if(busy)return
@@ -50,58 +122,82 @@ function moveDeck(i,step){
 }
 async function lib(op,a){let r=await pywebview.api.library(op,a);if(r.error)throw Error(r.error);return r.value}
 async function upload(append){
- if(busy||pending)return
- const owner=append?k:'home',name=$('subject')?.value.trim(),ids=Array.from(document.querySelectorAll('[name=existing]:checked'),x=>x.value)
- const errors=[],omitted=[],reused=[],failed=[]
- if(!append&&(!name||name.length>40||Object.values(S.rooms).some(r=>r.name===name)))return info('请填写 40 字以内且未使用的课程名，或在原课程中追加。')
+ const form=$('quickImport')
+ if(busy||pending||!form||!$('modal').open||form.appending!==append||form.originRoom!==k)return
+ const owner=form.owner,subject=$('subject'),ids=Array.from(form.querySelectorAll('[name=existing]:checked'),x=>x.value)
+ const errors=[],omitted=[],loaded=[]
+ if(!batch.length&&!ids.length)return info('请选择课件。')
+ const autoName=subject&&(!subject.value.trim()||subject.value===subject.dataset.suggested)
+ const name=subject?.value.trim()
+ const exam=$('quickExam'),date=exam.value
+ if(!exam.reportValidity())return
  const opts={goal:$('goal').value,custom:$('custom').value.trim(),minutes:30,start:S.today}
- if(opts.goal==='custom'&&!opts.custom)return info('请先填写自定义学习目标。')
- busy=true
- const elements=$('modal').querySelectorAll('button,select,input')
- elements.forEach(x=>x.disabled=true)
+ if(opts.goal==='custom'&&!opts.custom){
+  $('quickMore').open=true;$('custom').hidden=false;$('custom').focus()
+  return info('请填写自定义学习目标，或选择自动。')
+ }
+ const args={k:owner,ids,nickname:$('teacherName')?.value.trim()||'',avatar:+($('avatarIndex')?.value||0),
+             quick:true,cloud:form.online&&!$('quickLocal').checked,modelRevision:form.modelRevision}
+ if(date&&(!append||date!==exam.defaultValue))args.exam=date
+ const elements=Array.from($('modal').querySelectorAll('button:enabled,select:enabled,input:enabled'))
  const spinner=msg=>{$('err').textContent='';$('queue').innerHTML=`<div id="uploadStatus" role="status">${esc(msg)}</div>`}
+ busy=true;status()
+ elements.forEach(x=>x.disabled=true)
  try{
   if(!(await flushDraft()))return
   const current=await rpc('get')
+  if(args.cloud&&current.modelRevision!==args.modelRevision){
+   form.setRoute(current)
+   return info('模型已切换，请核对上方服务后再上传。')
+  }
   const owners=new Map(Object.entries(current.rooms).flatMap(([room,r])=>r.ids.map(id=>[id,room])))
+  if(ids.some(id=>!current.docs[id]||owners.has(id)))return info('所选材料已变更，请重新打开上传窗口。')
+  const associated=ids.map(id=>current.docs[id].name)
+  if(!append){
+   args.name=name
+   if(!autoName&&(Array.from(name).length>40||Object.values(current.rooms).some(r=>r.name===name))){
+    $('quickMore').open=true
+    return info('请在更多选项里修改课程名称，或在同名课程中追加。')
+   }
+  }
+  $('quickMore').open=false
   for(const [i,f] of batch.entries()){
    let transfer=''
    try{
     if(!f.size||f.size>104857600)throw Error('文件为空或超过 100 MB')
-    if(!/\.(pdf|pptx)$/i.test(f.name))throw Error('请到学习空间用云解析导入旧版 PPT，或另存为 PPTX。')
+    if(!/\.(pdf|pptx)$/i.test(f.name))throw Error('请另存为 PDF 或 PPTX。')
     const prefix=`${i+1} / ${batch.length}　${f.name}`
     for(let n=0;n<f.size;n+=524288){
      if(n%4194304===0)spinner(prefix+' · 读取 '+Math.floor(100*n/f.size)+'%')
      const str=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(Error('无法读取文件'));r.readAsDataURL(f.slice(n,n+524288))})
      transfer=await lib('chunk',{segment:str,first:!n,transfer,offset:n})
     }
-    spinner(prefix+' · 提取正文，检查图片页')
+    spinner(prefix+' · 正在读取课件')
     const r=await lib('import',{name:f.name,opts,transfer,size:f.size})
     const assigned=owners.get(r.id)
     if(assigned||ids.includes(r.id)){
      omitted.push(f.name+' · '+(assigned?'已归入「'+current.rooms[assigned].name+'」':'本批重复文件'))
      continue
     }
-    if(r.duplicate)reused.push(f.name+' · 复用库内计划与原目标，未重新解析')
+    loaded.push(f.name)
     ids.push(r.id)
    }catch(e){
     if(transfer)await lib('discardUpload',{transfer}).catch(()=>{})
-    errors.push(f.name+' · '+e.message);failed.push(f)
+    errors.push(f.name+' · '+e.message)
    }
   }
   if(!ids.length){info([...omitted,...errors].join('；')||'请选择材料');return}
-  spinner('整理 '+ids.length+' 份材料的知识点、别名与原页…')
-  await run('enroll',{k:owner,name,ids,nickname:$('teacherName')?.value||'',avatar:+($('avatarIndex')?.value||0)})
-  if($('modal').open&&$('queue'))return
-  batch=[]
-  if(errors.length||omitted.length||reused.length){
-   batch=failed
-   dialog('导入结果',`<b>已关联 ${ids.length} 份 · 跳过 ${omitted.length} 份 · 失败 ${errors.length} 份</b>${[...errors,...omitted,...reused].map(t=>'<small>'+esc(t)+'</small>').join('')}${failed.length?btn('仅重试失败文件','enroll(true,batch)'):''}${btn('课程知识体系','courseMap()','BookOpen','p')}${btn('设置学习节点','course()')}`)
-  }else if(!append)course()
-  else await courseMap()
+  if(!form.isConnected||form.originRoom!==k||!$('modal').open)return
+  if(autoName)args.name=courseNameFromFiles([...loaded,...associated],current.rooms)
+  spinner('课件已接收，正在交给老师…')
+  await run('enroll',{...args,notes:[...omitted,...errors]})
+  if(!$('modal').open)batch=[]
  }finally{
   busy=false;status();elements.forEach(x=>x.disabled=false)
-  if($('queue'))addFiles([])
+  if(form.isConnected&&$('modal').open){
+   $('quickLocal').disabled=!form.online
+   addFiles([])
+  }
  }
 }
 

@@ -13,6 +13,8 @@ import teaching as tutor
 import faculty
 import syllabus
 import study_route
+import preparation
+import wiki_append
 from availability import parse as parse_message
 
 def token():
@@ -40,6 +42,13 @@ def say(c,body,mine=False,action="",reason=""):
     c["messages"].append(dict(text=body,mine=mine,at=clock(datetime.now()),action=action,reason=reason))
     if not mine:
         c["unread"]+=1
+
+def prepare_message(c, added, docs, version, args):
+    prep=preparation.begin(c,added,docs,version,args)
+    say(c,preparation.RUNNING+"…")
+    c["messages"][-1]["preparation"]=prep["id"]
+    return prep
+
 
 def initial():
     s=dict(rooms={"home":room("班主任",[])},plan=[],proposal=None,history=[],version=0,
@@ -354,6 +363,7 @@ class School:
                     if ids!=room_data["ids"]:
                         # A deleted material must not silently rejoin a class if the
                         # same bytes are later imported under a different teacher.
+                        preparation.discard(room_data)
                         tutor.detach(room_data,set(room_data["ids"])-set(ids))
                         room_data["ids"]=ids
                         room_data["excluded"]=[i for i in room_data.get("excluded",[]) if i in ids]
@@ -363,6 +373,9 @@ class School:
                         db.execute("DELETE FROM course_maps WHERE course=?",(key,))
                         room_data.pop("outline",None)
                         room_data.pop("studyOrder",None)
+                prep=room_data.get("preparation")
+                if prep and prep["revision"]!=room_data.get("outline",{}).get("revision"):
+                    preparation.discard(room_data)
                 tutor.initialize(room_data,key)
                 room_data.setdefault("avatar",0 if key=="home" else 1+(index-1)%4)
             check(k in rooms,"找不到老师")
@@ -396,11 +409,54 @@ class School:
                         if graph:apply_pages(pages,doc,graph)
                         break
                 return pages
+            def prepared(phase,reason="",generated=None):
+                prep=c["preparation"]
+                if generated is not None:
+                    graph=wiki_append.integrate(graph_for(k,c) or {},generated,prep["added"])
+                    graph["automatic"]=True
+                    c.setdefault("studyOrder",{})["before"]=study_route.order(graph)
+                    prep["revision"]=syllabus.store(db,k,c,c["ids"],graph)
+                prep.update(phase=phase,step="",reason=reason)
+                # The coordinator proposes a plan. Never approve one, replace a user
+                # draft or resurrect a proposal the student has already declined.
+                pending=s["proposal"]
+                if (s["version"]==prep["version"] and
+                    (pending is None or pending.get("automatic")) and not prep.get("manualPlan")):
+                    proposal=propose(s,docs,now,s["settings"],source=k,wiki=graph_for)
+                    proposal["automatic"]=True
+                    proposal.pop("previous",None)
+                text={"ready":"教学计划已制定","local":"已按课件制定学习计划",
+                      "failed":"已改用本地教学计划","stopped":"已停止在线备课"}[phase]
+                preparation.status_text(c,text)
             if op=="portrait":
                 from portrait import build_portrait
                 return build_portrait(s,docs,now,graph_for)
             if op=="tick":
                 result=tick(s,docs,now,a.get("focused"))
+            elif op=="_prepare":
+                result=preparation.current(c,a.get("job"))
+                if result:
+                    if a.get("phase"):
+                        prepared(a["phase"],a.get("reason",""),a.get("graph"))
+                    else:
+                        c["preparation"].update(step=a["step"],calls=a.get("calls",0))
+            elif op=="stopPreparation":
+                check(preparation.current(c,a.get("job")),"老师已完成备课或课件已经更新。")
+                prepared("stopped",preparation.STOPPED)
+            elif op=="prepareExisting":
+                outline=c.get("outline",{})
+                check(k!="home" and c["ids"]==a.get("ids") and not c.get("preparation")
+                      and outline.get("revision")==a.get("revision")
+                      and outline.get("mode")!="wiki" and not outline.get("checked"),
+                      "课程已变化，请刷新后查看。")
+                prep=prepare_message(c,c["ids"][:],docs,s["version"],a)
+                if not prep["cloud"]:
+                    prepared("local",a.get("localReason",""))
+            elif op=="retryPreparation":
+                prev=c.get("preparation",{})
+                check(prev.get("phase") in ("failed","stopped") and prev.get("id")==a.get("job")
+                      and prev["revision"]==c.get("outline",{}).get("revision"),"请从当前课件重新发起备课。")
+                prepare_message(c,prev["added"],docs,s["version"],dict(notes=prev["notes"],cloud=True))
             elif op=="enroll":
                 ids=list(dict.fromkeys(a["ids"]))
                 check(ids and all(i in docs for i in ids),"请先选择材料")
@@ -413,12 +469,19 @@ class School:
                     set_identity(c,a,1+(len(rooms)-2)%4)
                 tutor.initialize(c,k)
                 added=[i for i in ids if i not in c["ids"]]
+                quick=a.get("quick") is True
+                if quick:
+                    check(added and not c["archive"],"没有可添加的新课件。")
+                    check(c.get("preparation",{}).get("phase")!="running","正在为这门课备课，请稍后追加。")
+                    preparation.apply_exam(c,a)
                 c["ids"].extend(added)
                 if added:
-                    todo=tasks(c,docs)
-                    title=todo[0]["title"] if todo else "已有材料"
-                    say(c,f'我是你的{c["name"]}老师，收到 {len(added)} 份材料。共 {sum(docs[i]["count"] for i in c["ids"] if i in docs)} 页。我们从「{title}」继续？',action="read")
-                    say(rooms["home"],c["name"]+"的材料有更新。核对考试节点后，可以一起排课。",action="draft")
+                    preparation.discard(c)
+                    if not quick:
+                        todo=tasks(c,docs)
+                        title=todo[0]["title"] if todo else "已有材料"
+                        say(c,f'我是你的{c["name"]}老师，收到 {len(added)} 份材料。共 {sum(docs[i]["count"] for i in c["ids"] if i in docs)} 页。我们从「{title}」继续？',action="read")
+                        say(rooms["home"],c["name"]+"的材料有更新。核对考试节点后，可以一起排课。",action="draft")
                     try:
                         syllabus.rebuild(db,k,c,docs,self.pages,append=True)
                     except (ValueError,KeyError,IndexError,TypeError,RecursionError):
@@ -426,11 +489,17 @@ class School:
                         c.pop("outline",None)
                         c.pop("studyOrder",None)
                         say(c,"材料已保存。自动整理中断，可以在「课程知识体系」重试。")
+                    if quick:
+                        s["proposal"]=None
+                        prep=prepare_message(c,added,docs,s["version"],a)
+                        if not prep["cloud"]:
+                            prepared("local",a.get("localReason",""))
             elif op in ("courseMap","resetMap"):
                 check(k!="home","请选择学科老师。")
                 if op=="resetMap":
                     check(a.get("revision")==c.get("outline",{}).get("revision"),"知识体系已更新，请重新打开。")
                     graph=syllabus.rebuild(db,k,c,docs,self.pages)
+                    preparation.discard(c)
                     s["proposal"]=None
                 else:graph=syllabus.read(db,k,c,docs,self.pages)
                 result=dict(graph=graph,network=study_route.network(graph,c,docs,now),revision=c["outline"]["revision"],archive=c["archive"],
@@ -455,7 +524,7 @@ class School:
                 tutor.teach(c,ref,pages,docs,now,"ask")
                 if index.get("mode")=="wiki":
                     say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
-                        reason="已确认的备课内容 · 请结合原页核对")
+                        reason=("本地原页" if node.get("local") else "AI 备课" if index.get("automatic") else "已确认的备课内容")+" · 请结合原页核对")
             elif op=="identity":
                 set_identity(c,a,c["avatar"])
             elif op=="course":
@@ -471,6 +540,7 @@ class School:
                 check(k!="home" or op!="archive","班主任不可归档")
                 c[op]=not c[op]
                 if op=="archive":
+                    if c["archive"]:preparation.discard(c)
                     s.get("clarifications",{}).pop(k,None)
                     if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
             elif op=="seen":
@@ -480,6 +550,7 @@ class School:
                 check(expected==c.get("draftVersion",0),"另一窗口已更新草稿。已保留本窗口内容，请核对后发送。")
                 c.update(draft=str(a["text"])[:800],draftVersion=expected+1)
             elif op=="clear":
+                preparation.discard(c)
                 if k!="home":
                     path=(self.path.parent/"labs"/k/"studio.sqlite3").resolve()
                     check(path.parent.parent==(self.path.parent/"labs").resolve() and
@@ -573,6 +644,22 @@ class School:
                         if row["doc"]==doc and row["page"]==page:
                             result=notice(s,k,"repeat"+str(row["evidence"]),f"又回到第 {page} 页。「{row['concept']}」还需要复测，来试试？","reviews","当前页与待验证的作答记录相符",now,a.get("focused"))
                             break
+            elif op=="startPrepared":
+                check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前练习。")
+                rows=s["proposal"]["plan"] if s["proposal"] else live(s,docs,now)
+                first=next((t for t in rows if t["k"]==k),None)
+                check(first and first["uid"]==a.get("uid"),"课表有变动，请从最新安排开始。")
+                if first.get("review"):
+                    tutor.handle(c,docs,course_pages,current_page(c,docs),"reviewPoint",
+                                 dict(concept=first["concept"]),now)
+                else:
+                    ref={field:first[field] for field in ("doc","page","uid")}
+                    pages=course_pages(ref["doc"])
+                    graph=graph_for(k,c) or {}
+                    point=next((r for n in graph.get("nodes",[]) if n["id"] in first.get("topicIds",[])
+                                for r in n["refs"] if r["doc"]==ref["doc"] and r["page"]==ref["page"]),None)
+                    c["learning"]["position"]=dict(**ref,i=point["line"] if point else 0)
+                    tutor.teach(c,ref,pages,docs,now,"ask")
             elif op=="labResult":
                 tutor.lab_result(c,a["ref"],a["row"],now)
             elif op in tutor.OPS:
@@ -587,10 +674,15 @@ class School:
                     for message in room_data["messages"]:
                         if not message.get("simulated"):
                             message.update(at=clock(now),simulated=True)
+            if op in ("reject","approve","restoreProposal","draft","other") or (
+                    op=="chat" and s.get("proposal") and not s["proposal"].get("automatic")):
+                for subject in rooms.values():
+                    if subject.get("preparation",{}).get("phase")=="running":
+                        subject["preparation"]["manualPlan"]=True
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))
-            if op in ("tick","follow","courseMap","resetMap"):return result
+            if op in ("tick","follow","courseMap","resetMap","_prepare"):return result
             s["plan"]=live(s,docs,now)
             for r in rooms.values():
                 r["next"]=current_page(r,docs)

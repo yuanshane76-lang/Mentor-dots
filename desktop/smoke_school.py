@@ -45,8 +45,8 @@ def smoke(api):
         shot(w,"teachers-start")
         for course in ("高级运筹学","计量经济学"):
             js("enroll(false,[new File([Uint8Array.from(atob('"+deck(course)+"'),t=>t.charCodeAt(0))],'"+course+".pptx')]);chooseAvatar("+str(2 if course=="高级运筹学" else 4)+");void upload(false)")
-            wait("!!$('exam') && !busy")
-            js("$('modal').close()")
+            wait("!busy && !pending && !$('modal').open && c.preparation?.phase==='local'")
+            assert js("c.name") == course
         js("void selectRoom(Object.keys(S.rooms)[1])")
         wait("c.name==='高级运筹学'")
         js("void run('quiz')")
@@ -60,7 +60,7 @@ def smoke(api):
         wait("!c.quiz && c.proof.length===2")
         shot(w,'teachers-class')
         js("$('msg').value='今晚只有半小时';void send()")
-        wait("k==='home'&&!!S.proposal")
+        wait("k==='home'&&!pending&&S.proposal?.today===30")
         shot(w,'teachers-plan')
         js("review()")
         js("void run('approve',{id:S.proposal.id})")
@@ -94,8 +94,8 @@ def smoke(api):
         print(js("[S.shortcut,S.background,document.body.scrollWidth,innerWidth]"),flush=True)
         # Full feature walk-through on the same ephemeral WebView2 instances.
         js("enroll(false,[new File([Uint8Array.from(atob('"+deck('皮尔逊相关系数')+"'),t=>t.charCodeAt(0))],'应用统计.pptx')]);chooseAvatar(1);$('teacherName').value='周老师';void upload(false)")
-        wait("!!$('exam') && !busy && c.name==='应用统计'")
-        js("$('modal').close();void run('quiz')")
+        wait("!busy && !pending && !$('modal').open && c.preparation?.phase==='local' && c.name==='应用统计'")
+        js("void run('quiz')")
         wait("c.quiz?.topic==='correlation' && document.querySelectorAll('#messages .plot').length===2")
         js("showPanel('profile')")
         wait("$('drawer').textContent.includes('周老师')")

@@ -1,0 +1,191 @@
+"""One-action enrollment and asynchronous plan production, using private test profiles."""
+import base64
+from datetime import datetime
+from functools import partial
+import json
+from pathlib import Path
+import tempfile
+from threading import Event, Thread
+import unittest
+from unittest.mock import patch
+
+import app
+from builder_fixture import LESSONS, respond
+from desktop import Desktop
+from model_settings import ModelSettings
+from sample_course import deck
+
+
+class PreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(app,"ModelSettings",partial(ModelSettings,environ={"DSKEY":"fixture-auto-prep"})))
+        self.net=self.enterContext(patch("socket.create_connection",side_effect=AssertionError("network disabled")))
+        self.llm=self.enterContext(patch("app.infer",side_effect=lambda connection,payload:respond(payload)))
+        self.api=Desktop(self.tmp)
+        self.api._school.simulated_time=datetime(2028,1,4,12)
+        self.docs=[self.add(name,slides) for name,slides in LESSONS]
+        self.scheduled=[]
+        self.enterContext(patch("desktop.spawn",side_effect=lambda f,*a:self.scheduled.append((f,a))))
+
+    def tearDown(self):
+        self.net.assert_not_called()
+
+    def add(self,name,slides):
+        self.api._library.chunk(base64.b64encode(deck(slides)),True)
+        return self.api._library.ingest(name+".pptx",dict(goal="points",minutes=45,start="2028-01-04"))["id"]
+
+    def call(self,op="get",**data):
+        result=self.api.desk(op,data)
+        self.assertNotIn("error",result, result.get("error"))
+        return result
+
+    def enroll(self,**changes):
+        args=dict(name="概率",ids=self.docs,quick=True,cloud=True,modelRevision=self.api.model_status()["revision"])
+        state=self.call("enroll",**{**args,**changes})
+        self.k=state["selected"]
+        return state["rooms"][self.k]
+
+    def finish(self):
+        worker,args=self.scheduled.pop(0)
+        worker(*args)
+        return self.call(k=self.k)
+
+    def test_single_upload_no_prompts_current_teacher_and_optional_exam(self):
+        room=self.enroll(exam="2028-01-16T09:00",notes=["损坏文件 · 解析失败"])
+        self.assertEqual(room["preparation"]["phase"],"running")
+        self.assertEqual(room["exam"],"2028-01-16T09:00")
+        self.assertEqual(len(room["messages"]),1)
+        self.llm.assert_not_called()
+        state=self.finish()
+        room=state["rooms"][self.k]
+        self.assertEqual(room["preparation"]["phase"],"ready")
+        self.assertEqual(room["preparation"]["notes"],["损坏文件 · 解析失败"])
+        self.assertEqual(room["outline"]["mode"],"wiki")
+        self.assertEqual(len(room["messages"]),1)
+        self.assertIn("制定",room["messages"][0]["text"])
+        self.assertTrue(state["proposal"]["plan"])
+        self.assertTrue(all(x["k"]==self.k and x.get("goal") for x in state["proposal"]["plan"]))
+        self.assertEqual(state["plan"],[])
+        self.assertEqual(room["proof"],[])
+        self.assertEqual(self.llm.call_count,6)
+        for event in self.llm.call_args_list:
+            content=event.args[1]["messages"][-1]["content"]
+            self.assertNotIn("2028-",content)
+            self.assertNotIn(".pptx",content)
+            self.assertNotIn("fixture-",content)
+            self.assertNotIn("解析失败",content)
+        self.assertIn("error",self.api.desk("_prepare",dict(k=self.k,job=room["preparation"]["id"])))
+        self.assertIn("error",self.api.desk("retryPreparation",dict(k=self.k,job=room["preparation"]["id"],
+                                                             modelRevision=state["modelRevision"])) )
+
+    def test_local_mode_missing_exam_and_stale_provider_never_send(self):
+        a=self.enroll(ids=self.docs[:1],cloud=False)
+        self.assertEqual((a["exam"],a["preparation"]["phase"]),("","local"))
+        b=self.enroll(ids=self.docs[1:],modelRevision="stale",name="统计")
+        self.assertEqual(b["preparation"]["phase"],"local")
+        self.assertTrue(self.call()["proposal"]["plan"])
+        self.assertFalse(self.scheduled)
+        self.llm.assert_not_called()
+
+    def test_cloud_failure_falls_back_then_explicit_retry(self):
+        room=self.enroll()
+        self.llm.side_effect=ValueError("remote-error-private")
+        state=self.finish()
+        self.assertNotIn("remote-error-private",str(state))
+        self.assertTrue(state["proposal"]["plan"])
+        self.assertEqual(state["rooms"][self.k]["preparation"]["phase"],"failed")
+        self.llm.side_effect=lambda conn,payload:respond(payload)
+        self.call("retryPreparation",k=self.k,job=room["preparation"]["id"],modelRevision=state["modelRevision"])
+        self.assertEqual(self.finish()["rooms"][self.k]["preparation"]["phase"],"ready")
+
+    def test_stop_inflight_does_not_hold_school_lock_or_issue_review(self):
+        room=self.enroll()
+        started,release=Event(),Event()
+        def send(connection,payload):
+            started.set()
+            release.wait(5)
+            return respond(payload)
+        self.llm.side_effect=send
+        worker,args=self.scheduled.pop()
+        thread=Thread(target=worker,args=args)
+        thread.start()
+        try:
+            self.assertTrue(started.wait(5))
+            self.call("seen",k="home")
+            state=self.call("stopPreparation",k=self.k,job=room["preparation"]["id"])
+            self.assertEqual(state["rooms"][self.k]["preparation"]["phase"],"stopped")
+            self.assertTrue(state["proposal"])
+        finally:
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(self.llm.call_count,1)
+        self.assertEqual(self.call()["rooms"][self.k]["outline"]["mode"],"local")
+
+    def test_reopen_does_not_replay_paid_work(self):
+        self.enroll()
+        reopened=Desktop(self.tmp)
+        room=reopened.desk("get",{})["rooms"][self.k]
+        self.assertEqual(room["preparation"]["phase"],"failed")
+        self.finish()
+        self.llm.assert_not_called()
+
+    def test_append_only_sends_new_doc_and_preserves_approved_plan(self):
+        self.enroll(ids=self.docs[:1],exam="2028-01-16T09:00")
+        first=self.finish()
+        approved=self.call("approve",id=first["proposal"]["id"])
+        self.llm.reset_mock()
+        self.enroll(k=self.k,ids=self.docs[1:])
+        state=self.finish()
+        self.assertEqual(state["plan"],approved["plan"])
+        self.assertEqual(state["version"],1)
+        self.assertEqual(state["rooms"][self.k]["exam"],"2028-01-16T09:00")
+        self.assertEqual(state["rooms"][self.k]["outline"]["topics"],4)
+        self.assertTrue(state["proposal"])
+        self.assertTrue(self.llm.called)
+        for event in self.llm.call_args_list:
+            self.assertNotIn("样本空间",event.args[1]["messages"][-1]["content"])
+
+    def test_user_draft_and_rejection_win_over_background_work(self):
+        self.enroll()
+        draft=self.call("draft",minutes=20)["proposal"]
+        self.call("reject",id=draft["id"])
+        result=self.finish()
+        self.assertIsNone(result["proposal"])
+        self.assertEqual(result["rooms"][self.k]["preparation"]["phase"],"ready")
+
+    def test_existing_course_is_opt_in_and_starts_the_actual_scheduled_page(self):
+        prior=self.call("enroll",name="既有课程",ids=self.docs)
+        self.k=prior["selected"]
+        old=prior["rooms"][self.k]
+        self.assertNotIn("preparation",old)
+        self.assertFalse(self.scheduled)
+        args=dict(k=self.k,ids=self.docs,revision=old["outline"]["revision"],
+                  cloud=True,modelRevision=self.api.model_status()["revision"])
+        self.assertIn("error",self.api.desk("prepareExisting",dict(args,ids=self.docs[:1])))
+        self.call("prepareExisting",**args)
+        self.assertIn("error",self.api.desk("prepareExisting",args))
+        state=self.finish()
+        first=state["proposal"]["plan"][0]
+        self.call("select",k=self.k,doc=self.docs[-1],page=2)
+        start=self.call("startPrepared",k=self.k,uid=first["uid"])
+        pos=start["rooms"][self.k]["position"]
+        self.assertEqual((pos["doc"],pos["page"]),(first["doc"],first["page"]))
+        self.assertEqual(start["plan"],[])
+        self.assertEqual(start["rooms"][self.k]["proof"],[])
+
+    def test_clear_revokes_outbound_work(self):
+        self.enroll()
+        self.call("clear",k=self.k)
+        state=self.finish()
+        self.assertNotIn("preparation",state["rooms"][self.k])
+        self.llm.assert_not_called()
+
+    def test_change_provider_before_worker_runs(self):
+        self.enroll()
+        self.call("modelChange",changes={"enabled":False},revision=self.api.model_status()["revision"])
+        result=self.finish()
+        self.assertTrue(result["proposal"])
+        self.assertEqual(result["rooms"][self.k]["preparation"]["phase"],"failed")
+        self.llm.assert_not_called()
