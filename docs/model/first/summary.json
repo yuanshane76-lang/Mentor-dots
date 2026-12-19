@@ -1,0 +1,64 @@
+{
+  "training": 120,
+  "evaluation": 48,
+  "timing_repeats": 31,
+  "protocol": "9e9544d230855d61053d07b396a21bd5ab89fa305cca7981f34000f25ea86e7e",
+  "model": "fa444a9f8e19f1321659a113ce4e4ce490b83973535cc7b65e7233a7db7761c7",
+  "cases": "9a42e1af17b8c610d75108d987c620a8bc63d24fdd8cf221aec65e65ea3702b5",
+  "scorer": "b87e7a0f0be3766e3fb9ce656146db8c536bf86bb23ba3bf60d736fbbe822f3c",
+  "runtime": "3.13.5",
+  "systems": {
+    "fixed": {
+      "matched": 12,
+      "targeted": 12,
+      "unsupported": 36,
+      "withheld": 0,
+      "leaked": 0,
+      "per_class": {
+        "denominator": 12,
+        "arithmetic": 0,
+        "typo": 0,
+        "unknown": 0
+      },
+      "median_us": 0.1,
+      "p95_us": 0.2,
+      "api_calls": 0,
+      "api_cost_cny": 0
+    },
+    "anchors_only": {
+      "matched": 45,
+      "targeted": 33,
+      "unsupported": 0,
+      "withheld": 3,
+      "leaked": 0,
+      "per_class": {
+        "denominator": 11,
+        "arithmetic": 11,
+        "typo": 11,
+        "unknown": 12
+      },
+      "median_us": 1.5,
+      "p95_us": 2.0,
+      "api_calls": 0,
+      "api_cost_cny": 0
+    },
+    "adaptive": {
+      "matched": 37,
+      "targeted": 25,
+      "unsupported": 0,
+      "withheld": 11,
+      "leaked": 0,
+      "per_class": {
+        "denominator": 9,
+        "arithmetic": 9,
+        "typo": 7,
+        "unknown": 12
+      },
+      "median_us": 8.8,
+      "p95_us": 16.8,
+      "api_calls": 0,
+      "api_cost_cny": 0
+    }
+  },
+  "training_ms": 2.1113
+}

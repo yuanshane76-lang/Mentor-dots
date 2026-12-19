@@ -23,7 +23,7 @@ function questionCard(q){
  if(q.probe==='comparison')line+=opBtn('先单练负数比较，暂放原题','quiz',{topic:'negative'})
  const canDiscuss=q.topic==='conditional'&&!q.awaitingReason
  if(canDiscuss&&q.clarifying)helper+=`<div class="row thoughtOptions">${['抄错了','分母选错了','我算错了'].map(text=>opBtn(text,'chat',{text})).join('')}</div>`
- if(q.studentStep&&!q.awaitingReason&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
+ if(q.topic==='conditional'&&q.studentStep&&!q.clarifying&&!q.awaitingReason&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
  const source=S.docs[q.doc]
  const title=q.plots?(q.special?'专项 · ':'')+'看图判断':q.concept
  const choices=q.awaitingReason?

@@ -35,23 +35,28 @@ def _normalize(text):
     q = re.sub(r"(?<=\d)(?:minutes?|mins?|m)(?![a-z])", "分钟", q)
     q = _ZH.sub(_number, q)
     q = re.sub(r"(?<=\d)点(?=\d+(?:个)?小时)", ".", q)
+    q = re.sub(r"(\d+)分之(\d+)(?=(?:个)?小时)", r"\2/\1", q)
     q = re.sub(r"(\d+)个?半(?:个)?小时", r"\1小时半", q)
     q = q.replace("半个小时", "半小时").replace("个小时", "小时")
     q = re.sub(r"(?<=\d)个半钟(?!头)", "小时半", q)
     q = re.sub(r"(?<=\d)个钟(?!头)|(?<=半)个?钟(?!头)", "小时", q)
+    # A trailing minute count is commonly written without the unit.
+    q = re.sub(r"(?<=小时)([0-5]?\d)(?=$|[，,。！？!?]|能|学|复习)", r"\1分钟", q)
     return q
 
 
 _NUM = r"\d+(?:\.\d+|/\d+)?"
 _DURATION = re.compile(
-    rf"(?<![\d./])(?:(?P<h>{_NUM})小时(?P<half>半)?|半小时|"
-    rf"(?P<quarter>\d+)刻钟?|(?P<m>{_NUM})分(?:钟)?)"
+    rf"(?<![\d./])(?:"
+    rf"(?P<h>{_NUM})小时(?:(?P<half>半)|(?:零|又)?(?P<extra>\d+)分钟?)?|"
+    rf"半小时|(?P<quarter>\d+)刻钟?|(?P<m>{_NUM})分(?:钟)?)"
 )
-_PERIOD = r"凌晨|清晨|早晨|早上|上午|午休|中午|下午|傍晚|晚上|今晚|今早|今晨|夜里|晚间|晚|早"
+_PERIOD = r"凌晨|清晨|早上|上午|午休|中午|下午|傍晚|晚上|晚间|夜里|今晚|今早|今晨|早晨|早|晚"
 _CLOCK = r"(?:\d{1,2}:\d{2}|\d{1,2}(?:点|时)(?!间|长)(?:半|[123]刻钟?|\d{1,2}分?)?)"
 _RANGE = re.compile(
     rf"(?P<p>{_PERIOD})?(?:从)?(?P<a>现在|{_CLOCK}|\d{{1,2}})"
-    rf"(?:开始)?(?:一直)?(?:到|至|[-~—–～→])(?P<q>{_PERIOD})?(?P<b>{_CLOCK})(?:止|结束)?"
+    rf"(?:整)?(?:开始)?(?:一直)?(?:能|可以)?(?:学习?|自习|复习|看书)?"
+    rf"(?:到|至|[-~—–～→])(?P<q>{_PERIOD})?(?P<b>{_CLOCK})(?:止|结束)?"
 )
 _POINT = re.compile(rf"(?P<p>{_PERIOD})?(?P<a>{_CLOCK})")
 
@@ -68,6 +73,8 @@ def _clock(raw, period, now):
     if period in ("中午", "午休"):
         if 1 <= hr <= 6:
             hr += 12
+    elif hr == 12 and period in ("晚上", "今晚", "夜里", "晚间", "晚"):
+        hr = 24
     elif period in ("下午", "傍晚", "晚上", "今晚", "夜里", "晚间", "晚") and 1 <= hr < 12:
         hr += 12
     return hr * 60 + minute
@@ -77,16 +84,23 @@ def _slot(start, length):
     return [f"{start // 60:02d}:{start % 60:02d}", length]
 
 
+def _period(m, q):
+    """Use an explicit time-of-day prefix, else inherit it within a clause."""
+    if m["p"]:
+        return m["p"]
+    context = re.search(rf"({_PERIOD})[^,。;!?]{{0,10}}$", q[:m.start()])
+    return context[1] if context else ""
+
+
 def _times(q, now):
-    """Yield spans with minutes and (if supplied) an absolute start."""
+    """Collect (offsets, minutes, exact start if known) without double counts."""
     found = []
     masked = list(q)
     for m in _RANGE.finditer(q):
-        context = re.search(rf"({_PERIOD})[^,。;!?]{{0,6}}$", q[:m.start()])
-        p = m["p"] or (context[1] if context else "")
+        p = _period(m, q)
         start = _clock(m["a"], p or m["q"], now)
         end = _clock(m["b"], m["q"] or p, now)
-        if end <= start and not m["q"] and 6 * 60 <= start < 12 * 60 and end < 6 * 60:
+        if end <= start and not m["q"] and 6 * 60 <= start <= 12 * 60 and end < 6 * 60:
             end += 12 * 60
         if end <= start or end > 1440 or start < now:
             raise ValueError
@@ -98,7 +112,7 @@ def _times(q, now):
     remaining = _POINT.sub(lambda m: " " * len(m[0]), remaining)
     for m in _DURATION.finditer(remaining):
         if m["h"]:
-            duration = Fraction(m["h"]) * 60 + (30 if m["half"] else 0)
+            duration = Fraction(m["h"]) * 60 + (30 if m["half"] else int(m["extra"] or 0))
         elif m["quarter"]:
             duration = Fraction(m["quarter"]) * 15
         elif m["m"]:
@@ -108,43 +122,183 @@ def _times(q, now):
         if duration.denominator != 1 or not 0 <= duration <= 1440:
             raise ValueError
         start = None
-        if points:
-            prev = next((t for t in reversed(points) if t.end() <= m.start()), None)
-            if prev and not re.search("[,;。!?]", q[prev.end():m.start()]):
-                start = _clock(prev["a"], prev["p"], now)
+        prev = next((t for t in reversed(points) if t.end() <= m.start()), None)
+        if prev and not re.search("[,;。!?]", q[prev.end():m.start()]):
+            start = _clock(prev["a"], _period(prev, q), now)
         found.append((m.start(), m.end(), int(duration), start))
     return sorted(found)
 
-_TODAY = re.compile(r"今天|今日|今晚|今夜|今儿|今早|今晨|现在|这会|待会|等会|睡前|今晚|下午|晚上|上午|中午|午休|早上|傍晚|夜里")
-_OTHER_DAY = re.compile(r"明天|明日|明早|明晚|后天|昨[天晚日]|前天|上周|下周|周末|每天|每日|周[1-7日天]|星期[1-7日天]|平时|下次|改天")
-_OTHER = re.compile(r"同学|室友|舍友|同桌|队友|朋友|别人|同事|弟弟|妹妹|哥哥|姐姐|妈妈|爸爸|同伴|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班")
-_PLAN = re.compile(r"排课|排[1个下]|重排|重新排|课表|排进|排上|安排行程|排时间|排学习|排复习|帮我[排安规]|计划表|时间表|排个|排[好为到]|列个计划|调课|规划[下1]|分配时间")
+
+_TODAY = re.compile(
+    r"今天|今日|今晚|今夜|今儿|今早|今晨|现在|这会|待会|等会|睡前|白天|下午|晚上|上午|中午|午休|早上|傍晚|夜里"
+)
+_OTHER_DAY = re.compile(
+    r"明[天日早晚]|后天|昨[天晚日]|前天|[上下本这]周|周末|每天|每日|每周|周[1-7日天]|星期[1-7日天]|平时|下次|改天|每晚"
+)
+_OTHER = re.compile(
+    r"同学|室友|舍友|同桌|队友|朋友|别人|同事|弟弟|妹妹|哥哥|姐姐|妈妈|爸爸|同伴|我[爸妈兄弟姐妹]|"
+    r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
+)
+_PLAN = re.compile(
+    r"排课|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
+)
 _AVAILABLE = re.compile(
-    r"只有|只是剩|仅有|只剩|剩下|还剩|剩余|还[有能可]|总共|1共|加起来|就剩|就这|至多|最多|空[闲余档挡当]|[有腾抽挤留]空|有时间|有[个约]?\d|有半|"
-    r"可用|能用|供我|可以|腾|挤|拿出|留出|留给|安排出|抽[出得]|[能可想打算计划要][^,。;!?]{0,6}(?:学|复习|看书|自习|刷题|读书|备考|练习)|"
-    r"学习时间|复习时间|自习时[间长]|学习时长|时间(?:是|有|就|为|只有|仅|剩|限制|预算)|能拿|可以拿|学得了|分给|专心|空出|空着"
+    r"只有|仅有|只剩|剩下|还剩|剩余|还[有能可]|总共|1共|加起来|就剩|就这|至多|最多|空[闲余档挡当]|"
+    r"[有腾抽挤留]空|有时间|有[个约]?(?:\d|半)|能挪|学习预算|复习预算|可用|能用|供我|可以|腾|挤|"
+    r"拿出|留出|留给|安排出|抽[出得]|时间(?:是|有|就|为|仅|限制|预算)|能拿|分给|专心|空出|空着|能从|可从|能安排|可安排"
 )
-_STUDY = re.compile(r"学习|自习|看书|学(?:习|高数|数学|统计)?|刷题|备考|复习|做题|练习|温书|读书|写作业")
-_ASK = re.compile(r"不懂|不明白|没懂|没看明白|不会|做不[出对]|没弄懂|请教|求助|讲[讲解下]|讲1|解释|卡[在住了]|为什么|怎么[算解做]|帮我看|提示|这[道个]题|这个知识点|这[一1]?步|这段|接着讲|继续讲|推导")
+_STUDY = re.compile(r"学习?|自习|看书|刷题|备考|复习|做题|练习|温书|读书|写作业")
+_ASK = re.compile(
+    r"不懂|不明白|没懂|没看明白|没弄懂|算错了|还是错|不会|做不[出对]|请教|求助|讲[讲解下1]|解释|"
+    r"卡[在住了]|为什么|怎么[算解做]|帮我看|提示|这[道个]题|这个知识点|这1?步|这段|继续讲|推导"
+)
 _HOLD = re.compile(
-    r"(?:不[要用想着需]|别|免|不必|无需|拒绝|不许|暂缓|不)(?:再|先|要|让|给我|帮我|自动|麻烦|给|你|班主任|老师|变更|去|动|调整|管|改|做|新建|生成|碰|重新|我)*"
+    r"(?:不要|不用|不想|别|不必|无需|拒绝|不许|暂缓|不需要|不(?!对|是|过|懂|会|明白|清楚|能|多|够|好意思|知道|用来))[^,;。!?]{0,6}"
     r"(?:改|动|排|调|安排|计划|课表|草案|提案|规划|更改|打扰班主任|切到班主任)|"
-    r"保持原|按原|保留原|(?:课表|原计划|草案|安排|时间表).{0,5}(?:不动|不变|照旧|别动|保持|别改|不用改)|自己(?:安排|来排)|没说|没提|谁说|没让"
+    r"保持原|按原|保留原|(?:课表|原计划|草案|安排|时间表).{0,5}(?:不动|不变|照旧|别动|保持|别改|不用改|不改)|"
+    r"自己(?:安排|来排)|没说|没提|谁说|没让|(?:不是|没有)我(?:的)?[时空]|[不没]是(?:今天|今日|今晚)"
 )
-_PAST = re.compile(r"(?:[用花做耗学看写听等读刷练想算讲卡过]了|已经|刚刚|刚才|才用|花费|耗时|用时|上了|过了|总耗|过去|之前|原本|原来|刚学|已学|完了|课上了|花掉|用掉|学完|用去|学过|学到现在|实际上用)")
+_PAST = re.compile(
+    r"[用花做耗学看写听等读刷练想算讲卡过排]了|已经|刚刚|刚才|才用|花费|耗时|用时|上了|过了|总耗|过去|之前|"
+    r"原本|原来|刚学|已学|完了|课上了|花掉|用掉|学完|用去|学过|学到现在|实际上用|复习完|复习了|回顾了"
+)
+_ACTIVITY = r"倒计时|计时|定时|闹钟|番茄钟|提醒|叫我|催我|休息|吃饭|睡觉|上班|会议|开会|通勤|回家|视频|听课|上课|录播|网课|讲座|路上|车程|约会|比赛|请假|打球|取快递|答疑"
 _NOT_BUDGET = re.compile(
-    r"考试时长|卷子|倒计时|[闹定计]时|闹钟|番茄钟|提醒|叫我|催我|休息|吃饭|睡觉|上班|开会|通勤|回家|视频|听课|上课|录播|网课|讲座|路上|车程|约会|比赛|请假|"
-    r"再等|等我|请用|麻烦用|讲[解了]?[个到]?|请.{0,2}讲|做完这|写完这|这道题|这[1个]题|这节|完成这|道题|考试时间|测试时长|花费|花多|够不够|够吗|合理吗|能不能讲|看完吗|做完吗|"
-    r"假[设如]|如果|要是|举例|比如|题目|例题|每次|每个|每科|每门|还要等|显示|换算|等于|什么意思|怎么[算换]|草案[里的]|课表[里上显示]"
+    _ACTIVITY + r"|考试时长|卷子|再等|等我|请用|麻烦用|讲|做完这|写完这|这道题|这[1个]题|这节|完成这|道题|"
+    r"考试时间|测试时长|够不够|够吗|合理吗|能不能讲|看完吗|做完吗|题目|例题|每次|每个|每科|每门|还要等|"
+    r"显示|换算|等于|什么意思|怎么[算换]|草案[里的]|课表[里上显示]|[计安][划排]表[里上]|自习室|有人问|1直在"
 )
-_CORRECTION = re.compile(r"改[为成到下1]|更正|修正|纠正|不对|说错|打错|重算|换[成到]|其实是|应该是|我[是指说]|[不没]是|调整[到为成]|缩[到短]|延[长后]|减[少去掉]|增加|追加|多[排加]|少[排了]|再加|提前|推迟|只剩|还剩|还有|只能|重新[算排]|照旧|就按|按这|算上")
+_NOT_AFTER = re.compile(
+    rf"(?:的|用来|来|要去|要|去)?(?:{_ACTIVITY}|讲解|课|考试|够|能(?:搞懂|看完|学完|写完|掌握|完成|做完|弄懂|学会|理解)|再来|再问|再找|再提醒|再叫)|"
+    r"才|过去|前|以前|之前|之后|以后|后|是不是|花完|做完|才做|只做|的题|的作业"
+)
+_CORRECTION = re.compile(
+    r"不,只有|改[为成到下1]|更正|修正|纠正|不对|说错|打错|重算|换[成到]|其实是|应该是|我[是指说]|[不没]是|"
+    r"调整[到为成]|缩[到短]|延[长后]|减[少去掉]|增加|追加|多[排加]|少[排了]|再加|提前|推迟|只剩|还剩|还有|只能|重新[算排]|照旧|就按|按这|算上"
+)
+_AMBIGUOUS = re.compile(
+    r"不确定|还不[清知]|没[有]?定|说不准|也许|可能.*(?:分钟|小时)|看情况|(?<!不对,)(?:分钟|小时).{0,4}还是.{0,6}(?:分钟|小时)|"
+    r"或(?:者)?.{0,5}(?:分钟|小时)|\d[到至~\-]\d+(?:分钟|小时)|(?:分钟|小时)[到至~\-].{1,5}(?:分钟|小时)|"
+    r"大概有几|[几多]十?分钟|几个?小时|十几|[约差]不多半天|[约大]半天"
+)
 _HELP = "这是今天还能用于学习的总时长，还是已经用掉的时间？可以直接告诉我剩下多少分钟。"
 _HOWLONG = "今天一共能用多少时间学习？可以说具体分钟数，或几段空闲时间。"
 _CHECK = "我没把握算对这段时间。请告诉我今天还剩多少分钟，或给出明确的起止时间。"
 
 
+def _scope(q):
+    """Exclude other people and days without dropping a student's later correction."""
+    if _HOLD.search(q.replace("别的别动", "").replace("其他不变", "")) or re.search(r"假[设如]|如果|要是|举例|比如|题目里|课表里", q):
+        return ""
+    if _OTHER.search(q):
+        pivot = re.search(r"[,。;!?](?:但|不过|而|可是|其实|然后)?(?:今天|今晚)?我(?:自己|今天|本人|今晚|这边|只能|还有|只有|只剩)", q)
+        if not pivot or _OTHER.search(q[pivot.end():]):
+            return ""
+        q = q[pivot.start()+1:]
+    dates = list(_OTHER_DAY.finditer(q))
+    if dates:
+        today = re.search(r"今天|今日|今晚|今夜|今儿|现在|这会", q[dates[-1].end():])
+        if not today:
+            if not re.search("今天|今日|今晚|今儿", q[:dates[0].start()]):
+                return ""
+            q = q[:dates[0].start()]
+        else:
+            q = q[dates[-1].end()+today.start():]
+    return q
+
+
+def _budgets(q, times):
+    """Select mentions describing free time, not time already spent on tasks."""
+    keep = []
+    for i, (start, end, minutes, clock) in enumerate(times):
+        left = q[times[i-1][1] if i else 0:start]
+        right = q[end:times[i+1][0] if i+1 < len(times) else len(q)]
+        before = re.split(r"[,。;!?]", left)[-1]
+        after = re.split(r"[,。;!?]", right)[0]
+        if re.search("1直在[^,]*[,。]?(足足|约|整整)?有?$", left):
+            continue
+        if _PAST.search(before) or _NOT_BUDGET.search(before) or _NOT_AFTER.match(after):
+            continue
+        if re.search(r"不是$|原先是$|原计划是$", before) or re.search("^(已经|是已经|是用掉|是过去|是已用)", after):
+            continue
+        if re.search(r"改[成为到]|不对|说错|更正|应该是|[,;]按$", right) and i+1 < len(times):
+            continue
+        keep.append((start, end, minutes, clock))
+    return keep
+
+_SHIFT = re.compile(r"推迟|提前|延后|往后挪|往前挪|后移|前移|晚点开始")
+_LENGTHEN = re.compile(r"增加|延长|再加|追加|多排|多加|多学|多了|再多|加上|新增|(?<!增)加(?=\d|半)")
+_SHORTEN = re.compile(r"减少|缩短|减去|少排|减掉|再少|少学|少了|减(?=\d|半)|少(?=\d|半)")
+_PART = re.compile(r"第?([1-9])(?:个)?(?:时间段|时段|段|个空档)|前段|后段|最后1段")
+_TO = re.compile(r"结束|截止|最后|收尾|学到")
+
+
+class _NeedDetails(ValueError):
+    pass
+
+
+def _edit(q, prev, current, total, windows):
+    """Modify only requested fields. An unspecified window cannot be chosen silently."""
+    old = prev.get("minutes")
+    prior = [(_clock(t, "", current), n) for t, n in prev.get("slots", [])]
+    part = _PART.search(q)
+    if len(prior) > 1 and not part:
+        if windows and len(windows) > 1:
+            return total, windows
+        raise _NeedDetails("要调整哪段空档？请指定第几段和新的时间。")
+    idx = 0
+    if part:
+        idx = int(part[1]) - 1 if part[1] else 0 if part[0] == "前段" else len(prior)-1
+        if not 0 <= idx < len(prior):
+            raise _NeedDetails("未找到这段空档。能确认一下原来的时间吗？")
+    start = None
+    if prior:
+        start, old = prior[idx]
+    if re.search("删除|去掉|取消", q) and part:
+        prior.pop(idx)
+        return sum(n for _, n in prior), prior
+    if windows:
+        if not part:
+            return total, windows
+        if len(windows) != 1:
+            raise _NeedDetails(_CHECK)
+        prior[idx] = windows[0]
+        return sum(n for _, n in prior), prior
+    if total is None:
+        point = _POINT.search(q)
+        if not point or old is None:
+            raise _NeedDetails(_CHECK)
+        value = _clock(point["a"], _period(point, q), current)
+        if _TO.search(q):
+            if start is None:
+                raise _NeedDetails("这段空档几点开始？请告诉我完整的起止时间。")
+            total = value-start
+        else:
+            start, total = value, old
+    elif _SHIFT.search(q):
+        if start is None:
+            raise _NeedDetails("原来的开始时间不明确。请告诉我这段空档的起止时间。")
+        delta = -total if re.search("提前|往前|前移", q) else total
+        if _TO.search(q):
+            total = old + delta
+        else:
+            start, total = start+delta, old
+    elif isinstance(old, int) and not re.search(r"(?:改|调|缩短|增加|延长|减少)[到为成]", q):
+        if _LENGTHEN.search(q):
+            total += old
+        elif _SHORTEN.search(q):
+            total = old-total
+    if start is None:
+        return total, []
+    if not prior:
+        return total, [(start, total)]
+    prior[idx] = (start, total)
+    return sum(n for _, n in prior), prior
+
+
 def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
-    """Return the intent, today's minutes and optional exact windows, without side effects."""
+    """Return kind, minutes, day, slots, prompt and handoff, never altering the input."""
     q = _normalize(text)
     day = now.date().isoformat()
     current = now.hour * 60 + now.minute
@@ -154,112 +308,95 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
         return dict(kind=kind, minutes=minutes, day=day, slots=slots or [],
                     prompt=prompt, handoff=handoff)
 
-    def ask(prompt=_CHECK):
-        return result("clarify", prompt=prompt)
+    def ask(prompt=_CHECK, pending=None):
+        response = result("clarify", prompt=prompt)
+        if pending is not None:
+            response["pending_minutes"] = pending
+        return response
 
-    if not q:
-        return result()
-    if re.search("免打扰|今天别催|今晚别催|今天不要催|今天别提醒", q) and not re.search("取消免打扰|关闭免打扰|什么是免打扰", q):
+    def checked(minutes, windows):
+        if minutes < 0 or minutes > 1440 - current:
+            return ask()
+        windows = sorted(windows)
+        last = current
+        for start, length in windows:
+            if start < last or length <= 0 or start + length > 1440:
+                return ask("时段重叠、已过或跨天了。请给出今天余下互不重叠的空档。")
+            last = start + length
+        return result("plan", minutes, [_slot(t, n) for t, n in windows])
+
+    if re.search("免打扰|今天别催|今晚别催|今天不要催|今天别提醒", q) and not re.search("取消免打扰|关闭免打扰|什么是免打扰|不用免打扰|不要免打扰|别开免打扰|免打扰是什么", q) and not _OTHER_DAY.search(q):
         return result("quiet")
-    if _HOLD.search(q) or re.search(r"[不没]是(?:今天|今日|今晚)|[不没]要排|别安排", q):
+    q = _scope(q)
+    if not q or re.search(r"[-−]\d+(?:分钟|小时)", q):
         return result()
 
-    # A later correction overrides its rejected value. Earlier availability in a
-    # quoted/example sentence must not turn a third party into the student.
     prev = previous or {}
     if prev.get("day") != day or prev.get("kind") not in ("plan", "clarify"):
         prev = {}
-    correction = bool(prev and _CORRECTION.search(q))
     invited = prev.get("kind") == "clarify"
-    if invited and re.fullmatch(r"\d{1,4}", q):
+    correction = bool(prev and any(p.search(q) for p in
+                       (_CORRECTION, _SHIFT, _LENGTHEN, _SHORTEN, _PART)))
+    if correction and re.fullmatch(r"(?:改成|改为|换成|改到|更正为|调成|不对,?)\d{1,4}", q):
         q += "分钟"
-    if _OTHER.search(q):
-        pivot = re.search(r"[,。;!?](?:但|不过|而|可是|其实|然后)?(?:今天|今晚)?我(?:自己|今天|本人|今晚|这边|只能|还有|只有|只剩)", q)
-        if not pivot or _OTHER.search(q[pivot.end():]):
-            return result()
-        q = q[pivot.start()+1:]
-    dates = list(_OTHER_DAY.finditer(q))
-    if dates:
-        today = re.search(r"今天|今日|今晚|今夜|今儿|现在|这会", q[dates[-1].end():])
-        if not today:
-            if not re.search("今天|今日|今晚|今儿", q[:dates[0].start()]):
-                return result()
-            q = q[:dates[0].start()]
-        else:
-            q = q[dates[-1].end()+today.start():]
+    elif invited and re.fullmatch(r"\d{1,4}", q):
+        q += "分钟"
+
     explicit = bool(_PLAN.search(q))
     today = bool(_TODAY.search(q))
     wanted = explicit or bool(_AVAILABLE.search(q))
-    if re.search(r"(?:没空|没时间|不能学|学不了|无法学习|不学了|休息[1一]天|没有时间)", q) and today and not re.search(r"\d|半", q):
+    if today and re.search("没空|没时间|不能学|学不了|无法学习|不学了|休息1天|没有时间", q) and not re.search(r"\d|半", q):
         return result("plan", 0)
-    if re.search(r"不确定|还不[清知]|没[有]?定|说不准|也许|可能.*(?:分钟|小时)|看情况|还是.{0,6}(?:分钟|小时)|\d[到至~\-]\d+(?:分钟|小时)", q):
+    if _AMBIGUOUS.search(q):
         return ask(_HOWLONG) if wanted or today else result()
     try:
         times = _times(q, current)
     except (ValueError, ZeroDivisionError):
         return ask() if wanted or today or correction else result()
     if not times:
+        if correction and (_POINT.search(q) or _PART.search(q)):
+            try:
+                return checked(*_edit(q, prev, current, None, []))
+            except _NeedDetails as e:
+                return ask(str(e))
+        if invited and "pending_minutes" in prev and re.search(r"剩[下来余]|[可总]用|学习[的时]|可以学|学的时间|排吧|要排", q):
+            return checked(prev["pending_minutes"], [])
         if explicit and not _PAST.search(q) and not _NOT_BUDGET.search(q):
             return ask(_HOWLONG)
         return result()
-
-    # Classify individual mentions. Past work and other tasks can precede a
-    # valid remaining budget. Never add them to the available total.
-    keep = []
-    for i,(start, end, minutes, clock) in enumerate(times):
-        left = q[times[i-1][1] if i else 0:start]
-        right = q[end:times[i+1][0] if i+1 < len(times) else len(q)]
-        before = re.split(r"[,。;!?]",left)[-1]
-        after = re.split(r"[,。;!?]",right)[0]
-        if _PAST.search(before) or re.match(r"(?:才|过去|前|以前|之前|后提醒|以后提醒|后叫)",after):
-            continue
-        if _NOT_BUDGET.search(before) or re.match(r"(?:的)?(?:提醒|讲解|视频|课|考试|够|能看|能写|计时|后|之前|再来|再问|再找|再提醒|再叫)", after):
-            continue
-        if re.search(r"不是$|原先是$|原计划是$",before) or ("改成" in right and i+1<len(times)):
-            continue
-        if re.search(r"以前|之前|不是我|假如|要是|如果|假设|比如|举例|题目里|课表里", q[:start]) and not re.search(r"[，,。]现在", q[:start]):
-            continue
-        keep.append((start, end, minutes, clock))
+    keep = _budgets(q, times)
     if not keep:
         return result()
-    if not wanted and not correction and not invited and not today and not _STUDY.search(q):
-        return result()
-    if not explicit and not correction and not invited:
-        if re.search(r"够[吗不么]|来得及|能否|[能可]不[能可]|可以吗|能吗|行吗|[用花]多久|怎么[算换]|换算|为什么|每[天周]|等于|要多久",q):
+
+    if not (explicit or correction or invited):
+        if re.search(r"够[吗不么]|来得及|能否|[能可]不[能可]|可以吗|能吗|行吗|[用花]多久|怎么[算换]|换算|为什么|等于|要多久|要不要|是不是", q):
             return result()
-        if not wanted and not _STUDY.search(q):
-            return ask(_HELP) if today else result()
-        if not today and not re.search(r"只剩|还剩|剩余|现在|有空|还能|我[能可想]|挤出|空闲",q):
+        if not wanted and not _STUDY.search(q) and not (today and any(t[3] is not None for t in keep)):
+            if (today or re.fullmatch(_DURATION, q)) and len(keep) == 1:
+                return ask(_HELP, keep[0][2])
             return result()
+        if not today and not re.search(r"只剩|还剩|剩余|有空|还能|我[能可想]|挤出|空闲|刚好有|学习总时间|总学习时间|可用于学习|可用时间|今天的总时间", q):
+            return result()
+
+    if len(keep) > 1:
+        # Explicit summations may restate all or part of an earlier expression.
+        mid = q[keep[-2][1]:keep[-1][0]]
+        if re.search(r"共计|总共|1共|合计|加起来|总计|也就是|也即|相当于|\(", mid):
+            if sum(t[2] for t in keep[:-1]) != keep[-1][2]:
+                return ask()
+            keep = keep[:-1]
+        elif re.search(r"共计|总共|1共|合计|加起来|总计", q[:keep[0][0]]) and keep[0][2] == sum(t[2] for t in keep[1:]):
+            keep = keep[1:]
+        elif re.search(r"还剩|只剩|其实|实际是|也许|可能", mid):
+            return ask()
     total = sum(t[2] for t in keep)
-    if len(keep) > 1 and re.search(r"共计|总共|1共|合计|加起来|总计",q[keep[-2][1]:keep[-1][0]]):
-        if sum(t[2] for t in keep[:-1]) != keep[-1][2]:
-            return ask()
-        keep = keep[:-1]
-        total = sum(t[2] for t in keep)
-    exact = [t for t in keep if t[3] is not None]
-    if exact and len(exact)!=len(keep):
+    windows = [(t[3], t[2]) for t in keep if t[3] is not None]
+    if windows and len(windows) != len(keep):
         return ask()
-    windows = sorted((t[3],t[2]) for t in exact)
-    if correction and not windows:
-        old = prev.get("minutes")
-        if isinstance(old,int):
-            if re.search("增加|延长|再加|追加|多排|多加",q) and not re.search("到|为|成",q):
-                total += old
-            elif re.search("减少|缩短|减去|少排|减掉",q) and not re.search("到|为|成",q):
-                total = old-total
-        prior_slots=prev.get("slots") or []
-        if prior_slots:
-            if len(prior_slots)>1:
-                return ask("要调整哪段空档？请告诉我新的起止时间。")
-            old_start=_clock(prior_slots[0][0],"",current)
-            windows=[(old_start,total)]
-    if total < 0 or total > 1440-current:
-        return ask()
-    last=current
-    for start,minutes in windows:
-        if start < last or start+minutes>1440:
-            return ask()
-        last=start+minutes
-    return result("plan",total,[_slot(start,n) for start,n in windows])
+    if correction:
+        try:
+            total, windows = _edit(q, prev, current, total, windows)
+        except _NeedDetails as e:
+            return ask(str(e))
+    return checked(total, windows)
 

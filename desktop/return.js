@@ -91,3 +91,20 @@ function nextAction(){
   <div class="quick">${same?btn('接着作答',"selectRoom('"+key+"')",'Play','p'):opBtn('独立试一次','reviewPoint',{k:key,concept:e.concept},'p')}
    ${opBtn('晚点提醒','later',{k:key})}${btn('安排各科时间','draft()','ListChecks','pill')}</div></section>`
 }
+
+async function coachStep(){
+ const course=k, qid=c.quiz?.id
+ const p=await rpc('stepPreview',{k:course})
+ const steps=Object.entries(p.context).map(([n,x])=>`<div class="card"><b>${esc(n)}</b><p>${esc(x)}</p></div>`).join('')
+ dialog('仅发送这一步',steps+`<p>确认后由 DeepSeek 判断适合追问的方向，可能按量计费。不会发送其他会话或档案，不会改动成绩。</p><div class="quick"><button id="noCloud" class="pill">留在本机</button><button id="sendStep" class="p">确认发送一次</button></div>`)
+ $('noCloud').onclick=()=>$('modal').close()
+ $('sendStep').onclick=async function(){
+  this.disabled=true
+  this.textContent='等待建议…'
+  try{
+   const suggestion=await rpc('stepCoach',{k:course,consent:p.consent})
+   if(course!==k||c.quiz?.id!==qid||!$('modal').open||!this.isConnected)return
+   dialog('核对你的思路',`<small>${esc(suggestion.source)}</small><p>${suggestion.quote?'你刚才提到「'+esc(suggestion.quote)+'」。':''}${esc(suggestion.question)}</p>`+btn('回到原题',"$('modal').close();$('msg').focus()",'ArrowRight','p'))
+  }catch(e){info(e.message);this.textContent='请重新预览'}
+ }
+}

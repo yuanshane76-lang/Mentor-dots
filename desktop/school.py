@@ -154,7 +154,9 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
 def conversation(s,docs,now,k,text,load):
     c=s["rooms"][k]
     previous=s.get("dialogue",{})
-    prior=previous.get("intent") if (previous.get("room")==k and
+    same_course=(previous.get("room")==k or
+                 (previous.get("room")=="home" and (s["proposal"] or {}).get("source")==k))
+    prior=previous.get("intent") if (same_course and
         previous.get("day")==now.date().isoformat() and 0<=now.timestamp()-previous["at"]<=900) else None
     intent=parse_message(text,now,prior)
     kind=intent["kind"]
@@ -378,6 +380,7 @@ class School:
                 opts={i:a[i] for i in ("quiet","wake","enabled","alerts","limit","hotkey")}
                 s["settings"]=settings(s["settings"],opts)
             elif op=="draft":
+                s.pop("dialogue",None)
                 opts={i:a[i] for i in ("minutes","start","exceptions") if i in a}
                 today=a.get("today")
                 check(today is None or 0<=today<=1440,"请输入有效分钟数")
@@ -445,6 +448,11 @@ class School:
             if s["proposal"] and s["proposal"]["basis"]!=fingerprint(s,docs):
                 s["proposal"]=None
                 say(rooms["home"],"材料或节点已变，旧提案失效。",action="draft")
+            if self.simulated_time is not None:
+                for key,room_data in rooms.items():
+                    for message in room_data["messages"]:
+                        if not message.get("simulated"):
+                            message.update(at=clock(now),simulated=True)
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))

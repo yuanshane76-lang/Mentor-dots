@@ -21,6 +21,8 @@ def spawn(fn,*args):
 class Desktop(Studio):
     def __init__(self,home=HOME,enable=True):
         super().__init__(home,enable)
+        from step_advice import Coaching
+        self._coach=Coaching()
         self._school=School(self._library)
         self._watch=Watch()
         self._home=home
@@ -126,6 +128,12 @@ class Desktop(Studio):
                     self._lab=(k,ref,Studio(self._home/"labs"/k,False))
                 if hasattr(self,"_windows"):spawn(self._open,"lab",k)
                 op="get"
+            if op in ("stepPreview","stepCoach"):
+                def current():return self._school.call("get",dict(k=k))["rooms"][k]
+                if op=="stepPreview":
+                    return self._coach.preview(k,current(),self._model)
+                return self._coach.suggest(k,current,self._model,a.get("consent"),
+                                           lambda payload:app.infer(self._key,payload))
             if op in ("ai","preview"):
                 s=self._school.call("get",a)
                 room=s["rooms"][k]

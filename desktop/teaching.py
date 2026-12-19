@@ -20,15 +20,17 @@ def initialize(c,k):
         # Pending v1 conditional items must also understand a worked step
         # after an upgrade. Keep their original prompt, answer and event IDs.
         l=c["learning"]
-        if l.get("coachVersion")!=2:
+        if l.get("coachVersion")!=3:
             for key,item in l["bank"].items():
-                if item.get("topic")!="conditional":continue
                 q=l["state"]["questions"].get(key,{})
+                if item.get("topic")=="correlation" and q.get("status")=="open" and q.get("kind") in ("transfer","review"):
+                    item.setdefault("justification",coach.justification(key,"correlation",q["kind"]))
+                if item.get("topic")!="conditional":continue
                 if q.get("status")=="open" and "spec" in q:
                     item.setdefault("condition",coach.condition_data(q["spec"]["index"]))
-            l["coachVersion"]=2
+            l["coachVersion"]=3
         return
-    c["learning"]=dict(coachVersion=2,state=fresh(k),events=[],refs={},bank={},parked={},position=None,
+    c["learning"]=dict(coachVersion=3,state=fresh(k),events=[],refs={},bank={},parked={},position=None,
                        profile=dict(background="",style="",depth="随材料",goal=""),reflections=[])
     for p in c["proof"]:
         p["legacy"]=True
@@ -237,6 +239,13 @@ def discuss(c,key,text,now):
     if not q["hint"]:event(l,"hint",name,now,question=key)
     specialist=coach.step_dialog(item,q,m,text,key,now)
     item.pop("prompt",None)
+    # Never let a statistical guess overrule a conflicting equation or confirmed fact.
+    if (item.get("condition") and not item.get("challenge") and not item.get("phase")
+            and not m.get("confirmed") and not coach.fraction_in(text)):
+        from step_model import suggest
+        hint=suggest(text)
+        if hint["kind"]!="unknown":
+            specialist="你提到「"+hint["evidence"]+"」。"+hint["question"]
     prompt=specialist or scaffold(q,item)
     item.update(studentStep=text[:400],prompt=prompt)
     say(c,prompt,reason="核对步骤 · 不判分")
