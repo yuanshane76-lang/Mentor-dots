@@ -36,6 +36,7 @@ class Desktop(Studio):
         self._shortcut="注册中"
         self._tray=None
         self._notified="home"
+        self._delivery={}
         self._grants={}
         self._grants_lock=threading.Lock()
         self._cfg=self._school.call()["settings"]
@@ -241,6 +242,7 @@ class Desktop(Studio):
     def _hotkeys(self):
         import ctypes.wintypes as wt
         user=ctypes.windll.user32
+        self._key_thread=ctypes.windll.kernel32.GetCurrentThreadId()
         msg=wt.MSG()
         key=None
         while not self._quitting:
@@ -293,7 +295,8 @@ class Desktop(Studio):
         add("完全退出",self._exit)
         tray.ContextMenuStrip=menu
         tray.DoubleClick+=lambda *_:spawn(self._open,"main")
-        tray.BalloonTipClicked+=lambda *_:spawn(self._open,"mini",self._notified)
+        tray.BalloonTipShown+=lambda *_:self._delivery.update(shown=True)
+        tray.BalloonTipClicked+=self._on_balloon
         tray.Visible=True
         self._tray=tray
         bar=F.Form()
@@ -312,10 +315,15 @@ class Desktop(Studio):
             bar.Controls.Add(b)
         self._status=status;self._bar=bar
 
+    def _on_balloon(self,sender,event,simulated=False):
+        if not simulated:self._delivery["clicked"]=True
+        spawn(self._open,"mini",self._notified)
+
     def _alert(self,notice):
         if notice and self._tray:
             from System.Windows.Forms import ToolTipIcon
             self._notified,name,txt=notice
+            self._delivery=dict(requested=True,shown=False,clicked=False)
             self._tray.ShowBalloonTip(6000,"Mentor-dots · "+name,txt,ToolTipIcon.Info)
 
     def _watch_loop(self):
@@ -412,6 +420,9 @@ def verify(api):
 if __name__=="__main__" and len(sys.argv)>1 and sys.argv[1] in ("--check-import","--check-demo","--check-record"):
     from walkthrough import exercise
     exercise(Desktop,sys.argv[1].split("-")[-1])
+elif __name__=="__main__" and "--check-device" in sys.argv:
+    from verify_device import check_devices
+    check_devices(Desktop)
 elif __name__=="__main__" and "--verify" in sys.argv:
     import tempfile
     with tempfile.TemporaryDirectory() as temp:Desktop(Path(temp),False).launch(verify)
