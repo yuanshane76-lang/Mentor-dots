@@ -108,3 +108,12 @@ class TestAvailability(unittest.TestCase):
                 self.assertEqual(parse("今天我总共能学55分钟，前10分钟也包括在内",NOW,asked)["minutes"],55)
         for q in ["这句话怎么翻译？我今天只有15分钟", "今天坐两个小时火车，路上怎么学习"]:
             self.assertNotEqual(parse(q,NOW)["kind"],"plan")
+
+    def test_purpose_and_ownership_before_duration(self):
+        self.plan("今天有30分钟，就按30分钟给我排",30)
+        for message in ("您今晚五点到七点有空吗，我想问一下作业", "午休有半小时能睡一会儿", "今天从九点到十点我要去打球"):
+            self.assertEqual(parse(message,NOW)["kind"],"none")
+        ask=parse("请给我做个今天的复习计划",NOW)
+        self.assertEqual(ask["kind"],"clarify")
+        answer=self.plan("今晚8点到9点这段能用",60,ask,slots=[["20:00",60]])
+        self.assertFalse(answer["handoff"])

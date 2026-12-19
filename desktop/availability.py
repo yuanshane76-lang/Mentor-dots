@@ -237,6 +237,10 @@ def _budgets(q, times):
             continue
         # Durations of travel, sleep, class, or a timed assignment do not
         # describe the remaining study budget, even in a tutoring question.
+        if (re.match(r"(?:我|我们)?(?:要|想|会|得|打算|需要|准备|计划|必须)?(?:去|在)?(?:"+_ACTIVITY+
+                     r"|踢球|上课|开车|聚餐|社团|训练|去学校|睡|吃|洗澡|见面|约人|排练|加班|值班|图书馆闭馆|做饭)",after)
+                or re.search(r"(?:去|得|要|有|是)(?:"+_ACTIVITY+r"|社团|约会|上班|培训|排练|运动|讲课)",before)):
+            continue
         non_study = (re.search(r"来回|往返|路上(?:得|要|要花|花)|通勤|车程|考试(?:是|有|考|要|长)|"
                                r"比赛|工作时长|上班|睡眠|午睡|开会|排队|跑步|运动",before)
                      or re.match(r"(?:左右)?(?:可以|能|想|要|才能|用来|留给|给|打算|去)?"
@@ -328,7 +332,8 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     # A resolved question at the start of a message is not a request for a hint.
     unresolved = [p for p in re.split("[,。;!?]",q)
                   if not re.search("懂了|已经会|明白了|不用讲|不必讲|不需要讲|别讲|我会了",p)]
-    handoff = any(_ASK.search(p) for p in unresolved)
+    handoff = any(_ASK.search(re.sub(r"这段(?:时间|空档|时段)?(?:能学|能用|时间|$)|这段(?:时间|空档|时段)", "", p))
+                  for p in unresolved)
 
     def result(kind="none", minutes=None, slots=None, prompt=""):
         return dict(kind=kind, minutes=minutes, day=day, slots=slots or [],
@@ -353,6 +358,13 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
 
     if re.search("免打扰|今天别催|今晚别催|今天不要催|今天别提醒", q) and not re.search("取消免打扰|关闭免打扰|什么是免打扰|不用免打扰|不要免打扰|别开免打扰|免打扰是什么", q) and not _OTHER_DAY.search(q):
         return result("quiet")
+    # A teacher's office hours and a request for an individual drill cannot
+    # be used as a personal budget. Scope before asking any scheduling question.
+    if re.search(r"(?:老师|您|你)(?:好[,。]?)?(?:今天|今晚|下午|上午|晚上|明天|几点|什么时候).{0,22}(?:有空|方便|答疑|上课|下课)",q):
+        return result()
+    if (re.search(r"出.{0,4}题|给.{0,4}练习|练[个习]|陪我练|考考我|讲个|做个题|计时",q)
+            and not _PLAN.search(q) and not re.search(r"1共|全天|可用时间|总共|只能学|剩余时间",q)):
+        return result()
     # Distinguish the semantic role of a number before combining mentions.
     prior_kind=(previous or {}).get("kind") if (previous or {}).get("day")==day else None
     if re.search(r"翻译|译成|英语怎么|英文怎么|外语怎么|这句[话子]|这段话|怎么说|哪种|哪个更|哪个好|哪样更|哪个方法",q):
@@ -366,7 +378,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
         if total_clause and _TODAY.search(q):
             q="今天"+total_clause
             handoff=False
-    planning=bool(_PLAN.search(q) or re.search("排(?:个|下|排|咱|我们)|分分时间|帮我调|调整.{0,6}安排|安排.*动",q))
+    planning=bool(_PLAN.search(q) or re.search(
+        r"排(?:个|下|排|咱|我们)|分分时间|帮我调|调整.{0,6}安排|安排.*动|"
+        r"(?:帮我|给我|请|麻烦|能否).{0,8}(?:做|订|定|排|出|写|分配|生成).{0,9}(?:计划|安排|课表|复习时间)|"
+        r"(?:复习|学习)(?:计划|安排).{0,6}(?:帮我|给我|定|做)",q))
     if planning and not _HOLD.search(q):
         if (not _personal_total(q) and
                 re.search(r"(?:给|为|其中|单独)(?:这|那|1)(?:门|科|堂)|"
@@ -434,7 +449,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
                 return ask(str(e))
         if invited and "pending_minutes" in prev and re.search(r"剩[下来余]|[可总]用|学习[的时]|可以学|学的时间|排吧|要排", q):
             return checked(prev["pending_minutes"], [])
-        if explicit and not _PAST.search(q) and not _NOT_BUDGET.search(q):
+        if planning and not _PAST.search(q) and not _NOT_BUDGET.search(q):
             return ask(_HOWLONG)
         return result()
     keep = _budgets(q, times)
@@ -458,7 +473,11 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     if len(keep) > 1:
         # Explicit summations may restate all or part of an earlier expression.
         mid = q[keep[-2][1]:keep[-1][0]]
-        if (keep[-1][3] is None and all(t[3] is not None for t in keep[:-1])
+        if (len(keep)==2 and re.search(r"(?:就按|就用|照着|按这|按这个|按照|请按|也就|就是说|算作)$",mid)
+                and keep[-1][3] is None):
+            if keep[0][2]!=keep[-1][2]:return ask()
+            keep=keep[:1]
+        elif (keep[-1][3] is None and all(t[3] is not None for t in keep[:-1])
                 and re.search(r"(?:这|那|以上|总计|共计|合计|总共|1共|也就是|时长|共|加起来|相当于|即|\()$",mid)):
             if sum(t[2] for t in keep[:-1])!=keep[-1][2]:
                 return ask("时段与你给的总时长不一致，按哪个安排？")
