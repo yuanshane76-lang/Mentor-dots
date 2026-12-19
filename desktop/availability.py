@@ -160,7 +160,7 @@ _HOLD = re.compile(
     r"自己(?:安排|来排)|没说|没提|谁说|没让|(?:不是|没有)我(?:的)?[时空]|[不没]是(?:今天|今日|今晚)"
 )
 _PAST = re.compile(
-    r"[用花做耗学看写听等读刷练想算讲卡过排]了|已经|刚刚|刚才|才用|花费|耗时|用时|上了|过了|总耗|过去|之前|"
+    r"[用花做耗学看写听等读背刷练想算讲卡过排]了|已经|刚刚|刚才|才用|花费|耗时|用时|上了|过了|总耗|过去|之前|"
     r"原本|原来|刚学|已学|完了|课上了|花掉|用掉|学完|用去|学过|学到现在|实际上用|复习完|复习了|回顾了"
 )
 _ACTIVITY = r"倒计时|计时|定时|闹钟|番茄钟|提醒|叫我|催我|休息|吃饭|睡觉|上班|会议|开会|通勤|回家|视频|听课|上课|录播|网课|讲座|路上|车程|约会|比赛|请假|打球|取快递|答疑"
@@ -367,7 +367,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
         return result()
     # Distinguish the semantic role of a number before combining mentions.
     prior_kind=(previous or {}).get("kind") if (previous or {}).get("day")==day else None
-    if re.search(r"翻译|译成|英语怎么|英文怎么|外语怎么|这句[话子]|这段话|怎么说|哪种|哪个更|哪个好|哪样更|哪个方法",q):
+    if re.search(r"翻译|译成|英语怎么|英文怎么|句英文|这个单词|单词.{0,4}意思|英文里|外语怎么|这句[话子]|这段话|怎么说|哪种|哪个更|哪个好|哪样更|哪个方法",q):
         return result()
     if (not _PLAN.search(q) and
             re.search(r"(?:坐|开|乘|搭).{0,9}(?:车|船|飞机|地铁|高铁)|(?:电脑|手机|平板|网络|机房|电池|屏幕|设备)(?:的)?(?:时间|时长|电量|使用时间)|换纸笔",q)
@@ -440,7 +440,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     except (ValueError, ZeroDivisionError):
         return ask() if wanted or today or correction else result()
     if not times:
-        if planning and today and re.search("时间|计划|时长|空档|自习", q):
+        if planning and today and re.search("时间|计划|时长|空档|自习|学习|复习", q):
             return ask(_HOWLONG)
         if correction and (_POINT.search(q) or _PART.search(q)):
             try:
@@ -463,9 +463,22 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     if not (explicit or correction or invited):
         if re.search(r"够[吗不么]|来得及|能否|[能可]不[能可]|可以吗|能吗|行吗|[用花]多久|怎么[算换]|换算|为什么|等于|要多久|要不要|是不是", q):
             return result()
-        if not wanted and not _STUDY.search(q) and not (today and any(t[3] is not None for t in keep)):
-            if (today or re.fullmatch(_DURATION, q)) and len(keep) == 1:
-                return ask(_HELP, keep[0][2])
+        # Time in a conversation is not evidence of availability. Require a
+        # study purpose or an explicit free-time predicate. A time range
+        # alone is never a reason to consume or replace a draft.
+        if re.search(r"没学成|本来[打想准]|原计划|没能|结果.{0,8}(?:取消|没|被)|被叫去|临时有变", q) and not re.search(
+                r"现在还|实际能|只剩|还有.{0,5}能学|实际可以", q):
+            return result()
+        study=bool(re.search(r"学习|自习|备考|复习|刷题|温书|读书|看书|做题|练习|功课|写作业|学(?:到|完|这|个|[0-9]|半|\b)|"
+                             r"(?:能|可|来|再|想|以|用来|去|专心|自己|留给|专门)学",q))
+        free=bool(re.search(r"有空|空闲|空档|闲下|腾出|挤出|抽出|能用来|空出来|剩下的时间|只剩|还剩|可用|拿出|"
+                            r"(?:今天|今晚|今儿|现在)(?:我)?(?:就|还|也|大概|一共|总共)?(?:只有|有|空出|仅有|只能|能用)",q))
+        if not study and not free:
+            if re.fullmatch(r"(?:今天|今晚|我|还|就|大约|现在)*"+_DURATION.pattern+r"[。!]?",q):
+                return ask(_HELP,keep[0][2])
+            return result()
+        if not study and free and re.search(r"有.{0,7}(?:的|是|要|去)(?:班|课|值班|约|考试|会议|社团|球|路程|直播)|"
+                r"考试|时限|开门|营业|上课|下课|面试|火车|停电|家务|比赛|聚餐|开会|答疑|活动|播放|课程长度",q):
             return result()
         if not today and not re.search(r"只剩|还剩|剩余|有空|还能|我[能可想]|挤出|空闲|刚好有|学习总时间|总学习时间|可用于学习|可用时间|今天的总时间", q):
             return result()

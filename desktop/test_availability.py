@@ -117,3 +117,9 @@ class TestAvailability(unittest.TestCase):
         self.assertEqual(ask["kind"],"clarify")
         answer=self.plan("今晚8点到9点这段能用",60,ask,slots=[["20:00",60]])
         self.assertFalse(answer["handoff"])
+
+    def test_explicit_free_time_for_windows(self):
+        self.plan("今天刚背了十五分钟单词，现在还能用四十分钟看书",40)
+        self.plan("今天下午三点到五点可以学习",120,slots=[["15:00",120]])
+        for message in ("今天下午三点到五点去社团","今天本来想学20分钟但没学成","今晚八点到九点是社团演出"):
+            self.assertEqual(parse(message,NOW)["kind"],"none")
