@@ -175,7 +175,6 @@ class Desktop(Studio):
                 op="answerAI"
             elif op in ("answerAI","follow","tick","labResult"):raise ValueError("内部操作")
             if op=="seen":self._last=k
-            if op in ("clear","archive") and self._lab and self._lab[0]==k:self._lab=None
             if op in ("clear","archive") and self._watch.session and self._watch.session["k"]==k:
                 self._watch.stop()
                 self._update_bar()
@@ -191,7 +190,16 @@ class Desktop(Studio):
             if op=="quit":
                 spawn(self._exit)
                 return {}
-            state=self._school.call(op,a)
+            if op in ("clear","archive"):
+                with self._lab_lock:
+                    state=self._school.call(op,a)
+                    if self._lab and self._lab[0]==k:
+                        self._lab=None
+                        if hasattr(self,"_windows"):
+                            self._windows["study"].hide()
+                            self._windows["study"].evaluate_js("void act('load')")
+                with self._grants_lock:self._grants.clear()
+            else:state=self._school.call(op,a)
             if op!="get":self._last=state["selected"]
             if op=="visit":spawn(self._open,"study",k,a)
             self._cfg=state["settings"]

@@ -131,3 +131,24 @@ class Continuity(unittest.TestCase):
             api.desk("stop",{})
             self.assertIn("error",api.desk("followStart",dict(args,grant=second["grant"])))
             self.assertEqual(start.call_count,1)
+
+    def test_clear_only_one_course_including_experiment(self):
+        from desktop import Desktop
+        f=self.f
+        api=Desktop(f.lib.db.parent,False)
+        def open_lab(api,k):
+            self.assertNotIn("error",api.desk("lab",dict(k=k)))
+            return api.action()
+        sessions={}
+        for key in (f.a,f.b):
+            quiz=open_lab(api,key)
+            sessions[key]=api.action("choose","R",quiz["qid"])
+            self.assertEqual(sessions[key]["level"],3)
+        self.assertNotIn("error",api.desk("clear",dict(k=f.a)))
+        api=Desktop(f.lib.db.parent,False)
+        first=open_lab(api,f.a)
+        self.assertNotEqual(first["qid"],sessions[f.a]["qid"])
+        self.assertFalse(first["done"])
+        other=open_lab(api,f.b)
+        self.assertEqual(other["qid"],sessions[f.b]["qid"])
+        self.assertEqual(other["level"],3)

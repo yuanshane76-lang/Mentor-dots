@@ -373,7 +373,17 @@ class School:
                 check(expected==c.get("draftVersion",0),"另一窗口已更新草稿。已保留本窗口内容，请核对后发送。")
                 c.update(draft=str(a["text"])[:800],draftVersion=expected+1)
             elif op=="clear":
-                c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
+                if k!="home":
+                    path=(self.path.parent/"labs"/k/"studio.sqlite3").resolve()
+                    check(path.parent.parent==(self.path.parent/"labs").resolve() and
+                          path.parent.name==k,"课程实验路径不正确。")
+                    if path.is_file():
+                        # Commit both resets together. Keep imported materials intact.
+                        db.execute("ATTACH DATABASE ? AS course_lab",(str(path),))
+                        for table in ("events","journal","session"):
+                            db.execute("DELETE FROM course_lab."+table)
+                c.update(draft="",draftVersion=c.get("draftVersion",0)+1,snooze=0,started="")
+                s.pop("dialogue",None)
                 c.pop("learning",None)
                 c.pop("previous",None)
                 c.update(messages=[],proof=[],seen=[],bookmark=None,quiz=None,unread=0)

@@ -40,6 +40,24 @@ class Tour:
         self.steps=[]
         self.slow=slow
         self.start=time.monotonic()
+        self.frames=[]
+        if slow:(out/"capture").mkdir()
+        self.previous=None
+
+    def capture(self,duration=.2):
+        if not self.slow:return
+        until=time.monotonic()+duration
+        while True:
+            at=time.monotonic()
+            data=self.frame(self.win)
+            if data!=self.previous:
+                self.previous=data
+                self.frame_name=f"{len(self.frames):05}.png"
+                (self.directory/"capture"/self.frame_name).write_bytes(data)
+            self.frames.append([round(time.monotonic()-self.start,3),self.frame_name])
+            if time.monotonic()>=until:return
+            time.sleep(max(0,min(.11-(time.monotonic()-at),until-time.monotonic())))
+
 
     def show(self, win):
         win.events.loaded.wait(16)
@@ -65,19 +83,23 @@ class Tour:
         return bytes(data.ToArray())
 
     def shot(self,label):
-        time.sleep(.35)
+        if self.slow:self.capture(.4)
+        else:time.sleep(.35)
         w=self.win
         (self.directory/(label+".png")).write_bytes(self.frame(w))
         self.steps.append([label,round(time.monotonic()-self.start,2)])
-        if self.slow:time.sleep(1)
+        if self.slow:self.capture(2.15)
 
     def run(self,expr):
         self.js("void "+expr)
+        self.capture(.22)
         self.wait("!busy&&!pending&&document.getElementById('toast').textContent===''")
 
     def send(self,text):
-        self.js("$('msg').value="+json.dumps(text)+";$('msg').dispatchEvent(new Event('input'))")
-        if self.slow:time.sleep(.45)
+        for n in range(1 if self.slow else len(text),len(text)+1):
+            self.js("$('msg').focus();$('msg').value="+json.dumps(text[:n])+";$('msg').dispatchEvent(new Event('input'))")
+            self.capture(.035)
+        self.capture(.65)
         self.run("send()")
 
     def import_files(self):
@@ -123,7 +145,9 @@ class Tour:
         self.show(self.win)
         self.wait("!!window.pywebview && !!S && c.quiz?.topic==='conditional'&&!pending")
         self.shot("10-first")
-        self.js("$('blank').value='1/2';$('blank').dispatchEvent(new Event('input'));submitBlank()")
+        self.js("$('blank').focus();$('blank').value='1/2';$('blank').dispatchEvent(new Event('input'))")
+        self.capture(.8)
+        self.js("submitBlank()")
         self.wait("!pending&&c.quiz?.stage===1")
         self.shot("11-error")
         self.send("我用的是 17 / 32")
@@ -145,6 +169,7 @@ class Tour:
         self.run("selectRoom(S.sample)")
         self.send("这道题我今天做了30分钟，还是不懂")
         assert self.js("k===S.sample&&S.proposal.today===45")
+        self.shot("16b-help")
         self.send("今晚只有半小时，帮我重新排一下")
         self.wait("k==='home'&&S.proposal.today===30&&S.proposal.previous?.today===45")
         assert self.js("S.plan.length===0&&S.proposal.plan[0].review")
@@ -193,6 +218,8 @@ def exercise(cls,mode):
             print(record["error"])
         finally:
             record["steps"]=t.steps
+            if t.frames:
+                (out/"capture.json").write_text(json.dumps(t.frames),encoding="utf8")
             (out/"report.json").write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding="utf8")
             app._exit()
     with tempfile.TemporaryDirectory() as folder:
