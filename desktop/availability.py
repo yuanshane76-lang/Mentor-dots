@@ -176,7 +176,7 @@ _HOLD = re.compile(
 )
 _PAST = re.compile(
     r"[用花做耗学看写听等读背刷练想算讲卡过排]了|已经|刚刚|刚才|才用|花费|耗时|用时|上了|过了|总耗|过去|之前|"
-    r"原本|原来|刚学|已学|完了|课上了|花掉|用掉|学完|用去|学过|学到现在|实际上用|复习完|复习了|回顾了"
+    r"本来|原本|原来|刚学|已学|完了|课上了|花掉|用掉|学完|用去|学过|学到现在|实际上用|复习完|复习了|回顾了"
 )
 _ACTIVITY = r"倒计时|计时|定时|闹钟|番茄钟|提醒|叫我|催我|休息|吃饭|睡觉|上班|会议|开会|通勤|回家|视频|听课|上课|录播|网课|讲座|路上|车程|约会|比赛|请假|打球|取快递|答疑"
 _NOT_BUDGET = re.compile(
@@ -395,7 +395,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
             handoff=False
     planning=bool(_PLAN.search(q) or re.search(
         r"排(?:个|下|排|咱|我们)|分分时间|帮我调|调整.{0,6}安排|安排.*动|"
-        r"(?:帮我|给我|请|麻烦|能否).{0,8}(?:做|订|定|排|出|写|分配|生成).{0,9}(?:计划|安排|课表|复习时间)|"
+        r"(?:帮我|给我|请|麻烦|能否).{0,8}(?:弄|列|做|订|定|排|出|写|分配|生成).{0,9}(?:计划|安排|课表|复习时间)|(?:帮我|给我).{0,4}(?:课表|计划).{0,3}(?:列|写|排|生成)|"
         r"(?:复习|学习)(?:计划|安排).{0,6}(?:帮我|给我|定|做)",q))
     if planning and not _HOLD.search(q):
         if (not _personal_total(q) and
@@ -459,7 +459,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     except (ValueError, ZeroDivisionError):
         return ask() if wanted or today or correction else result()
     if not times:
-        if planning and today and re.search("时间|计划|时长|空档|自习|学习|复习", q):
+        if planning and today and re.search("时间|计划|时长|空档|自习|学习|复习|课表", q):
             return ask(_HOWLONG)
         if correction and (_POINT.search(q) or _PART.search(q)):
             try:
@@ -488,7 +488,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
         if re.search(r"没学成|本来[打想准]|原计划|没能|结果.{0,8}(?:取消|没|被)|被叫去|临时有变", q) and not re.search(
                 r"现在还|实际能|只剩|还有.{0,5}能学|实际可以", q):
             return result()
-        study=bool(re.search(r"学习|自习|备考|复习|刷题|温书|读书|看书|做题|练习|功课|写作业|学(?:到|完|这|个|[0-9]|半|\b)|"
+        study=bool(re.search(r"学习|自习|备考|复习|刷题|温书|读书|看书|背(?:背)?(?:书|单词|词汇|课文)|做题|练习|功课|写作业|学(?:到|完|这|个|[0-9]|半|\b)|"
                              r"(?:能|可|来|再|想|以|用来|去|专心|自己|留给|专门)学",q))
         free=bool(re.search(r"有空|空闲|空档|闲下|腾出|挤出|抽出|能用来|空出来|剩下的时间|只剩|还剩|可用|拿出|"
                             r"(?:今天|今晚|今儿|现在)(?:我)?(?:就|还|也|大概|一共|总共)?(?:只有|有|空出|仅有|只能|能用)",q))
