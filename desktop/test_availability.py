@@ -98,3 +98,13 @@ class TestAvailability(unittest.TestCase):
         self.plan("时长改成45分钟", 45, single, [["19:30", 45]])
         self.assertEqual(parse("缩短10分钟", NOW, later)["kind"], "clarify")
         self.assertEqual(proposal["slots"], slots)
+
+    def test_budget_scope_and_day(self):
+        self.plan("我下午1点到2点能练习，这一小时帮忙排一下",60,slots=[["13:00",60]])
+        for phrase in ["我跟弟弟一起想排今天的课，先排50分钟", "今天还是明天我还没想好，帮我排半小时", "今天学习要分段，按每段15分钟安排吧"]:
+            with self.subTest(phrase=phrase):
+                asked=parse(phrase,NOW)
+                self.assertEqual(asked["kind"],"clarify")
+                self.assertEqual(parse("今天我总共能学55分钟，前10分钟也包括在内",NOW,asked)["minutes"],55)
+        for q in ["这句话怎么翻译？我今天只有15分钟", "今天坐两个小时火车，路上怎么学习"]:
+            self.assertNotEqual(parse(q,NOW)["kind"],"plan")

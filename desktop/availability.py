@@ -140,7 +140,7 @@ _OTHER = re.compile(
     r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
 )
 _PLAN = re.compile(
-    r"排课|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排课|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
     r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
 )
 _AVAILABLE = re.compile(
@@ -187,11 +187,28 @@ _HOWLONG = "今天一共能用多少时间学习？可以说具体分钟数，�
 _CHECK = "我没把握算对这段时间。请告诉我今天还剩多少分钟，或给出明确的起止时间。"
 
 
+def _personal_total(q):
+    """Do not add a stated daily total to its own breakdown or a group budget."""
+    clauses=re.split("[,。;!?]",q)
+    for part in reversed(clauses):
+        if re.search(r"总共|总计|1共|全天|合起来|合计|加起来|总时长|总时间",part):
+            if (_DURATION.search(part) and not _OTHER_DAY.search(part)
+                    and not _OTHER.search(part) and not _PAST.search(part)
+                    and not re.search(r"每[门科人段]|两人|2个人|我们|共用|1起|和同|[以包]括|还没|可能|或者|还是",part)):
+                return part
+    return ""
+
+
 def _scope(q):
     """Exclude other people and days without dropping a student's later correction."""
     if _HOLD.search(q.replace("别的别动", "").replace("其他不变", "")) or re.search(r"假[设如]|如果|要是|举例|比如|题目里|课表里", q):
         return ""
     if _OTHER.search(q):
+        # A non-study commitment after a complete personal budget is irrelevant.
+        head=re.split(r"[,。;!?]",q)[0]
+        if (not _OTHER.search(head) and _DURATION.search(head) and
+                _TODAY.search(head) and _STUDY.search(head) and not _DURATION.search(q[len(head):])):
+            return head
         pivot = re.search(r"[,。;!?](?:但|不过|而|可是|其实|然后)?(?:今天|今晚)?我(?:自己|今天|本人|今晚|这边|只能|还有|只有|只剩)", q)
         if not pivot or _OTHER.search(q[pivot.end():]):
             return ""
@@ -330,6 +347,29 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
 
     if re.search("免打扰|今天别催|今晚别催|今天不要催|今天别提醒", q) and not re.search("取消免打扰|关闭免打扰|什么是免打扰|不用免打扰|不要免打扰|别开免打扰|免打扰是什么", q) and not _OTHER_DAY.search(q):
         return result("quiet")
+    # Distinguish the semantic role of a number before combining mentions.
+    prior_kind=(previous or {}).get("kind") if (previous or {}).get("day")==day else None
+    if re.search(r"翻译|译成|英语怎么|英文怎么|外语怎么|这句[话子]|这段话|怎么说|哪种|哪个更|哪个好|哪样更|哪个方法",q):
+        return result()
+    if (not _PLAN.search(q) and
+            re.search(r"(?:坐|开|乘|搭).{0,9}(?:车|船|飞机|地铁|高铁)|(?:电脑|手机|平板|网络|机房|电池|屏幕|设备)(?:的)?(?:时间|时长|电量|使用时间)|换纸笔",q)
+            and not re.search("还能学|留给学习|能复习",q)):
+        return result()
+    if prior_kind=="clarify" and not _HOLD.search(q):
+        total_clause=_personal_total(q)
+        if total_clause and _TODAY.search(q):
+            q="今天"+total_clause
+            handoff=False
+    planning=bool(_PLAN.search(q) or re.search("排(?:个|下|排|咱|我们)|分分时间|帮我调|调整.{0,6}安排|安排.*动",q))
+    if planning and not _HOLD.search(q):
+        if not _TODAY.search(q) and not _OTHER_DAY.search(q) and not prior_kind and not re.search("现在|只剩|还能|剩余",q):
+            return ask("要排在今天吗？请说一下你今天能用于学习的总时长。")
+        if re.search(r"今明|这[2几]天|这星期",q) or re.search(r"\d+天(?:内|的时间)",q):
+            return ask("请按天给出空档。今天你一共能学多久？")
+        if _OTHER.search(q) and re.search(r"我[和跟与]|我们",q):
+            return ask("需要安排你自己的时间吗？你今天能学多久？")
+        if re.search(r"每[门科段次人]|每个.{0,3}(?:课|时段)|各[学自]|[2-9]次(?:学习|自习|复习)|差了|多出|相差|[这那]块|其中.{0,7}留|拆成",q) and not _personal_total(q):
+            return ask("这是其中一部分还是全天的总时间？请告诉我今天一共能学多久。")
     # Resolve scope before summing. A duration can describe a group, a day
     # under discussion or a larger free interval, not personal study time.
     if not _HOLD.search(q) and (_PLAN.search(q) or _STUDY.search(q)):
@@ -387,6 +427,8 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
         return result()
     keep = _budgets(q, times)
     if not keep:
+        if planning and today and re.search("今天的学习|今日学习|全科|全天|今天的复习",q):
+            return ask(_HOWLONG)
         return result()
 
     if not (explicit or correction or invited):
