@@ -51,6 +51,134 @@ class Lesson(unittest.TestCase):
         self.assertTrue(q["needsReason"])
         return q
 
+    def after_basic(self):
+        self.room("quiz")
+        self.say("3/17")
+        self.room("quiz")
+        self.assertTrue(self.say("4/20")["quiz"]["awaitingReason"])
+
+    def test_transfer_reason_role_is_not_just_the_right_number(self):
+        self.after_basic()
+        r = self.say("因为触发提示的20笔是分子")
+        self.assertFalse(r["proof"][-1]["reasonCorrect"])
+        self.assertLess(r["skills"][0]["level"],4)
+
+    def test_transfer_reason_background_counts_and_ambiguity(self):
+        self.after_basic()
+        tentative = self.say("触发提示的20笔是分子还是分母？")
+        self.assertEqual(tentative["skills"][0]["level"],3)
+        self.assertTrue(tentative["quiz"]["awaitingReason"])
+        self.assertEqual(len(tentative["proof"]),1)
+        self.advance(0)
+        r=self.say("因为全部100笔中有20笔触发提示，其中4笔异常，在这20笔中算比例得4/20")
+        self.assertTrue(r["proof"][-1]["reasonCorrect"])
+        self.assertEqual(r["skills"][0]["level"],4)
+
+    def test_transfer_reason_arithmetic(self):
+        import pedagogy as p
+        for index,focus in [(0,None),(0,"calculation"),(4,None)]:
+            _,data,_,_=p.finance(index,focus)
+            item=dict(topic="conditional",condition=data,
+                      justification=p.justification("foo","conditional","transfer",data))
+            n,b,total=data["both"],data["base"],data["all"]
+            cases=[
+                (f"全部{total}笔中有{b}笔触发提示，其中{n}笔异常，在这{b}笔中算比例得{n}/{b}",True),
+                (f"分母为触发提示的{b}笔，分子为其中{n}笔",True),
+                (f"分子为触发提示的{b}笔，分母为其中{n}笔",False),
+                (f"因为只看触发提示的{b}笔，得{n}÷{total}",False),
+                (f"分母是{b}笔，分子是{n}笔，所以{n}/{total}",False),
+                (f"只看触发提示的{b}笔，{n}/{b}=0.5",False),
+                (f"只看触发提示的{b}笔，{n}/{b}=90%",False),
+                (f"只看触发提示的{b}笔，分母={b}，分子={n}",True),
+                (f"全部{total}笔，{b}笔触发提示，{n}笔异常",None),
+                (f"只看触发提示的{b}笔，{n}/0",None),
+                (f"分母是{b}或者{total}？",None),
+                (f"分母是{b}，分母是{total}",None),
+            ]
+            for raw,expected in cases:
+                with self.subTest(raw=raw):
+                    self.assertIs(p.reasoning(item,{},raw),expected)
+
+    def branch_transfer(self):
+        self.k=self.f.a
+        self.room("quiz")
+        self.assertEqual(self.say("右")["skills"][0]["level"],3)
+        self.room("quiz")
+        self.assertEqual(self.say("左")["skills"][0]["level"],4)
+
+    def test_branch_solution_then_immediate_retest_is_not_spaced(self):
+        self.branch_transfer()
+        self.room("quiz")
+        shown=self.say("看详解")
+        self.assertEqual(shown["skills"][0]["level"],4)
+        self.assertTrue(shown["reviews"])  # remediation is immediately available
+        self.advance(0)
+        self.assertEqual(self.room("quiz")["quiz"]["kind"],"basic")
+        repaired=self.say("左")["skills"][0]
+        self.assertEqual(repaired["level"],4)
+        self.assertEqual(repaired["due"],"01-05 18:00")
+        self.advance(24)
+        self.assertEqual(self.room("quiz")["quiz"]["kind"],"review")
+        passed=self.say("右")["skills"][0]
+        self.assertEqual(passed["level"],5)
+        self.assertEqual(passed["due"],"01-12 18:00")
+
+    def test_old_parked_check_invalidated_by_reveal_after_interval(self):
+        self.branch_transfer()
+        self.advance(25)
+        parked=self.room("quiz")["quiz"]
+        self.assertEqual(parked["kind"],"review")
+        self.room("defer",id=parked["id"])
+        self.room("quiz")
+        self.say("看详解")
+        self.advance(0)
+        self.room("resume",id=parked["id"])
+        self.assertEqual(self.say("右")["skills"][0]["level"],4)
+
+    def test_conditional_early_new_day_is_not_a_full_interval(self):
+        self.after_basic()
+        self.assertEqual(self.say("只看触发提示的20笔")["skills"][0]["level"],4)
+        self.room("quiz")
+        self.say("看详解")
+        self.advance(7)  # crossed midnight, the suggestion can be shown
+        self.assertTrue(self.room()["reviews"])
+        q=self.room("reviewPoint",concept="条件概率")["quiz"]
+        self.assertNotEqual(q["kind"],"review")
+        success=self.room("answer",id=q["id"],typed="5/23",reason="只看触发提示的23笔")
+        self.assertEqual(success["skills"][0]["level"],4)
+        self.advance(24)
+        q=self.room("reviewPoint",concept="条件概率")["quiz"]
+        self.assertEqual(q["kind"],"review")
+        success=self.room("answer",id=q["id"],typed="6/26",reason="只看触发提示的26笔")
+        self.assertEqual(success["skills"][0]["level"],5)
+
+    def test_numeric_reveal_across_restart(self):
+        from drills import build_v1
+        self.k=self.f.enroll("无偏样本方差")
+        self.room("quiz")
+        self.say(str(build_v1("variance",0)[1]))
+        self.room("quiz")
+        self.assertEqual(self.say("15/4")["skills"][0]["level"],4)
+        self.room("quiz")
+        self.say("看详解")
+        self.advance(0)
+        self.assertEqual(self.room("quiz")["quiz"]["kind"],"basic")
+        result=self.say(str(build_v1("variance",2)[1]))
+        self.assertEqual(result["skills"][0]["level"],4)
+        self.advance(25)
+        self.assertEqual(self.room("quiz")["quiz"]["kind"],"review")
+        result=self.say(str(build_v1("variance",3)[1]))
+        self.assertEqual(result["skills"][0]["level"],5)
+
+    def test_legacy_spacing_uses_last_tested_timestamp(self):
+        import mentor
+        now=self.f.now.timestamp()
+        legacy=dict(level=4,tested=now,due=now)
+        self.assertFalse(mentor.can_review(legacy,now,now))
+        self.assertFalse(mentor.can_review(legacy,now,now+mentor.DAY))
+        self.assertTrue(mentor.can_review(legacy,now+mentor.DAY,now+mentor.DAY))
+        self.assertFalse(mentor.can_review(dict(level=4,due=now),now,now))
+
     def test_twoday_evidence(self):
         r = self.assisted()
         self.assertIn("分母",r["quiz"]["prompt"])

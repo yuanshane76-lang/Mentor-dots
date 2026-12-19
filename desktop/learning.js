@@ -54,7 +54,7 @@ function skillCard(s){
  const source=s.special?'专项练习单独记录，不纳入班主任课表。':s.refs.map(r=>esc(S.docs[r.doc]?.name||'已移除材料')+' · 第 '+r.page+' 页').join('、')
  const evidence=s.confirmed?`<small>你的说明　${esc(s.confirmed.quote)}</small>${opBtn('撤销这条错因','correctDiagnosis',{concept:s.name})}`:''
  const state=s.recall?'仅核对原文，未计入掌握度':`<progress max="5" value="${s.level}"></progress>`
- const due=s.due?'复习时间 '+s.due:'尚未安排复测'
+ const due=(s.due?'复习时间 '+s.due:'尚未安排复测')+(s.intervalAt&&s.due!==s.intervalAt?'，间隔验证最早 '+s.intervalAt:'')
  return `<div class="card"><div class="spread"><b>${esc(s.name)}</b><span class="tag">${s.recall?'':'M'+s.level+' · '}${esc(s.label)}</span></div>
  ${state}
  <small>${s.selfReport?'学生自评已懂 · ':''}${s.focus?esc(s.focus)+' · ':''}${s.risk?'仍需独立验证 · ':''}${s.recall?'':due}</small>

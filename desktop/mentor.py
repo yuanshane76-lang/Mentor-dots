@@ -67,6 +67,31 @@ def fresh(course):
                 questions={}, active=None, last_concept=None)
 
 
+def review_after(m):
+    """Earliest valid delayed check, independent of a short remedial task."""
+    if m.get("level", 0) < 4:
+        return None
+    if "review_after" in m:
+        return m["review_after"]
+    # Old desktop profiles have only a due date and latest attempt. A
+    # just-revealed solution can make that due date much too early.
+    if "tested" in m:
+        return max(m.get("due") or 0, m["tested"] + DAY)
+    return None  # Missing evidence must not certify a delayed pass.
+
+
+def can_review(m, created, now):
+    eligible = review_after(m)
+    return eligible is not None and eligible <= created <= now
+
+
+def retain_spacing(m, now):
+    # An explanation or coached answer calls for another full gap, even
+    # if the user opens a different question or restarts the desktop app.
+    if m["level"] >= 4:
+        m["review_after"] = max(review_after(m) or 0, now + DAY)
+
+
 def apply(s, e, now):
     validate(e)
     op, c = e["op"], e["concept"]
@@ -149,7 +174,9 @@ def apply(s, e, now):
     elif op == "hint":
         require(q["hint"] < 4, "await retry or explicit request for full solution")
         q["hint"] += 1
+        retain_spacing(m, now)
     elif op == "reveal":
+        retain_spacing(m, now)
         q.update(hint=5, status="shown")
         s["active"] = None
         m["level"] = max(1, m["level"])
@@ -172,6 +199,7 @@ def apply(s, e, now):
         q["status"] = "independent" if independent else "assisted"
         s["active"] = None
         if not independent:
+            retain_spacing(m, now)
             if m["level"] < 3:
                 m.update(level=2, evidence=e["id"], due=now)
                 if "spec" in q:
@@ -189,13 +217,17 @@ def apply(s, e, now):
         if m["errors"]:
             return
         level = m["level"]
-        if q["kind"] == "review" and level >= 4 and q["created"] >= m["due"]:
+        delayed = q["kind"] == "review" and can_review(m, q["created"], now)
+        if delayed:
             level = 5
         elif q["kind"] == "transfer" and level >= 3:
             level = max(level, 4)
         else:
             level = max(level, 3)
-        m.update(level=level, evidence=e["id"], due=now + (7 if level == 5 else 1)*DAY)
+        # Only a fresh spaced pass earns a new seven-day interval.
+        # Same-day practice should neither accelerate nor renew that reward.
+        next_check = max(review_after(m) or 0, now + (7 if delayed else 1) * DAY)
+        m.update(level=level, evidence=e["id"], due=next_check, review_after=next_check)
 
 
 def summary(s, now):

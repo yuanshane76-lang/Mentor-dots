@@ -3,7 +3,7 @@ import json
 import re
 import uuid
 from datetime import datetime,timedelta
-from mentor import fresh,apply,DAY
+from mentor import fresh,apply,DAY,can_review,review_after
 from materials import check
 from drills import TOPICS
 import quizbank as bank
@@ -91,7 +91,9 @@ def project(c,docs,now):
         level=min(1,m["level"]) if recall else m["level"]
         special=name.startswith(coach.SPECIAL)
         label="原文回忆" if recall else LEVELS[level]
+        eligible=review_after(m)
         c["skills"].append(dict(name=name,level=level,label=label,selfReport=m["self_report"],
+            intervalAt=datetime.fromtimestamp(eligible).strftime("%m-%d %H:%M") if eligible else "",
             due=datetime.fromtimestamp(m["due"]).strftime("%m-%d %H:%M") if m["due"] and not recall else "",
             refs=l["refs"].get(name,[]),focus=coach.FOCUS.get(m.get("focus"),""),
             risk=bool(m["errors"]) and not recall,evidence=m["evidence"],special=special,
@@ -169,7 +171,12 @@ def start(c,ref,pages,now,topic=None,name=None):
     attach(l,name,ref)
     m=st["concepts"].get(name,{})
     level=m.get("level",0)
-    kind="transfer" if level==3 and topic!="recall" else "review" if level>=4 and (m.get("due") or 0)<=now.timestamp() else "basic"
+    kind="basic"
+    if topic!="recall":
+        if level==3:
+            kind="transfer"
+        elif can_review(m,now.timestamp(),now.timestamp()):
+            kind="review"
     n=sum(v["topic"]==topic for v in l["bank"].values())
     seen={q["text"] for q in st["questions"].values()}|{p["q"] for p in c["proof"]}
     if c.get("previous"):seen.add(c["previous"]["q"])

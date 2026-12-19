@@ -2,6 +2,7 @@
 import re
 from fractions import Fraction
 from random import Random
+from unicodedata import normalize
 
 from drills import parse
 from quizbank import REQUIRED
@@ -56,15 +57,84 @@ def justification(key, topic, kind, data=None):
     return {"choices": choices, "key": correct}
 
 
+def _conditional_reason(data, text):
+    """Separate numerator, selected population and result from background counts."""
+    base, both = data["base"], data["both"]
+    # A question, an alternative or an explicit uncertainty is not a claim.
+    if re.search(r"[?？]|还是|或者|或是|可能|大概|不确定|不知道|不清楚|对吗|是不是|好像|没把握|(?:吗|呢|吧)[。!！]?$", text):
+        return None
+
+    # Parse assigned roles in either direction. Background facts like
+    # “全部 100 笔中有 20 笔触发提示” do not imply a denominator of 100.
+    assigned = {"分子": set(), "分母": set()}
+    link = r"(?:应该|应当|只能|可以|要|就|才)?(?:是|为|=|等于|取|选|用|作为|当作|当成|做|作|当|用作|算作)"
+    condition = r"(?:触发(?:了)?(?:提示|预警|告警|警报)?|被提示|收到提示)"
+    attr = rf"(?:这|其中|全部|所有|总体|已知|已|经|复核|异常|的|{condition})"
+    for role in assigned:
+        before = rf"{role}(?:{link})?{attr}{{0,6}}(\d+)(?![\d/％%])"
+        after = rf"(?<![\d/.])(\d+)(?:笔)?{attr}{{0,5}}{link}{role}"
+        for pattern in (before, after):
+            assigned[role].update(int(m[1]) for m in re.finditer(pattern, text))
+    if any(len(values)>1 for values in assigned.values()):
+        return None
+    if assigned["分母"] and base not in assigned["分母"]:
+        return False
+    if assigned["分子"] and both not in assigned["分子"]:
+        return False
+    if re.search(rf"{condition}(?:的)?(?:申请|笔数|数量|样本)?{link}分子|异常(?:的)?(?:申请|笔数|数量|样本)?{link}分母", text):
+        return False
+    if re.search(rf"(?<!\d){base}笔(?:复核|确认为|是)?异常(?!中|里)",text):
+        return False
+
+    # Check any numerical computations before considering the verbal rationale.
+    # Avoid treating a part of a nested expression as its final result.
+    formula = re.sub(r"除以|÷|／", "/", text)
+    if re.search(r"\d+/\d+/\d+|\d+[+\-*×]\d+|[()（）]/|/[()（）]",formula):
+        return None
+    fractions = re.findall(r"(?<![\d.])(\d+)/(\d+)(?!\d|\.\d)", formula)
+    if formula.count("/") != len(fractions) or any(int(d)==0 for _,d in fractions):
+        return None
+    expected = Fraction(both, base)
+    ok = {Fraction(int(n),int(d)) == expected for n,d in fractions}
+    if len(ok)>1:
+        return None
+    if False in ok:
+        return False
+    for value in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)[%％]", formula):
+        if abs(Fraction(value)/100-expected)>Fraction(1,20000):
+            return False
+    for value in re.findall(r"(?:\d+/\d+(?:=|等于|得到)|结果是|比例为|概率是)(\d+(?:\.\d+)?)(?![\d./％%笔])",formula):
+        if abs(Fraction(value)-expected)>Fraction(1,20000):
+            return False
+
+    # Require a selection argument, rather than a restatement of counts.
+    # The denominator might appear along with both the total and numerator.
+    chosen = rf"(?<!\d){base}(?!\d)(?:笔)?"
+    if re.search("未触发|没触发|未提示|不触发|没被提示|未被提示",text):
+        return None
+    if re.search(rf"(?:只看|只在|只考虑|仅看|限定在|在这|只统计|仅限于|只对)(?:了)?{attr}{{0,5}}{chosen}", text):
+        return True
+    if re.search(rf"(?:在|从|以){attr}{{0,6}}{chosen}(?:里|中|内|当中|里面)", text):
+        return True
+    if re.search(condition, text) and (
+        base in assigned["分母"] or
+        re.search(rf"{condition}(?:的)?(?:申请|笔数|数量|样本)?{link}分母", text) or
+        re.search(rf"分母{link}{attr}{{0,3}}{condition}", text) or
+        (ok and re.search(rf"{chosen}(?:已)?{condition}|{condition}{attr}{{0,3}}{chosen}",text))
+    ):
+        return True
+    return None
+
+
 def reasoning(item, q, raw):
     """True or False only for recognizable reasons. Ask on unknown wording."""
     rubric = item["justification"]
     if raw in rubric["choices"]:
         return raw == rubric["key"]
-    text = re.sub(r"\s", "", raw)
-    if re.search("猜的|瞎选|不确定|不知道|记得答案", text):
+    text = re.sub(r"\s", "", normalize("NFKC", raw))
+    if re.search("猜的|瞎选|记得答案", text):
         return False
-    if re.search("不对|错了|不是|不该|不能|不要|不只|不应|没有|不看|没选|不可能|不算|不合理|不合适|错误|不成立|不满足|不包含|无关", text):
+    if re.search("不对|错了|不是|不该|不能|不要|不只|不应|没有|不看|没选|不可能|不算|不合理|不合适|错误|不成立|不满足|不包含|无关|不确定|不知道", text):
         return None
     if item["topic"] == "correlation":
         line = re.search("直线拟合好|线性关系强|线性相关(性)?(更|很)?强|贴近直线|接近.*直线|沿.*直线|更直|更线性|线性趋势明显", text)
@@ -72,14 +142,7 @@ def reasoning(item, q, raw):
         if bool(line) == bool(curve):
             return None
         return bool(line) == (q["kind"] == "transfer")
-    details = item["condition"]
-    base = details["base"]
-    numbers = set(re.findall(r"\d+", text))
-    if str(base) in numbers and len(numbers)==1 and re.search("触发|提示|告警|预警|已知|限定|只看|限于|筛出", text) and not re.search("未触发|没触发|未提示|没有提示|不触发|没被提示|未被提示",text):
-        return True
-    if re.search(rf"(全部|总体|所有|分母[为是取用选])[^0-9]{{0,3}}{details['all']}(?!\d)", text):
-        return False
-    return None
+    return _conditional_reason(item["condition"],text)
 
 
 def explain_state(m, item):
