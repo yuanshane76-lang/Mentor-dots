@@ -9,11 +9,17 @@
 
 <p align="center">
   <a href="INSTALL.md">安装与启动</a> ·
-  <a href="https://github.com/yuanshane76-lang/Mentor-dots/archive/refs/heads/master.zip">下载源码 ZIP</a> ·
+  <a href="docs/decision.md">本轮产品决策与证据</a> ·
   <a href="desktop/README.md">桌面端使用与开发</a>
 </p>
 
 ![学科老师在私聊里给出两张散点图，请学生判断线性相关性](desktop/docs/teacher-plots.png)
+
+## 先花五分钟试一题
+
+首次打开点「先试一道题」，会打开独立的临时示例窗口。试着先答 `1/2`，再写“我用的是 17/32”。老师会向你核对算式。如果靠提示做对，点「模拟次日复测」换到金融统计题。老师会先收答案，再问为什么选这个分母。示例关闭后清除，正式档案不会写入这些成绩。
+
+![班主任根据昨天的作答推荐五分钟复测](desktop/docs/return-study.png)
 
 ## 从一份课件开始
 
@@ -49,7 +55,7 @@
 
 ## 在 Windows 上运行
 
-当前提供源码，需要 Windows x64、Python 3.13 和 Microsoft Edge WebView2 运行时。下载源码并解压，在 `desktop` 文件夹里打开 PowerShell，运行以下命令。
+从本地源码运行需要 Windows x64、Python 3.13 和 Microsoft Edge WebView2 运行时。解压对应版本的源码，在 `desktop` 文件夹里打开 PowerShell，运行以下命令。
 
 ```powershell
 python -m venv .venv

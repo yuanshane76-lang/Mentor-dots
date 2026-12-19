@@ -2,7 +2,7 @@
 
 [返回项目首页](README.md) · [桌面端使用与打包](desktop/README.md) · [单独安装教学 Skill](SKILL.md#1-installation)
 
-目前从源码启动桌面端。首次安装需要联网下载依赖，之后可以离线导入课件、做内置练习和安排复习。无需安装 Ollama，也无需先配置模型。
+如果已经收到 Windows 试用包，可直接运行 `Mentor-dots.exe`，也可用 `Mentor-dots.exe --sample` 启动隔离示例。正式档案请先参考[升级与回退](docs/upgrade.md)。下文说明源码启动。首次安装需要联网下载依赖，之后可以离线导入课件、做内置练习和安排复习。无需安装 Ollama，也无需先配置模型。
 
 ## 1. 准备环境
 
@@ -25,9 +25,9 @@ python -c "import sys, struct; print(sys.version.split()[0], struct.calcsize('P'
 
 以下两种方式任选一种，最后都在含有 `desktop.py` 和 `requirements.txt` 的 `desktop` 目录中运行命令。
 
-**下载 ZIP**　[下载主分支源码](https://github.com/yuanshane76-lang/Mentor-dots/archive/refs/heads/master.zip)，解压到可写目录。打开 `Mentor-dots-master\desktop` 文件夹，在资源管理器地址栏输入 `powershell` 并按回车。
+**下载 ZIP**　解压收到的对应版本源码到可写目录。打开解压后的 `desktop` 文件夹，在资源管理器地址栏输入 `powershell` 并按回车。
 
-**使用 Git**　在准备存放项目的位置打开 PowerShell，运行以下命令。
+**使用 Git**　以下命令获取公开分支。若本地试用版尚未发布，请使用配套源码 ZIP。
 
 ```powershell
 git clone https://github.com/yuanshane76-lang/Mentor-dots.git
@@ -46,7 +46,7 @@ python -m venv .venv
 
 ## 4. 用自己的课件试一次
 
-1. 在班主任会话里点「创建学科老师」，拖入一份能选中文字的 PDF 或 PPTX。每个文件最大 100 MB。
+1. 在空白主页点「导入课件」，或在左上角点铅笔「创建学科老师」，拖入一份能选中文字的 PDF 或 PPTX。每个文件最大 100 MB。
 2. 填写课程名称，选「逐点学习」，点「创建老师」。进入该老师的私聊，发「继续」查看当前学习内容。
 3. 点「小测 → 相关系数 · 看图判断」试一道内置题。答题后打开「学习记录」查看结果。这是独立的专项练习，任何课程都能打开。
 4. 按 `Ctrl + Alt + M` 呼出小窗。关闭主窗口后，托盘图标仍在。右键图标选择「完全退出」才会停止后台提醒。
@@ -57,7 +57,7 @@ python -m venv .venv
 
 | 功能 | 配置 | 发送内容和费用 |
 | --- | --- | --- |
-| DeepSeek 学科私聊 | `DEEPSEEK_API_KEY` 或 `DSKEY` | 每次先预览，再确认发送。内容可能包括问题、当前页摘录、学习目标、偏好、最近作答和待复测知识点 |
+| DeepSeek 学科私聊 | `DEEPSEEK_API_KEY` 或 `DSKEY` | 每次先预览，再确认发送。题内的「AI 追问」只发当前题干和本步说明。内容可能包括问题、当前页摘录、学习目标、偏好、最近作答和待复测知识点 |
 | DeepSeek 材料问答、计划细化和交互实验 | 同上 | 这些入口单独调用模型，可能发送材料摘录、任务或答题内容。实验开启模型后，答题、换题或追问可能产生多次按量计费的请求 |
 | MinerU 云解析 | 在本次导入时输入令牌，或设置 `MINERU_API_KEY` | 在「材料与学习空间」选择云解析会上传**原文件**并消耗服务额度，适用于扫描件、复杂版面和旧版 `.ppt` |
 

@@ -4,6 +4,12 @@
 
 从 `desktop.py` 启动后，主窗口显示老师列表和会话。班主任负责全科时间，学科老师负责每门课的讲解与复测。「材料与学习空间」可以按页读课件、调整单份材料的任务或进入交互实验。
 
+## 体验与升级
+
+- 新用户在空白主页选择「先试一道题」。也可用 `Mentor-dots.exe --sample`。两门演示课程使用独立的临时档案和模拟日期。正式会话、每科草稿与实验记录保存在本机。关闭示例会结束体验，正式主窗口关闭后仍保留托盘。
+- [升级与回退](../docs/upgrade.md)　旧的未确认安排会作废。正式升级前请完全退出并备份。
+- [产品决策与分轮成绩](../docs/decision.md)　另见[错因追问实验](../docs/model/README.md)和[独立试用说明](../docs/trial/README.md)。
+
 ## 建课与学习目标
 
 点左上角铅笔「创建学科老师」，一次拖入同一门课的多份 PPTX 或 PDF。可自定老师称呼、头像和学习目标。以后收到新课件，在原会话点「课件与跟课 → 追加材料」即可。
@@ -76,6 +82,24 @@ Get-Content -LiteralPath (Join-Path $env:TEMP "Mentor-dots-check.json") -Encodin
 ```
 
 `--verify` 使用临时学习档案，自检后退出。结果数组前六项依次检查打包状态、中文 OCR、主窗口、私聊小窗、学习空间和托盘，正常时均为 `true`。后面是热键注册结果。若两组默认快捷键都被占用，自检会在临时档案中再试 `Ctrl + Alt + J`，不会修改日常设置。
+
+## 成品验收
+
+在桌面目录用 Windows PowerShell 运行以下命令。全部使用临时档案。设备检查会发出一条本机测试通知，录屏仅抓取自编示例应用的 WebView2 内容。每次运行请读取本次新生成的报告。热键检查向自身的消息循环发送 Windows 消息，不模拟用户物理按键。
+
+```powershell
+$exe = (Resolve-Path '.\dist\私聊版\Mentor-dots.exe').Path
+foreach ($mode in 'import','demo','device','record') {
+    $start = Get-Date
+    $p = Start-Process -FilePath $exe -ArgumentList "--check-$mode" -WindowStyle Hidden -Wait -PassThru
+    $evidence = Get-ChildItem -LiteralPath $env:TEMP -Filter "Mentor-dots-$mode-*" -Directory |
+        Where-Object { $_.LastWriteTime -ge $start } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($p.ExitCode -ne 0 -or !$evidence) { throw "检查失败 $mode" }
+    $report = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $evidence.FullName 'report.json') | ConvertFrom-Json
+    if (!$report.ok) { throw $report.error }
+    $evidence.FullName
+}
+```
 
 ## 代码导航
 
