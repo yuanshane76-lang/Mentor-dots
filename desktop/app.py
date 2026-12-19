@@ -1,4 +1,4 @@
-"""Mentor desktop. DeepSeek via a local key reference. No secrets are bundled."""
+"""Mentor-dots desktop. DeepSeek via a local key reference. No secrets are bundled."""
 from contextlib import closing
 import json
 import math
@@ -352,7 +352,7 @@ def ui_template(filename):
     """Inline local UI assets for WebView2 and the one-file Windows build."""
     assets = {
         "/*ICONS*/{}": "icons.json",
-        "<!--MARK-->": "Mentor.svg",
+        "<!--MARK-->": "Mentor-dots.svg",
         "/*IDENTITY_CSS*/": "identity.css",
         "/*IDENTITY_JS*/": "identity.js",
         "/*CAMPUS_CSS*/": "campus.css",
@@ -373,6 +373,6 @@ def page():
 if __name__=="__main__":
     import webview
     api=Studio()
-    webview.create_window("Mentor · 学习空间",html=page(),js_api=api,width=1360,height=860,
+    webview.create_window("Mentor-dots · 学习空间",html=page(),js_api=api,width=1360,height=860,
                           min_size=(940,680),text_select=True,background_color="#FFFFFF")
     webview.start(gui="edgechromium")

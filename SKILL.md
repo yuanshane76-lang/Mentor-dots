@@ -1,5 +1,5 @@
 ---
-name: "MentorSkill"
+name: "Mentor-dots"
 description: "AI mentoring skills with memory, validation, and goal alignment. Transforms LLMs into structured, personalized teaching agents based on Zone of Proximal Development and Mastery Learning theories. Includes multi-domain learning management and course slide tutoring in chat."
 version: "3.0.0"
 author: "yuanshane76-lang"
@@ -19,7 +19,7 @@ supported-agents:
   - any-llm-agent
 ---
 
-# MentorSkill v3.0
+# Mentor-dots v3.0
 
 Transform any LLM into your personal 1-on-1 tutor with multi-domain learning management.
 
@@ -55,17 +55,17 @@ When a learner wants to study a specific course deck in chat or resume an existi
 **For Trae:**
 ```bash
 # Copy to your project's .trae/skills/ directory
-cp -r ai-teaching-skills/ your-project/.trae/skills/
+cp -r Mentor-dots/ your-project/.trae/skills/
 ```
 
 **For Claude Code:**
 ```bash
 # Copy to ~/.claude/skills/
-cp -r ai-teaching-skills/ ~/.claude/skills/
+cp -r Mentor-dots/ ~/.claude/skills/
 ```
 
 **For Claude Desktop:**
-1. Zip the `ai-teaching-skills/` directory
+1. Zip the `Mentor-dots/` directory
 2. Import via Settings → Capabilities → Skills → Upload Skill
 
 ### 2. Start Learning
@@ -232,11 +232,12 @@ See `examples/` directory:
 ## File Structure
 
 ```
-ai-teaching-skills/
+Mentor-dots/
 ├── SKILL.md                              # This file - main entry point
 ├── README.md                             # Human-readable documentation
 ├── INSTALL.md                            # Installation guide
 ├── LICENSE                               # MIT License
+├── desktop/                             # Windows desktop app
 ├── rules/
 │   └── teaching_rules.md                # Core pedagogical principles (v3.0)
 ├── skills/                               # Core skills and course slide tutoring

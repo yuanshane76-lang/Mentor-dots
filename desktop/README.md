@@ -1,4 +1,4 @@
-# Mentor Desktop
+# Mentor-dots
 
 一个运行在 Windows 上的学习助手。把同一门课的课件交给一位学科老师，每次打开私聊都能接着学。班主任根据各科考试节点和可用时间拟定课表，等你确认后再调整。
 
@@ -17,7 +17,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe desktop.py
 ```
 
-关闭主窗口后，Mentor 会留在系统托盘。右键托盘图标可完全退出。按 Ctrl + Alt + M 打开私聊小窗，热键被占用时尝试 Ctrl + Alt + Shift + M。在「我的空间」可以查看实际热键、设置静默时段和提醒上限。
+关闭主窗口后，Mentor-dots 会留在系统托盘。右键托盘图标可完全退出。按 Ctrl + Alt + M 打开私聊小窗，热键被占用时尝试 Ctrl + Alt + Shift + M。在「我的空间」可以查看实际热键、设置静默时段和提醒上限。
 
 ## 第一次使用
 
@@ -49,10 +49,10 @@ py -3.13 -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe -m unittest
 .\.venv\Scripts\python.exe smoke_school.py
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/私聊版 --workpath build/visual Mentor.spec
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/私聊版 --workpath build/visual Mentor-dots.spec
 ```
 
-桌面集成测试需要有交互式 Windows 桌面，会在临时档案中创建示例课件，截图保存到 `build/ui`。打包后运行 `dist/私聊版/Mentor.exe`。增加 `--verify` 参数可以自检三个窗口、托盘、OCR 和热键，检查结果写入 `%TEMP%\Mentor-teacher-check.json`。
+桌面集成测试需要有交互式 Windows 桌面，会在临时档案中创建示例课件，截图保存到 `build/ui`。打包后运行 `dist/私聊版/Mentor-dots.exe`。增加 `--verify` 参数可以自检三个窗口、托盘、OCR 和热键，检查结果写入 `%TEMP%\Mentor-dots-check.json`。
 
 ## 代码导航
 

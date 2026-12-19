@@ -8,26 +8,26 @@ For the standalone course slide tutoring skill, follow the [Course PPT Tutor ins
 
 ```bash
 # Clone the repository
-git clone https://github.com/yuanshane76-lang/Mentorskill.git ai-teaching-skills
+git clone https://github.com/yuanshane76-lang/Mentor-dots.git
 
 # Copy to your project's .trae/skills/ directory
-cp -r ai-teaching-skills/ your-project/.trae/skills/
+cp -r Mentor-dots/ your-project/.trae/skills/
 ```
 
 ### For Claude Code
 
 ```bash
 # Clone the repository
-git clone https://github.com/yuanshane76-lang/Mentorskill.git ai-teaching-skills
+git clone https://github.com/yuanshane76-lang/Mentor-dots.git
 
 # Copy to global skills directory
-cp -r ai-teaching-skills/ ~/.claude/skills/
+cp -r Mentor-dots/ ~/.claude/skills/
 ```
 
 ### For Claude Desktop
 
 1. Download or clone this repository
-2. Zip the `ai-teaching-skills/` folder
+2. Zip the `Mentor-dots/` folder
 3. Open Claude Desktop
 4. Go to Settings → Capabilities → Skills
 5. Click "Upload Skill" and select the zip file
@@ -62,7 +62,7 @@ The AI should:
 ## File Structure After Installation
 
 ```
-.trae/skills/ai-teaching-skills/
+.trae/skills/Mentor-dots/
 ├── SKILL.md                              # Main skill definition (v3.0)
 ├── README.md                             # Documentation
 ├── LICENSE                               # MIT License

@@ -1,4 +1,4 @@
-.logo{display:inline-flex;align-items:center;gap:7px;font:700 24px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-1.2px;margin-right:auto}
+.logo{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font:700 22px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-1.05px;margin-right:auto}
 .logo svg{width:30px;height:30px}
 .face{width:var(--s);height:var(--s);flex:none;overflow:visible}
 .face .eyes{transform-origin:center;transform-box:fill-box;animation:blink 6s ease-in-out infinite;animation-delay:var(--delay)}

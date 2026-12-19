@@ -2,7 +2,7 @@ import app, webview, tempfile,time,traceback,sys
 from pathlib import Path
 tmp=tempfile.TemporaryDirectory()
 api=app.Studio(Path(tmp.name),enable=False)
-win=webview.create_window("Mentor UI test",html=app.page(),js_api=api,width=int(sys.argv[1]),height=int(sys.argv[2]),hidden=True)
+win=webview.create_window("Mentor-dots UI test",html=app.page(),js_api=api,width=int(sys.argv[1]),height=int(sys.argv[2]),hidden=True)
 def run():
     from System import Action
     from System.IO import MemoryStream

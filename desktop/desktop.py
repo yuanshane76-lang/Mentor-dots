@@ -1,4 +1,4 @@
-"""Mentor Windows shell. The regular and compact views share one local school."""
+"""Mentor-dots Windows shell. The regular and compact views share one local school."""
 import ctypes
 import app,teaching,hashlib
 import sys
@@ -203,7 +203,7 @@ class Desktop(Studio):
             if not view:
                 self._bar.Hide()
                 return
-            self._status.Text="Mentor  ·  "+("已暂停" if view["paused"] else view["status"])+"  ·  "+view["title"]
+            self._status.Text="Mentor-dots  ·  "+("已暂停" if view["paused"] else view["status"])+"  ·  "+view["title"]
             self._toggle.Text="恢复" if view["paused"] else "暂停"
             if not self._bar.Visible:self._bar.Show()
         self._windows["main"].native.BeginInvoke(Action(redraw))
@@ -216,16 +216,16 @@ class Desktop(Studio):
             if event.Reason==SessionSwitchReason.SessionLock:self._watch.stop();self._update_bar()
         SystemEvents.SessionSwitch+=lock
         tray=F.NotifyIcon()
-        tray.Icon=Icon(str(ROOT/"Mentor.ico"))
+        tray.Icon=Icon(str(ROOT/"Mentor-dots.ico"))
         for window in self._windows.values():
             if window.native:
                 window.native.Icon=tray.Icon
-        tray.Text="Mentor · 我的老师与课程"
+        tray.Text="Mentor-dots · 我的老师与课程"
         menu=F.ContextMenuStrip()
         def add(label,fn):
             item=menu.Items.Add(label)
             item.Click+=lambda *_:spawn(fn)
-        add("打开 Mentor",lambda:self._open("main"))
+        add("打开 Mentor-dots",lambda:self._open("main"))
         add("老师私聊",lambda:self._open("mini"))
         add("暂停 / 恢复跟课",lambda:self.desk("hold",{}))
         add("停止跟课",lambda:self.desk("stop",{}))
@@ -256,7 +256,7 @@ class Desktop(Studio):
         if notice and self._tray:
             from System.Windows.Forms import ToolTipIcon
             self._notified,name,txt=notice
-            self._tray.ShowBalloonTip(6000,"Mentor · "+name,txt,ToolTipIcon.Info)
+            self._tray.ShowBalloonTip(6000,"Mentor-dots · "+name,txt,ToolTipIcon.Info)
 
     def _watch_loop(self):
         while not self._quitting:
@@ -288,7 +288,7 @@ class Desktop(Studio):
                 if self._tray:
                     state=self._school.call()
                     count=sum(c["unread"] for c in state["rooms"].values())
-                    self._tray.Text=f"Mentor · {count} 条未读"+(" · 今日免打扰" if state["silent"]==state["today"] else "")
+                    self._tray.Text=f"Mentor-dots · {count} 条未读"+(" · 今日免打扰" if state["silent"]==state["today"] else "")
                     if self._watch.session:
                         s=self._watch.session
                         if s["doc"] not in state["docs"] or state["rooms"][s["k"]]["archive"]:
@@ -299,7 +299,7 @@ class Desktop(Studio):
     def launch(self,ready=None):
         template=app.ui_template("campus.html")
         self._windows={}
-        for key,title,w,h in [("main","Mentor · 我的老师与课程",1280,840),("mini","Mentor · 老师私聊",480,670),("study","Mentor · 学习空间",1280,820)]:
+        for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670),("study","Mentor-dots · 学习空间",1280,820)]:
             window=webview.create_window(title,html=page() if key=="study" else template.replace("VIEW_MODE",key),
                 js_api=self,width=w,height=h,min_size=(380,480) if key=="mini" else (800,610) if key=="main" else (960,660),
                 hidden=key!="main" or bool(ready) or "--tray" in sys.argv,text_select=True,background_color="#FFFFFF")
@@ -345,7 +345,7 @@ def verify(api):
             result.append(api._shortcut)
     except Exception:result.append(traceback.format_exc())
     finally:
-        (Path(tempfile.gettempdir())/"Mentor-teacher-check.json").write_text(json.dumps(result),encoding="utf8")
+        (Path(tempfile.gettempdir())/"Mentor-dots-check.json").write_text(json.dumps(result),encoding="utf8")
         api._exit()
 
 if __name__=="__main__" and "--verify" in sys.argv:
@@ -353,12 +353,13 @@ if __name__=="__main__" and "--verify" in sys.argv:
     with tempfile.TemporaryDirectory() as temp:Desktop(Path(temp),False).launch(verify)
 elif __name__=="__main__":
     import win32event,win32api
+    # Keep the legacy lock while all versions share the same student database.
     handle=win32event.CreateMutex(None,False,"Local\\MentorTutorDesktopV2")
     if win32api.GetLastError()==183:
-        h=win32gui.FindWindow(None,"Mentor · 我的老师与课程")
+        h=win32gui.FindWindow(None,"Mentor-dots · 我的老师与课程")
         if h:
             win32gui.ShowWindow(h,win32con.SW_RESTORE)
             win32gui.SetForegroundWindow(h)
-        elif win32gui.FindWindow(None,"Mentor · 学习导师"):
-            ctypes.windll.user32.MessageBoxW(None,"教学核心版正在使用同一份学习档案。请先从旧版托盘菜单选择「完全退出」，再打开新版。","Mentor",0x40)
+        elif any(win32gui.FindWindow(None,title) for title in ("Mentor · 学习导师","Mentor · 我的老师与课程")):
+            ctypes.windll.user32.MessageBoxW(None,"旧版 Mentor 正在使用同一份学习档案。请先从旧版托盘菜单选择「完全退出」，再打开 Mentor-dots。","Mentor-dots",0x40)
     else:Desktop().launch()

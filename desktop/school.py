@@ -1,4 +1,4 @@
-"""Course teachers, evidence and proposal-only scheduling for Mentor."""
+"""Course teachers, evidence and proposal-only scheduling for Mentor-dots."""
 import hashlib
 import json
 import re

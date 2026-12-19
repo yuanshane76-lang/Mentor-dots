@@ -1,4 +1,4 @@
-"""Mentor material ingestion. No dependency on any other desktop application."""
+"""Mentor-dots material ingestion. No dependency on any other desktop application."""
 import base64
 import hashlib
 import html

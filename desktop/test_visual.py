@@ -24,6 +24,9 @@ class TeacherUI(unittest.TestCase):
     def test_templates_are_self_contained(self):
         for html in [app.page(), app.ui_template("campus.html")]:
             self.assertIn("function face(", html)
+            self.assertIn("Mentor-dots · ", html)
+            self.assertIn("Mentor-dots</div>", html)
+            self.assertNotIn("Mentor</div>", html)
             self.assertIn('class="logo"', html)
             self.assertNotIn("/*ICONS*/", html)
             self.assertNotIn("/*IDENTITY_", html)

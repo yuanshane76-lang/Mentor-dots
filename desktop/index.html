@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline' 'unsafe-eval'; img-src data:;connect-src 'none'">
-<title>Mentor · 学习空间</title>
+<title>Mentor-dots · 学习空间</title>
 <style>
 /*IDENTITY_CSS*/
 
@@ -12,7 +12,9 @@
 
 .profile{overflow:hidden;background:transparent}
 .profile .pic{height:100%;width:100%}
-#brand{padding:21px 22px 28px}
+#brand{padding:21px 15px 28px}
+@media(max-width:1160px){#brand .logo{font-size:20px;gap:5px}#brand{padding-inline:12px}}
+@media(max-width:1030px){#brand .logo{font-size:18px}#brand .logo svg{width:25px;height:25px}}
 #brand svg{width:30px;height:30px}
 nav button.sel,nav button:hover,.lesson.current{color:#171819;background:#eaeaec}
 nav button.sel svg,nav button:hover svg{color:#171819}
@@ -30,7 +32,7 @@ let state,locked=false,timer
 const num=x=>String(+x.toFixed(4)),label=(k,t)=>I(k)+' '+t
 /*IDENTITY_JS*/
 function avatar(i,live=false){return '<span class="av'+(live?' workingFace':'')+'">'+face(i,42)+'</span>'}
-function side(){el('side').innerHTML=`<div id="brand"><div class="logo"><!--MARK-->Mentor</div></div>
+function side(){el('side').innerHTML=`<div id="brand"><div class="logo"><!--MARK-->Mentor-dots</div></div>
 <nav><button id="courseHome" class="sel" onclick="closeLibrary();focusLab()">${label('House','学习空间')}</button><button id="planNav" onclick="openLibrary()">${label("ClipboardList","学习规划")}</button><button onclick="show(\x27review\x27)">${label('BookMarked','复习清单')}</button><button onclick="show('history')">${label('History','学习记录')}</button>
 <div class="navlabel">我的课程</div><div class="course"><span>${I('GraduationCap')}</span>高级运筹学</div>
 ${['单峰函数','黄金分割法','Fibonacci 搜索法','牛顿法'].map((x,i)=>`<button class="lesson ${i==1?'current':''}" onclick="${i===1?'focusLab()':'lesson('+i+')'}">${x}</button>`).join('')}</nav>

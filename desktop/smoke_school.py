@@ -40,6 +40,8 @@ def smoke(api):
     try:
         show(w)
         wait("!!window.pywebview && !!document.querySelector('.hero')")
+        assert js("document.querySelector('.logo').textContent.trim()==='Mentor-dots'")
+        assert js("document.querySelector('.brand').scrollWidth<=document.querySelector('.brand').clientWidth")
         shot(w,"teachers-start")
         for course in ("高级运筹学","计量经济学"):
             js("enroll(false,[new File([Uint8Array.from(atob('"+deck(course)+"'),t=>t.charCodeAt(0))],'"+course+".pptx')]);chooseAvatar("+str(2 if course=="高级运筹学" else 4)+");void upload(false)")
@@ -131,6 +133,8 @@ def smoke(api):
         study.evaluate_js("closeLibrary();void act('load')")
         time.sleep(.7)
         assert study.evaluate_js("!!el('chart') && !!document.querySelector('.av .face')")
+        assert study.evaluate_js("document.querySelector('#brand .logo').textContent.trim()==='Mentor-dots'")
+        assert study.evaluate_js("document.querySelector('#brand .logo').getBoundingClientRect().right<=el('side').getBoundingClientRect().right")
         shot(study,'lab')
         print("Charts, identity, search, drafts, rejection, reading and lab passed",flush=True)
         print("PASS",flush=True);done.append(1)

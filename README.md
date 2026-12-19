@@ -1,4 +1,4 @@
-# MentorSkill v3.0
+# Mentor-dots
 
 > AI导师技能：记忆进度、验证理解、守护目标、管理多领域学习
 
@@ -11,17 +11,17 @@
 
 ---
 
-## Mentor Desktop · Windows
+## Mentor-dots · Windows 桌面端
 
 [桌面端源码和运行指南](desktop/README.md) · [交互练习](desktop/docs/teacher-plots.png) · [班主任排课](desktop/docs/teachers-plan.png)
 
 将 PDF 或 PPTX 导入一门课，和固定的学科老师私聊。老师记录每次作答和提示，班主任汇总各科复习时间，调整课表前先请你确认。可以离线练习，也可以按需启用 DeepSeek。
 
-[![Mentor Desktop 学科老师私聊与散点图小测](desktop/docs/teacher-plots.png)](desktop/README.md)
+[![Mentor-dots 学科老师私聊与散点图小测](desktop/docs/teacher-plots.png)](desktop/README.md)
 
 ## 🎯 有什么不同？
 
-| 传统LLM教学 | 使用MentorSkill v3.0 |
+| 传统LLM教学 | 使用 Mentor-dots v3.0 |
 |:---|:---|
 | 每次对话从零开始 | ✅ **记住**你的进度，从上次中断处继续 |
 | 随机跳跃话题 | ✅ **系统化**的知识依赖链 |
@@ -36,22 +36,22 @@
 
 ### 按课件陪学
 
-用 [课程 PPT 陪学](skills/course-ppt-tutor/README.md) 在聊天里跟着老师的 PPT 或 PDF 学习。它沿用 MentorSkill 的续学、目标对齐和小步讲解，按课件和已有计划推进。带上课件说“从上次停的位置继续”，或者说“我想自己做原题”。这个 Skill 可以单独安装。
+用 [课程 PPT 陪学](skills/course-ppt-tutor/README.md) 在聊天里跟着老师的 PPT 或 PDF 学习。它沿用 Mentor-dots 的续学、目标对齐和小步讲解，按课件和已有计划推进。带上课件说“从上次停的位置继续”，或者说“我想自己做原题”。这个 Skill 可以单独安装。
 
 ### 安装
 
 **方式1: Trae AI**
 ```bash
-cp -r ai-teaching-skills/ your-project/.trae/skills/
+cp -r Mentor-dots/ your-project/.trae/skills/
 ```
 
 **方式2: Claude Code**
 ```bash
-cp -r ai-teaching-skills/ ~/.claude/skills/
+cp -r Mentor-dots/ ~/.claude/skills/
 ```
 
 **方式3: Claude Desktop**
-1. 压缩 `ai-teaching-skills/` 文件夹
+1. 压缩 `Mentor-dots/` 文件夹
 2. 设置 → 能力 → Skills → 上传
 
 ### 开始学习
@@ -187,11 +187,12 @@ AI: 教学概念（遵循teaching_rules.md）
 ## 📁 项目结构
 
 ```
-ai-teaching-skills/
+Mentor-dots/
 ├── SKILL.md                              # 主技能定义
 ├── README.md                             # 本文件
 ├── INSTALL.md                            # 安装指南
 ├── LICENSE                               # MIT许可证
+├── desktop/                             # Windows 桌面端
 ├── rules/
 │   └── teaching_rules.md                # 教学原则 (v3.0)
 ├── skills/                               # 10 个核心技能和课件陪学

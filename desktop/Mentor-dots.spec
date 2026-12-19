@@ -20,8 +20,8 @@ a = Analysis(
 )
 for f in Path('.venv/Lib/site-packages/winrt').rglob('*.pywinrt'):
     a.datas.append((str(f.relative_to('.venv/Lib/site-packages')),str(f),'DATA'))
-a.datas += [('learning.js','learning.js','DATA'),('campus.html','campus.html','DATA'),('Mentor.ico','Mentor.ico','DATA')]
-for asset in ("identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor.svg"):
+a.datas += [('learning.js','learning.js','DATA'),('campus.html','campus.html','DATA'),('Mentor-dots.ico','Mentor-dots.ico','DATA')]
+for asset in ("identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
     a.datas.append((asset,asset,"DATA"))
 pyz = PYZ(a.pure)
 
@@ -31,7 +31,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Mentor',
+    name='Mentor-dots',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -44,5 +44,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['Mentor.ico'],
+    icon=['Mentor-dots.ico'],
 )
