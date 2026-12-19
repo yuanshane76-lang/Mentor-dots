@@ -173,8 +173,10 @@ def project(c,docs,now):
             refs=l["refs"].get(name,[]),focus=coach.FOCUS.get(m.get("focus"),""),
             risk=bool(m["errors"]) and not recall,evidence=m["evidence"],special=special,
             recall=recall,confirmed=m.get("confirmed"),last=m.get("last","")))
-    c["pending"]=[dict(id=i,q=q["text"],concept=q["concept"]) for i,q in st["questions"].items()
-                  if i in l["bank"] and q["status"]=="open" and i!=st["active"]]
+    c["pending"]=[dict(id=i,q=q["text"],concept=q["concept"],label=quiz_label(item),
+                       stage=q["hint"],awaitingReason="draftAnswer" in item,**item["ref"])
+                  for i,q in st["questions"].items()
+                  if q["status"]=="open" and i!=st["active"] and (item:=l["bank"].get(i))]
     c["reviews"]=reviews(c,docs,now)
     c["extraReviews"]=reviews(c,docs,now,special=True)
     c["reflections"]=l["reflections"][-10:]
@@ -184,6 +186,11 @@ def project(c,docs,now):
         c["previous"]=c["previous"]["q"]
     if c["quiz"]:
         c["quiz"]=public_quiz(l,c["quiz"]["id"])
+
+def quiz_label(item):
+    if item["topic"]=="recall":
+        return f'原文回忆 · 第 {item["ref"]["page"]} 页'
+    return item["name"]
 
 def public_quiz(l,key):
     q=l["state"]["questions"][key]
@@ -197,7 +204,7 @@ def public_quiz(l,key):
                 diagnosis=coach.explain_state(m,item),clarifying=bool(item.get("challenge")),
                 needsReason="justification" in item,awaitingReason=waiting,
                 draftAnswer=item.get("draftAnswer",""),reasons=item["justification"]["choices"] if waiting else [],
-                concept=q["concept"],options=item["choices"],kind=q["kind"],**item["ref"],
+                concept=q["concept"],label=quiz_label(item),options=item["choices"],kind=q["kind"],**item["ref"],
                 probe=item.get("probe"),hint=scaffold(q,item) if stage else "",points=item.get("points") if stage>=1 else None)
 
 def scaffold(q,item):
@@ -208,7 +215,7 @@ def scaffold(q,item):
     if step==1 and q.get("diagnosis"):return q["diagnosis"]["prompt"]
     hints=bank.HINTS.get(item["topic"],["先读空格前后的词。","判断原句缺的是术语、动作还是数值。","先用自己的话重述句意，再填原词。"])
     if step<4:return hints[step-1]
-    return item["why"]+"请自己完成最后一步。"
+    return bank.LAST_HINT.get(item["topic"],f"空格里需要 {len(item['solution'])} 个字符。可回到原页核对，填回原词。")
 
 def pause(c,now):
     l=c["learning"];st=l["state"]
@@ -240,9 +247,11 @@ def start(c,ref,pages,now,topic=None,name=None):
     check(topic in (*TOPICS,"branch","correlation","recall"),"不支持的题型")
     line=lines[i]
     if topic=="recall":
-        choices=[v for v in lines if len(v)>=6 and "核对原图" not in v]
-        check(choices,"文字不足，无法可靠命题。请先阅读原页。")
-        line=next((v for v in choices if bank.concept(topic,v)==name),line if line in choices else choices[0])
+        if name:
+            line=next((v for v in lines if bank.concept(topic,v)==name),"")
+        if len(line)<6 or "核对原图" in line:
+            say(c,f"第 {ref['page']} 页这句话缺少可核对的上下文，暂时无法可靠出题。可以查看原页，或说「继续」学下一点。",action="read")
+            return
     name=name or (coach.SPECIAL if standalone else "")+bank.concept(topic,line)
     attach(l,name,ref)
     m=st["concepts"].get(name,{})
@@ -258,9 +267,18 @@ def start(c,ref,pages,now,topic=None,name=None):
     if c.get("previous"):seen.add(c["previous"]["q"])
     key=uid()
     item=dict(name=name,topic=topic,ref=ref_of(ref),choices=[])
-    # A student who needed help yesterday gets a new context, not a
-    # repetition of the same numerical scaffold at the top of the next day.
-    finance=topic=="conditional" and (kind in ("transfer","review") or
+    position=l["position"]
+    if (position and (position["doc"],position["page"])==(ref["doc"],ref["page"])
+            and (name.startswith(coach.SPECIAL) or bank.concept(bank.detect(lines[i]),lines[i])==name)):
+        item["position"]=position.copy()
+    elif not name.startswith(coach.SPECIAL):
+        # A review can start directly from a card, without a preceding lesson.
+        anchor=next((j for j,v in enumerate(lines) if bank.concept(bank.detect(v),v)==name),None)
+        if anchor is not None:
+            item["position"]=dict(**ref_of(ref),i=anchor,line=lines[anchor][:400])
+    # Change context after a miss, even when the student retries today.
+    remedial=bool(m.get("errors") and not name.startswith(coach.SPECIAL) and m.get("level",0)<3)
+    finance=topic=="conditional" and (remedial or kind in ("transfer","review") or
                 (m.get("due") is not None and m["due"]<=now.timestamp() and
                  datetime.fromtimestamp(m.get("tested",0)).date()<now.date()))
     if finance and kind=="basic":kind="transfer"
@@ -293,18 +311,27 @@ def start(c,ref,pages,now,topic=None,name=None):
         elif finance:
             i=sum(bool(v.get("condition",{}).get("finance")) for v in l["bank"].values())
             text,data,answer,why=coach.finance(i,m.get("focus"))
-            item.update(solution=answer,why=why,condition=data,circumstance=coach.transition_note(m),
+            note=coach.transition_note(m)
+            if i%2 and m.get("focus")!="calculation":
+                text=(f"模拟复核表\n申请总数 {data['all']} 笔\n触发提示 {data['base']} 笔\n"
+                      f"触发提示且确认异常 {data['both']} 笔\n"
+                      "从触发提示的申请中随机抽一笔，抽到异常申请的概率是多少？")
+                note="这次从表中提取条件。请写出比例和理由。"
+            if remedial and not m.get("focus"):
+                note="换个场景再试。请独立写出比例，并说明你为什么选这个分母。"
+            item.update(solution=answer,why=why,condition=data,circumstance=note,
                         justification=coach.justification(key,topic,kind,data))
         elif topic in TOPICS:
             text,answer,why=bank.transfer(topic,n)
             item.update(solution=str(answer),why=why)
         else:
-            pair=next(((t,w) for t,w in bank.blanks(line) if t not in seen),None)
+            pair=next(((t,w) for t,w in bank.blanks(line)
+                       if t not in seen and re.search(r"[^\W_]",t.removeprefix("原文填空 · "))),None)
             if not pair:
-                say(c,"这一小点的可核验题已经用过。保留原记录，先换一段材料再验证。")
+                say(c,f"第 {ref['page']} 页这一点暂时没有新的可核验题，应用能力还未验证。可以查看原页，或说「继续」学下一点。",action="read")
                 return
             text,word=pair
-            item.update(solution=word,why="对照原句，缺少 "+str(len(word))+" 个字符，首字为「"+word[0]+"」。")
+            item.update(solution=word,why="对照原句填回原词。",circumstance="这里只能核对课件原词，应用能力还未验证。")
         link={"target":m["errors"][0]} if m.get("errors") else {}
         event(l,"ask",name,now,question=key,text=text,kind=kind,**link)
     l["bank"][key]=item
@@ -330,6 +357,8 @@ def discuss(c,key,text,now):
         if hint["kind"]!="unknown":
             specialist="你提到「"+hint["evidence"]+"」。"+hint["question"]
     prompt=specialist or scaffold(q,item)
+    if item["topic"]=="recall":
+        prompt="这里只能比对原词，无法可靠判断你的解释是否正确。可以填回原词，或说「继续」暂放这题。"
     item.update(studentStep=text[:400],prompt=prompt)
     say(c,prompt,reason="核对步骤 · 不判分")
 
@@ -353,13 +382,17 @@ def act_question(c,op,a,now):
     check(not item.get("detached") and owns(c,item["ref"]),"题目所属材料已移除，历史作答仍可回看。")
     topic=item["topic"]
     if op=="resume":
+        check(q["status"]=="open","这道题已结束，请从新的学习进度继续。")
         event(l,"retry",name,now,question=key)
         c["bookmark"]=item["ref"];c["quiz"]=dict(id=key)
+        if item.get("position"):
+            pos=l["position"]=item["position"].copy()
+            st["position"]=f'第 {pos["page"]} 页 · 第 {pos["i"]+1} 点'
         return
     check(c["quiz"] and key==c["quiz"]["id"]==st["active"],"请在当前题目操作。")
     if op=="defer":
         pause(c,now)
-        say(c,"已暂放这道题。可以从「知识点与复习」继续作答。")
+        say(c,"已暂放这道题。题目和已用提示都保留了。")
         return
     if op=="probe":
         pts=item.get("points")
@@ -372,8 +405,9 @@ def act_question(c,op,a,now):
         say(c,scaffold(q,item),reason="前置检查 · 不计入独立通过")
         return
     if op=="hint":
-        item.pop("prompt",None)
-        if q["hint"]<4:event(l,"hint",name,now,question=key)
+        if q["hint"]<4:
+            item.pop("prompt",None)
+            event(l,"hint",name,now,question=key)
         else:say(c,"已到第 4 级提示。可以再试一次，或明确选择「看详解」。")
         return
     m=st["concepts"][name];answer=item["solution"]
@@ -409,7 +443,7 @@ def act_question(c,op,a,now):
         reason=str(a.get("reason","")).strip()[:300]
         item["draftAnswer"]=raw
         if not reason:
-            item["prompt"]="已保存选择。请补上判断依据，再一起核对。"
+            item["prompt"]="已保存选择。请补上判断依据，也可以说「改答案」重新作答。"
             return
         justification=coach.reasoning(item,q,reason)
         if justification is None:
@@ -428,7 +462,7 @@ def act_question(c,op,a,now):
         ok=correct_answer and justification is not False
         error=q["target"] or ("recheck:" if topic in TOPICS else "check:")+topic
         eid=event(l,"attempt",name,now,correct=ok,**args,**({} if ok else {"error":error}))
-        if justification is False:
+        if justification is False and q["hint"]==1:
             item["prompt"]=("答案碰巧正确，但理由还需要核实。" if correct_answer else "先回到题中的条件。")+bank.HINTS[topic][0]
     status={"open":"需复测","assisted":"辅助完成","independent":"独立通过"}[q["status"]]
     if topic=="recall":
@@ -450,19 +484,24 @@ def act_question(c,op,a,now):
     c["proof"].append(entry)
     say(c,q["text"]+"\n我的答案 · "+raw+("\n我的依据 · "+reason if justification is not None else ""),mine=True)
     if q["status"]=="open":
+        if item.get("condition") and q["hint"]==1 and not bank.equal(raw,answer):
+            # The written fraction is evidence. Its cause remains unconfirmed
+            # until the learner describes the error in their own words.
+            observation=bank.ratio_feedback(item["condition"],raw)
+            if observation:item["prompt"]=observation
         say(c,"先停在这一步。"+scaffold(q,item),reason="L"+str(q["hint"])+" · 请重试")
         return
     c["quiz"]=None
     why="这次只核对原文，不能推断是否会应用。" if topic=="recall" else (
         "计入本次独立作答。" if status=="独立通过" else
-        "刚才借助提示完成，明天换一道题验证。" if topic=="conditional" else
+        "刚才借助提示完成。可以换题独立试一次，或明天再验证。" if topic=="conditional" else
         "已借助提示完成，换一道未见题再验证。")
     if q["kind"] in ("transfer","review") and previous_result:
         prefix=f"上次{previous_result}"+(f"，重点是「{previous_focus}」" if previous_focus else "")
         why=prefix+"。"+("这次在新情境中独立给出答案和依据。" if status=="独立通过" and justification else why)
     action="read" if topic=="recall" else "quiz"
-    say(c,status+" · "+item["why"]+" "+why,action=action,
-        reason=name+(" · M"+str(m["level"]) if topic!="recall" else " · 不计入掌握等级"))
+    stage="原文回忆 · 应用能力待验证" if topic=="recall" else f"{name} · {LEVELS[m['level']]} · M{m['level']}"
+    say(c,status+" · "+item["why"]+" "+why,action=action,reason=stage)
     if topic!="recall":c["messages"][-1]["practiceConcept"]=name
 
 def reflect(c,now):
@@ -487,39 +526,63 @@ def reflect(c,now):
     say(c,text)
 
 def teach(c,ref,pages,docs,now,intent):
-    l=c["learning"];pos=l["position"]
-    lines,i=focus(c,ref,pages)
-    if intent=="continue" and pos and pos["doc"]==ref["doc"] and pos["page"]==ref["page"]:
-        i+=1
-        if i>=len(lines):
-            if ref["page"]==len(pages):
-                say(c,"当前材料已到最后一个小点。请指定下一份材料。")
-                return
-            newpage=ref["page"]+1
-            task=next((t for t in docs[ref["doc"]]["tasks"] if t["page"]==newpage),None)
-            if not task:
-                say(c,"下一页未列在当前任务中。可以手动指定页码扩大学习范围。")
-                return
-            ref=dict(doc=ref["doc"],page=newpage,uid=task["uid"])
-            lines,i=pages[newpage-1],0
-    check(lines,"本页没有可核对的文字，请补充原图。")
-    line=lines[i];topic=bank.detect(line)
-    name=bank.concept(topic,line)
+    import lesson_steps
+
+    l=c["learning"]
+    pos=l["position"]
+    doc=docs[ref["doc"]]
+    _,i=focus(c,ref,pages)
+    here=bool(pos and (pos["doc"],pos["page"])==(ref["doc"],ref["page"]))
+    advance=intent=="continue" and here
+    anchor=intent=="anchor" or (here and intent in ("stuck","detail"))
+    step=lesson_steps.preview(doc,pages,ref["page"],i+int(advance),anchor=anchor)
     pause(c,now)
+    if not step:
+        if advance:
+            say(c,f'{doc.get("name","课件")} · 第 {ref["page"]} 页已讲到本次范围的最后一点。'
+                  "可以练一下，或在课件中选择下一段。")
+        else:
+            # startPrepared may have set a provisional line index. It is not
+            # a lesson, nor a reliable source to send as the student's focus.
+            if here and "line" not in pos:
+                l["position"]=None
+            say(c,f'{doc.get("name","课件")} · 从第 {ref["page"]} 页起，本次范围内没有可核对的正文。'
+                  "请查看原页，或选择其他材料。")
+        c["messages"][-1]["lessonEnd"]=True
+        return
+
+    stage=0
+    if intent=="stuck":
+        stage=(pos.get("scaffold",0) if here else 0)+1
+    ref=dict(doc=ref["doc"],page=step["page"],uid=step["uid"] or ref.get("uid",""))
+    name=bank.concept(step["topic"],step["line"])
     c["bookmark"]=ref_of(ref)
-    l["position"]=dict(**ref_of(ref),i=i,line=line[:400])
-    attach(l,name,ref)
-    event(l,"lesson",name,now,position=f'第 {ref["page"]} 页 · 第 {i+1} 点')
-    tip={
-        "branch":"先区分横坐标和函数值。找最小值时，比较两个试探点的高度。哪一个更低？",
-        "negative":"在数轴上从左到右数值越来越大。两个负数中哪个离零更近？",
-        "variance":"先求每个观测值与均值之差。用样本估计总体方差时，分母为什么会少一个自由度？",
-        "conditional":"先把范围缩到满足已知条件的对象，再数其中同时满足目标事件的对象。这里的分母是谁？",
-        "correlation":"把散点分成左右两半。它们的变化方向一致吗？皮尔逊相关系数反映的是线性关系。",
-        "chain":"把复合函数拆成一个内层和一个外层。输入改变时，内层如何变化？"
-    }.get(topic,"先只看这句话。试着用自己的话说出它描述的对象和条件。")
-    tip=coach.tutor_note(l["profile"],docs[ref["doc"]],topic,intent,tip)
-    say(c,f'第 {ref["page"]} 页 · 第 {i+1} 点\n{line[:500]}\n'+tip,action="ai",reason="沿课件顺序 · 已停在此处")
+    l["position"]=dict(**ref,i=step["i"],line=step["line"][:400],scaffold=stage)
+    # A hint or a second reading does not advance the lesson or the grade.
+    if not (anchor and here and pos.get("line")==step["line"][:400]):
+        attach(l,name,ref)
+        event(l,"lesson",name,now,position=f'第 {ref["page"]} 页 · 第 {step["i"]+1} 行')
+    tip=lesson_steps.explain(step,doc,l["profile"],intent,stage)
+    say(c,tip,action="ai",reason="沿课件顺序 · 已停在此处")
+    c["messages"][-1]["lessonStep"]=True
+
+STUCK=r"(?:没有?|不)(?:太|看|听|弄|搞|想)?(?:懂|明白|理解|清楚)|[看听弄搞想]不(?:懂|明白)|为什么这一步|卡住了?|不会做"
+
+def question_intent(text):
+    """Recognize navigation and help before interpreting a pending reason."""
+    short=re.sub(r"\s+","",text).rstrip("。！!？?")
+    if (re.search("详解|详细解答|完整解|直接.*(?:答案|解答)|看(?:一下)?答案|给我答案",short)
+            and not re.search("不要|不想|别|不能|不必|不需要|不看|先不",short)):
+        return "reveal"
+    if re.fullmatch(r"(?:请)?(?:继续|接着)(?:讲|学|说)?(?:下一个?小?点|下一步)?",short):
+        return "continue"
+    if re.search("跳过|暂放|先不做",short):return "defer"
+    if re.search("换题|再来一题|换一题|类似题|换一道",short):return "change"
+    if re.fullmatch(r"请?再?(?:给我?|来)?(?:点|个|个小|一点)?提示(?:一下|一步)?",short):
+        return "hint"
+    if re.fullmatch(rf"(?:这(?:里|一步|道题|个)|我|有点|还是|依然|仍然|还|也|完全|真的|又)*(?:{STUCK}|不会|没学会)(?:了|啊|呀|呢)?",short):
+        return "hint"
+    return None
 
 def handle(c,docs,load,ref,op,a,now):
     l=c["learning"];p=l["profile"]
@@ -532,6 +595,9 @@ def handle(c,docs,load,ref,op,a,now):
             if value:event(l,field,"学习设置",now,text=value)
         say(c,"已更新本课程的学习档案。新设置只影响这门课的教学。")
         return
+    if op=="answer" and a.get("typed") and question_intent(str(a["typed"])):
+        check(c["quiz"] and c["quiz"]["id"]==a["id"],"请在当前题目操作。")
+        return handle(c,docs,load,ref,"chat",{"text":str(a["typed"])},now)
     if op in ("probe","hint","defer","resume","answer","reveal"):return act_question(c,op,a,now)
     if op=="reviewPoint":
         name=a["concept"]
@@ -540,6 +606,8 @@ def handle(c,docs,load,ref,op,a,now):
         check(ref,"原材料已移除或暂停")
         c["bookmark"]=ref
         return start(c,ref,load(ref["doc"]),now,name=name)
+    if not ref and c["quiz"]:
+        ref=l["bank"][c["quiz"]["id"]]["ref"]
     check(ref,"请先选择一页课件。")
     if op=="quiz":
         if c["quiz"] and a.get("topic")==l["bank"][c["quiz"]["id"]]["topic"]:
@@ -553,49 +621,77 @@ def handle(c,docs,load,ref,op,a,now):
         event(l,"preference","学习设置",now,text=q[:120])
         say(c,"记下了。本科目的讲解会参考这条偏好，可在学习档案中修改。")
         return
-    if re.search("我懂了|我会了|明白了|已经理解",q):
+    if re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(STUCK,q):
         name=l["state"]["last_concept"] or "自报理解"
         event(l,"understood",name,now)
-        say(c,"已记下你的自评。可以继续，也可以用一道新题验证。",action="quiz")
+        if c["quiz"]:say(c,"已记下你的自评。当前题还在，试着完成这一步。")
+        else:say(c,"已记下你的自评。可以继续，也可以用一道新题验证。",action="quiz")
         return
-    detail=bool(re.search("详解|完整解|直接.*答案|直接.*解答|看答案|给我答案",q)
-                and not re.search("不要|不想|别|不能|不必|不需要|不看|先不",q))
+    control=question_intent(q)
     if c["quiz"]:
         key=c["quiz"]["id"]
         item=l["bank"][key]
-        if detail:return act_question(c,"reveal",{"id":key},now)
-        if re.search("跳过|暂放|先不做",q):return act_question(c,"defer",{"id":key},now)
-        if re.search("换题|再来一题|换一题|类似题|换一道",q):
+        if control in ("hint","reveal","defer"):
+            return act_question(c,control,{"id":key},now)
+        if control=="change":
             return start(c,item["ref"],load(item["ref"]["doc"]),now,name=item["name"])
-        if re.fullmatch("给(我)?(点|个|个小|一点)?提示[。！]?|提示[。！]?|提示一下|再提示一步",q):
-            return act_question(c,"hint",{"id":key},now)
+        if control=="continue":
+            # Park even if this is the last point and teach() has no next page.
+            pause(c,now)
+            return teach(c,ref,load(ref["doc"]),docs,now,"continue")
+        if re.fullmatch(r"(?:我)?(?:想|想要)?(?:自己|先)?(?:练一下|练习|做题|试一下|做道题|练练)[。！]?",q):
+            say(c,"这道题还在，先试试这道。想换一道可以说「换题」。")
+            return
         if "draftAnswer" in item:
+            if re.search(STUCK,q):return act_question(c,"hint",{"id":key},now)
+            if re.fullmatch(r"(?:我想|我要|我)?(?:重选|重答|重新选|改(?:一下)?答案)[。！]?",q):
+                item.pop("draftAnswer")
+                item["prompt"]="还没判分，请重新作答。已用的提示会保留。"
+                return
+            if item["topic"]=="conditional":
+                revised=re.fullmatch(r"(?:改成|改为)?\s*([-+−0-9./%％]+)",re.sub(r"\s*[/／÷]\s*","/",q))
+                if revised:
+                    bank.parse(revised[1])
+                    item.update(draftAnswer=revised[1],prompt="已更新答案。请补上分母的选择依据，再一起核对。")
+                    return
             return act_question(c,"answer",dict(id=key,reason=q),now)
-        if not re.fullmatch(r"(?:请)?(?:继续|接着讲|继续讲|继续学|继续下一点|继续讲下一点)[。！]?",q):
-            if item["choices"]:
-                match=re.fullmatch(r"(?:我?选)?(图\s*[AaBb]|[AaBb]|左侧?|右侧?)(?:[，,。 ]*(因为.+))?",q)
-                if match:
-                    token=match[1].replace(" ","").upper()
-                    side=int(token[-1]=="B" or token.startswith("右"))
-                    return act_question(c,"answer",dict(id=key,choice=side,reason=match[2] or ""),now)
-            elif item["topic"]!="recall":
-                clean=re.sub(r"\s*[/／÷]\s*","/",q)
-                match=re.fullmatch(r"(?:答案是|答案为)?([-+−0-9./%％]+)(?:[，,。 ]*(因为.+))?",clean)
-                if match and not (item.get("phase") and re.fullmatch(r"\d+",clean)):
-                    return act_question(c,"answer",dict(id=key,typed=match[1],reason=match[2] or ""),now)
-            elif q==item["solution"]:
-                return act_question(c,"answer",dict(id=key,typed=q),now)
-            return discuss(c,key,q,now)
+        if item["choices"]:
+            match=re.fullmatch(r"(?:我?选)?(图\s*[AaBb]|[AaBb]|左侧?|右侧?)(?:[，,。 ]*(因为.+))?",q)
+            if match:
+                token=match[1].replace(" ","").upper()
+                side=int(token[-1]=="B" or token.startswith("右"))
+                return act_question(c,"answer",dict(id=key,choice=side,reason=match[2] or ""),now)
+        elif item["topic"]!="recall":
+            clean=re.sub(r"\s*[/／÷]\s*","/",q)
+            match=re.fullmatch(r"(?:答案是|答案为)?([-+−0-9./%％]+)(?:[，,。 ]*(因为.+))?",clean)
+            if match and not (item.get("phase") and re.fullmatch(r"\d+",clean)):
+                return act_question(c,"answer",dict(id=key,typed=match[1],reason=match[2] or ""),now)
+        elif q.casefold()==item["solution"].casefold():
+            return act_question(c,"answer",dict(id=key,typed=q),now)
+        return discuss(c,key,q,now)
     if re.search("做题|练习|练一下|小测|出题|试一下|来一题|换题|换一题|换一道",q):
         if re.search("换题|换一题|再来一题|换一道",q):
             prev=next((msg.get("practiceConcept") for msg in reversed(c["messages"]) if not msg["mine"]),None)
             if prev:return handle(c,docs,load,ref,"reviewPoint",dict(concept=prev),now)
         return start(c,ref,load(ref["doc"]),now)
-    intent="detail" if detail else "stuck" if re.search("不懂|没懂|不明白|为什么这一步",q) else "continue" if re.search("继续|接着讲",q) else "ask"
+    if control=="reveal":intent="detail"
+    elif control=="hint" or re.search(STUCK,q):intent="stuck"
+    elif control=="continue" or re.search("继续|接着讲",q):intent="continue"
+    else:intent="ask"
     if intent=="ask" and re.search("题外|超纲|拓展到|与考试无关",q):
         say(c,"这可能超出当前范围「"+goal(c,docs[ref["doc"]])+"」。要继续展开，可以预览并授权这次解答。原进度保持不变。",action="ai")
     elif intent=="ask":
-        say(c,"已定位到第 "+str(ref["page"])+" 页。可按当前目标、学习档案和本页材料解答。",action="ai")
+        last=next((m for m in reversed(c["messages"]) if not m["mine"]),{})
+        if last.get("lessonStep") and not re.search(r"[?？]|为什么|解释|怎么|请问|是什么",q):
+            from lesson_steps import self_check
+            pos=l["position"]
+            same=pos and (pos["doc"],pos["page"])==(ref["doc"],ref["page"])
+            tip=self_check(pos,last["text"]) if same else ""
+            say(c,(tip or "这是一道开放思考题，可以用一道练习验证。")+"\n这次回答未计入掌握。",
+                reason=f"第 {ref['page']} 页 · 自行对照")
+            c["messages"][-1].update(lessonStep=True,ungraded=True)
+        else:
+            say(c,"已定位到第 "+str(ref["page"])+" 页。可按当前目标、学习档案和本页材料解答。",action="ai")
     else:teach(c,ref,load(ref["doc"]),docs,now,intent)
 
 def lab_result(c,ref,row,now):

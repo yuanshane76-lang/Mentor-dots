@@ -5,7 +5,7 @@ const btn=(label,fn,icon='',style='')=>`<button class="${style||'outline'}" oncl
 const iconBtn=(label,fn,icon,id='',n=18)=>`<button ${id?'id="'+id+'"':''} class="icon" title="${label}" aria-label="${label}" onclick="${esc(fn)}">${ico(icon,n)}</button>`
 const field=(title,id,v='',type='text')=>`<label>${title}<input type="${type}" id="${id}" value="${esc(v)}"></label>`
 const blank='<span class="spacer"></span>'
-let S,k='home',c,stamp='',timer,busy=false,batch=[],tag=0,panel='',pending='',answerDrafts={}
+let S,k='home',c,stamp='',timer,busy=false,batch=[],tag=0,panel='',pending=''
 function info(t){
  clearTimeout(timer)
  if($('modal').open)$('err').textContent=t
@@ -39,6 +39,8 @@ async function run(op,a={},close=true){
  pending=op
  const n=++tag, notify=setTimeout(status,180)
  try{
+  if(!await flushAnswer())return
+  if(op==='answer'&&a.typed!=null&&answerEditor?.id===a.id)a.inputRevision=answerEditor.revision
   if(op!=='chat'&&op!=='clear'&&!(await flushDraft()))return
   const r=await rpc(op,a)
   if(n!==tag)return
@@ -48,9 +50,11 @@ async function run(op,a={},close=true){
    dismiss()
   }
   if(['quiz','reviewPoint','visit','select','resume','lesson','startPrepared','teachPoint','reflect','draft','approve','reject'].includes(op))dismiss()
-  if(op==='answer'&&a.id)delete answerDrafts[a.id]
+  if(op==='answer'&&a.id)discardAnswer(a.id)
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
-  S=r;paint(true);if(op==='sample')info('正在打开独立示例课…')
+  S=r;paint(true)
+  if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
+  if(op==='sample')info('正在打开独立示例课…')
  }finally{
   clearTimeout(notify);pending='';status()
  }
@@ -58,7 +62,7 @@ async function run(op,a={},close=true){
 async function selectRoom(id){
  if(busy||pending)return
  dismiss();$('search').value=''
- await run('seen',{k:id});$('msg').focus()
+ await run('seen',{k:id});($('blank')||$('msg')).focus({preventScroll:true})
 }
 function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.modelRevision,s.startup])}
 async function pollRooms(){
@@ -68,9 +72,9 @@ async function pollRooms(){
  }
 }
 async function refresh(){
- if(busy||pending||dirty||$('modal').open)return
+ if(busy||pending||dirty||answerEditing()||$('modal').open)return
  let id=tag, r=await rpc('get')
- if(id!==tag||busy||pending||dirty||$('modal').open)return
+ if(id!==tag||busy||pending||dirty||answerEditing()||$('modal').open)return
  if(sign(r)!==stamp){const first=!S;if(first&&r.sample)k=r.sample;S=r;syncComposer(S.rooms[k]);paint(false);if(first&&!mini)($(r.sample?'blank':'msg')||$('msg')).focus()}
  if(document.hasFocus()&&S?.rooms[k]?.unread)await rpc('seen')
 }
@@ -176,26 +180,37 @@ function thread(scroll){
   }
   if(m.mine){html+=`<div class="mine">${esc(m.text)}</div>`;continue}
   let extra=m.reason?`<small>${esc(m.reason)}</small>`:''
-  if(last&&!q&&!p&&!first&&action)extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('知识体系','courseMap()','BookMarked','pill'):''):''}</div>`
+  if(last&&!q&&!p&&!first&&action&&!m.lessonStep&&!m.lessonEnd&&!(c.reviews.length&&(m.practiceConcept||m.action==='reviews')))extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('知识体系','courseMap()','BookMarked','pill'):''):''}</div>`
   if(last&&!home&&!q&&!c.archive&&!c.preparation&&c.ids.length&&c.outline?.mode!=='wiki'&&!c.outline?.checked&&!S.sample&&m.action==='read'){
    extra+=existingPlanAction()
   }
+  if(last&&!home&&!q&&!c.archive&&(m.lessonStep||m.lessonEnd))extra+=stepActions(m)
   html+=message(`<div class="bodyText">${esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
- if(home&&!first&&!p)html+=nextAction()
  if(p)html+=proposal(p)
+ if(home&&!first&&(!p||Object.values(S.rooms).some(r=>!r.archive&&(r.quiz||r.pending.length||r.reviews.length))))html+=nextAction()
+ if(!home&&!q&&!c.archive)html+=returnToLesson()
  if(q)html+=message(questionCard(q))
  if(!html)html=message(home?'告诉我你今天有多少空闲时间。':'准备好后，我们从上次的位置继续。',btn(home?'安排时间':'继续讲',home?'draft()':"run('lesson')",'Play','pill'))
  const box=$('stream'),end=box.scrollHeight-box.scrollTop-box.clientHeight<70
  const old=$('blank'),focus=old&&document.activeElement===old,pos=old?.selectionStart
  $('messages').innerHTML=html
+ if(!$('blank')&&answerEditor)discardAnswer(answerEditor.id)
  if($('blank')){
-  $('blank').value=answerDrafts[q.id]||''
-  $('blank').oninput=e=>answerDrafts[q.id]=e.target.value
+  bindAnswer($('blank'),q,c.answerInput)
   if(focus){$('blank').focus({preventScroll:true});$('blank').setSelectionRange(pos,pos)}
  }
- if(scroll||end)box.scrollTop=box.scrollHeight
+ if(scroll||end){
+  box.scrollTop=box.scrollHeight
+  // A small window can show only part of a card. Start at the question,
+  // or at the reason choices after submission, instead of the last button.
+  const target=q&&box.querySelector(q.awaitingReason?'.tutorQ .whyBlock':'.tutorQ h3')
+  if(target){
+   const top=target.getBoundingClientRect().top-box.getBoundingClientRect().top
+   if(top<4)box.scrollTop+=top-6
+  }
+ }
 }
 function paint(scroll){
  stamp=sign(S);c=S.rooms[k]

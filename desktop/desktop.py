@@ -87,6 +87,7 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op=="answerScratch":return self._school.call(op,a)
             if op=="_prepare":
                 raise ValueError("内部操作")
             quick=(op=="enroll" and a.get("quick") is True) or op in ("retryPreparation","prepareExisting")

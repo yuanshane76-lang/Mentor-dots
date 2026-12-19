@@ -310,6 +310,9 @@ def tick(s,docs,now,focused=None):
                 ident="lesson"+t["uid"]+t["start"]
                 if ident in s["sent"]:continue
                 if t.get("review"):return notice(s,k,"retest"+t["uid"].removeprefix("review-"),t["title"],"reviews","已确认的复测时段",now,focused)
+                # A reminder can suggest a handoff, but cannot move a live lesson.
+                if c["quiz"] or c.get("learning",{}).get("position"):
+                    return notice(s,k,ident,"已到「"+t["title"]+"」的学习时间。当前进度已保留。","agenda","已确认的课表",now,focused)
                 c["bookmark"]=dict(doc=t["doc"],page=t["page"],uid=t["uid"])
                 return notice(s,k,ident,"到约好的学习时间了。我们从「"+t["title"]+"」继续？","read","已确认的课表",now,focused)
         if (c["exam"] and c["exam"]<=clock(now+timedelta(days=1)) and tasks(c,docs)
@@ -334,6 +337,7 @@ def current_page(c,docs):
 class School:
     def __init__(self,lib):
         self.simulated_time=None
+        self._openings={}
         self.lib=lib
         self.lock=threading.RLock()
         self.path=lib.db.parent/"teaching-v2.sqlite3"
@@ -349,6 +353,51 @@ class School:
     def pages(self,key):
         with closing(sqlite3.connect(self.lib.db)) as db:
             return json.loads(db.execute("SELECT pages FROM docs WHERE id=?",(key,)).fetchone()[0])
+
+    def _opening(self, key, room, rows, docs, graph_for):
+        """Resolve the exact teaching anchor once per plan entry, never per UI poll."""
+        from lesson_steps import preview
+
+        prep=room.get("preparation")
+        if (not prep or prep["phase"]=="running" or room["archive"] or room["quiz"]
+                or (room["learning"].get("position") or {}).get("line")):
+            self._openings.pop(key,None)
+            return
+        excluded=room.get("excluded",[])
+        row=next((r for r in rows if r["k"]==key and r["doc"] not in excluded),None)
+        if row is None:
+            row=next((r for r in tasks(room,docs) if r["doc"] not in excluded),None)
+        if not row or row["doc"] not in room["ids"] or row["doc"] not in docs or docs[row["doc"]]["paused"]:
+            self._openings.pop(key,None)
+            return
+        doc=row["doc"]
+        stamp=(prep["id"],prep["revision"],row["uid"],row["page"],docs[doc]["version"],row.get("topicIds"))
+        cached=self._openings.get(key)
+        if cached and cached[0]==stamp:
+            return dict(cached[1])
+        start=dict(doc=doc,uid=row["uid"],page=row["page"],minutes=row["minutes"])
+        if row.get("review"):
+            start.update(review=True,concept=row["concept"])
+        else:
+            graph=graph_for(key,room) if row.get("topicIds") or room.get("outline",{}).get("mode")=="wiki" else None
+            pages=apply_pages(self.pages(doc),doc,graph or {})
+            i=next((r["line"] for n in (graph or {}).get("nodes",[]) if n["id"] in row.get("topicIds",[])
+                    for r in n["refs"] if r["doc"]==doc and r["page"]==row["page"]),0)
+            point=preview(docs[doc],pages,row["page"],i)
+            if point:
+                # Keep the plan uid as an optimistic lock, even if a title page
+                # was skipped. The bookmark must instead use the actual page.
+                start.update(page=point["page"],i=point["i"],line=point["line"][:250],
+                             question=point["question"][:240])
+                # Preserve any OCR gaps on the path to the first usable line.
+                start.update(fromPage=row["page"],fromIndex=i)
+                target=next((t for t in docs[doc]["tasks"] if t["uid"]==point.get("uid")),None)
+                if target and row["page"]!=point["page"]:
+                    start.update(target=target["uid"],minutes=target["minutes"])
+            else:
+                start.update(missing=True)
+        self._openings[key]=(stamp,start)
+        return dict(start)
 
     def call(self,op="get",a=None,now=None):
         a=a or {}; now=now or self.simulated_time or datetime.now()
@@ -380,6 +429,7 @@ class School:
                 room_data.setdefault("avatar",0 if key=="home" else 1+(index-1)%4)
             check(k in rooms,"找不到老师")
             c=rooms[k];p=s["proposal"];result=None
+            active=(c["quiz"] or {}).get("id")
             if op in ("draft","chat","other"):
                 # Old courses and surviving documents after removal may not have
                 # a local index yet. Never trigger a cloud request to rebuild it.
@@ -521,7 +571,7 @@ class School:
                 match=next((t for t in docs[doc]["tasks"] if t["page"]==page and not t["done"]),None)
                 ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
                 c["learning"]["position"]=dict(**ref,i=line)
-                tutor.teach(c,ref,pages,docs,now,"ask")
+                tutor.teach(c,ref,pages,docs,now,"anchor")
                 if index.get("mode")=="wiki":
                     say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
                         reason=("本地原页" if node.get("local") else "AI 备课" if index.get("automatic") else "已确认的备课内容")+" · 请结合原页核对")
@@ -545,6 +595,14 @@ class School:
                     if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
             elif op=="seen":
                 c["unread"]=0
+            elif op=="answerScratch":
+                qid=a.get("id")
+                check(k!="home" and not c["archive"] and qid and (c["quiz"] or {}).get("id")==qid,
+                      "这道题已切换，草稿未覆盖当前题。")
+                item=c["learning"]["bank"][qid]
+                check(a.get("revision")==item.get("inputRev",0),"另一窗口已更新答案草稿，请核对后再提交。")
+                item.update(inputText=str(a["text"])[:120],inputRev=item.get("inputRev",0)+1)
+                result=dict(revision=item["inputRev"])
             elif op=="scratch":
                 expected=a.get("revision")
                 check(expected==c.get("draftVersion",0),"另一窗口已更新草稿。已保留本窗口内容，请核对后发送。")
@@ -647,25 +705,31 @@ class School:
             elif op=="startPrepared":
                 check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前练习。")
                 rows=s["proposal"]["plan"] if s["proposal"] else live(s,docs,now)
-                first=next((t for t in rows if t["k"]==k),None)
-                check(first and first["uid"]==a.get("uid"),"课表有变动，请从最新安排开始。")
+                first=self._opening(k,c,rows,docs,graph_for)
+                check(first and first["uid"]==a.get("uid") and
+                      ("job" not in a or a["job"]==c["preparation"]["id"]),
+                      "已开始学习或课表有变动，请从当前进度继续。")
                 if first.get("review"):
                     tutor.handle(c,docs,course_pages,current_page(c,docs),"reviewPoint",
                                  dict(concept=first["concept"]),now)
                 else:
-                    ref={field:first[field] for field in ("doc","page","uid")}
-                    pages=course_pages(ref["doc"])
-                    graph=graph_for(k,c) or {}
-                    point=next((r for n in graph.get("nodes",[]) if n["id"] in first.get("topicIds",[])
-                                for r in n["refs"] if r["doc"]==ref["doc"] and r["page"]==ref["page"]),None)
-                    c["learning"]["position"]=dict(**ref,i=point["line"] if point else 0)
-                    tutor.teach(c,ref,pages,docs,now,"ask")
+                    ref=dict(doc=first["doc"],page=first.get("fromPage",first["page"]),uid=first["uid"])
+                    c["learning"]["position"]=dict(**ref,i=first.get("fromIndex",0))
+                    tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,"ask")
             elif op=="labResult":
                 tutor.lab_result(c,a["ref"],a["row"],now)
             elif op in tutor.OPS:
                 check(k!="home","请选择一位学科老师。")
+                if op=="answer" and "inputRevision" in a:
+                    item=c["learning"]["bank"].get(a.get("id"),{})
+                    check(item.get("inputRev",0)==a["inputRevision"],"另一窗口已更新答案，请核对后再提交。")
                 tutor.handle(c,docs,course_pages,current_page(c,docs),op,a,now)
             else:check(op=="get","未知操作")
+            if active and op in ("answer","chat","reveal"):
+                item=c["learning"]["bank"].get(active)
+                if item and (op in ("answer","reveal") or (c["learning"]["state"]["questions"][active]["status"]!="open")):
+                    item.pop("inputText",None)
+                    item["inputRev"]=item.get("inputRev",0)+1
             if s["proposal"] and s["proposal"]["basis"]!=fingerprint(s,docs):
                 s["proposal"]=None
                 say(rooms["home"],"材料或节点已变，旧提案失效。",action="draft")
@@ -682,10 +746,16 @@ class School:
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))
-            if op in ("tick","follow","courseMap","resetMap","_prepare"):return result
+            if op in ("tick","follow","courseMap","resetMap","_prepare","answerScratch"):return result
             s["plan"]=live(s,docs,now)
-            for r in rooms.values():
+            rows=s["proposal"]["plan"] if s["proposal"] else s["plan"]
+            for key,r in rooms.items():
                 r["next"]=current_page(r,docs)
+                if r.get("preparation"):
+                    r["opening"]=self._opening(key,r,rows,docs,graph_for)
+                if r["quiz"]:
+                    item=r["learning"]["bank"][r["quiz"]["id"]]
+                    r["answerInput"]=dict(text=item.get("inputText",""),revision=item.get("inputRev",0))
                 r["messages"]=r["messages"][-100:]
                 r.pop("studyOrder",None)
                 tutor.project(r,docs,now)

@@ -1,7 +1,7 @@
 // One message per upload. The Python teacher owns progress even when a WebView is hidden.
 function preparationCard(p){
  const summary=[p.added.length+' 份课件',p.pages+' 页',c.exam?c.exam.slice(5,10)+' 考试':''].filter(Boolean).join('　·　')
- const skipped=p.notes.length?`<details class="prepSkipped"><summary>${p.notes.length} 份课件未加入</summary>${p.notes.map(t=>`<small>${esc(t)}</small>`).join('')}</details>`:''
+ const skipped=p.notes.length?`<details class="prepSkipped"><summary>${p.notes.length} 份课件未加入</summary>${p.notes.map(t=>`<small>${esc(t)}</small>`).join('')}<small>成功的课件已保留。修复后只需追加未加入的文件。</small>${p.phase==='running'?'':btn('追加课件','enroll(true)','Plus','pill')}</details>`:''
  if(p.phase==='running')return `<section id="preparationCard" class="teachingPlan" role="status" aria-live="polite">
   <div class="planHeading"><i class="planSpinner" aria-hidden="true"></i><strong>正在制定教学计划…</strong></div>
   <small>${esc(summary)}</small>
@@ -11,19 +11,32 @@ function preparationCard(p){
  const proposed=S.proposal,rows=(proposed?.plan||S.plan).filter(t=>t.k===k)
  const minutes=rows.reduce((total,t)=>total+t.minutes,0),days=new Set(rows.map(t=>t.start.slice(0,10)))
  const gap=proposed?.gaps?.[k]||0, first=rows[0]
+ const start=c.opening
  const timing=first?(first.start.startsWith(S.today)?'今天':first.start.slice(5,10))+' '+first.start.slice(11,16):''
- const meta=[c.outline?.topics?c.outline.topics+(c.outline.mode==='wiki'?' 个知识点':' 条本地候选'):'',days.size?days.size+' 天':'',minutes?minutes+' 分钟':''].filter(Boolean)
+ const meta=[summary,c.outline?.mode==='wiki'&&c.outline.topics?c.outline.topics+' 个知识点':'',days.size?days.size+' 天':'',minutes?'共 '+minutes+' 分钟':''].filter(Boolean)
  const canRetry=['failed','stopped'].includes(p.phase)&&S.model&&!S.sample
  const heading=proposed&&first?'教学计划已制定':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
+ let opening='',primary=''
+ if(start){
+  const source=(S.docs[start.doc]?.name||'课件')+' · 第 '+start.page+' 页'
+  const reason=start.review?'根据上次作答，先用一道新题复测。':start.target?'从第一条可核对的正文开始。':
+   first?.goal||'按课件顺序，从这里开始。'
+  const question=start.review?start.concept:start.question
+  opening=`<div class="firstClass"><small>${esc(source)}</small>
+   <b>${esc(start.missing?'本段缺少可核对的正文，请先看原页。':question)}</b>
+   ${start.missing?'':`<p>${esc(reason)}</p><small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`}</div>`
+  primary=start.missing?opBtn('打开原页','visit',{doc:start.doc,page:start.page},'p'):
+    opBtn(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
+ }
  const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('ListChecks',16)}查看课表</button>`:first?btn('查看课表','agenda()','ListChecks','pill'):btn('安排时间','draft()','ListChecks','pill')
  return `<section id="preparationCard" class="teachingPlan" aria-label="教学计划">
   <div class="planHeading">${ico('BookMarked',20)}<strong>${heading}</strong></div>
-  <small>${esc(meta.join('　·　')||summary)}${p.phase==='local'?'　·　本地备课':''}</small>
-  ${first?`<div class="firstClass"><small>${proposed?'建议':'已安排'} · ${esc(timing)}　${first.review?'复测':'第一步'} · ${first.minutes} 分钟</small><b>${esc(first.topicTitle||first.title)}</b>${first.goal?`<p>${esc(first.goal)}</p>`:''}</div>`:''}
+  <small>${esc(meta.join('　·　'))}${p.phase==='local'?'　·　本地备课':''}</small>
+  ${opening}
   ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可在班主任处调整空档。</p>`:''}
   ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
-  <div class="quick">${c.next&&!c.quiz?btn('开始学习','openFirstLesson()','Play','p'):''}${schedule}${btn('知识网络','courseMap()','','pill')}</div>
-  ${proposed?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认课表后，老师会按时间提醒。</small>`:''}
+  <div class="quick">${primary}${schedule}${btn('知识网络','courseMap()','','pill')}</div>
+  ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认课表后，老师会按时间提醒。</small>`:''}
   ${canRetry?`<div class="planFoot"><small>重试将重新发送本次所选课件正文至 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>${btn('重试备课','retryTeachingPlan()','','pill')}</div>`:''}
   ${skipped}</section>`
 }
@@ -33,10 +46,6 @@ function existingPlanAction(){
 }
 function prepareExisting(){
  return run('prepareExisting',{ids:c.ids,revision:c.outline?.revision,cloud:!!S.model,modelRevision:S.modelRevision})
-}
-function openFirstLesson(){
- const first=(S.proposal?.plan||S.plan).find(t=>t.k===k)
- return first?run('startPrepared',{uid:first.uid}):run('lesson')
 }
 function stopTeachingPlan(){
  return run('stopPreparation',{job:c.preparation.id})

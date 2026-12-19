@@ -42,7 +42,7 @@ function enroll(append=false,files=[]){
  const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])"> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
  dialog(append?'追加到 '+c.name:'上传课件',`<div id="quickImport">
   <label class="quickDrop" for="file" ondragover="event.preventDefault()" ondrop="event.preventDefault();addFiles(event.dataTransfer.files)">
-   ${ico('FolderOpen',25)}<b>拖入课件，或点击选择</b><small>同一门课可多选 PDF、PPTX</small>
+   ${ico('FolderOpen',25)}<b>拖入课件，或点击选择</b><small>同一门课可多选 PDF、PPTX，单份 ≤ 100 MB</small>
    <input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)" aria-label="选择课件">
   </label>
   <div id="queue" aria-live="polite"></div>
@@ -54,14 +54,21 @@ function enroll(append=false,files=[]){
    </div>
   </details>
   <div class="quickActions">
-   <div class="quickRoute"><small id="quickNotice"></small><label for="quickLocal"><input type="checkbox" id="quickLocal">仅本地</label></div>
+   <div class="quickRoute"><small id="quickNotice" aria-live="polite"></small><label for="quickLocal"><input type="checkbox" id="quickLocal">仅本地</label></div>
    <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定教学计划</button>
+  </div>
+  <div id="quickProgress" hidden tabindex="-1">
+   <div role="status" aria-atomic="true"><b id="uploadStatus"></b><span class="cut" id="uploadName"></span><small id="uploadNext"></small></div>
+   <button id="stopUpload" class="pill">停止导入</button>
   </div>
  </div>`)
  const form=$('quickImport')
  form.owner=append?k:'home'
  form.originRoom=k
  form.appending=append
+ form.issues=new Map()
+ form.oninput=()=>{$('err').textContent='';form.classList.remove('stopped')}
+ if(append&&c.due)$('quickExam').min=c.due+'T00:00'
  function setRoute(current){
   const {model,providerLabel}=current,online=!!model&&!current.sample
   form.online=online
@@ -69,13 +76,16 @@ function enroll(append=false,files=[]){
   $('quickLocal').checked=!online
   $('quickLocal').disabled=!online
   $('quickLocal').onchange=()=>{
-   $('quickNotice').textContent=$('quickLocal').checked?'仅在本机解析和排课。':`本次所选课件正文将发送给 ${providerLabel} · ${model}，按量计费。`
+   $('quickNotice').textContent=$('quickLocal').checked
+    ?(!online&&!current.sample?'未启用模型，仍可在本机备课。':'仅在本机解析和排课。')
+    :`将本次课件正文和页码发送给 ${providerLabel} · ${model}，按量计费。原件和图片留在本机。`
   }
   $('quickLocal').onchange()
  }
  form.setRoute=setRoute
  setRoute(S)
  addFiles(files)
+ $(batch.length?'quickSubmit':'file').focus({preventScroll:true})
 }
 function courseNameFromFiles(names,rooms){
  if(!names.length)return ''
@@ -106,6 +116,7 @@ function quickSummary(){
 }
 function addFiles(fs){
  if(busy||!$('quickImport'))return
+ if(fs.length)$('err').textContent=''
  batch.push(...Array.from(fs).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true,sensitivity:'base'})))
  $('file').value=''
  const subject=$('subject')
@@ -114,11 +125,22 @@ function addFiles(fs){
   subject.value=subject.dataset.suggested=courseNameFromFiles(names,S.rooms)
  }
  quickSummary()
- $('queue').innerHTML=(batch.length>1?`<small>${batch.length} 份课件</small>`:'')+batch.map((f,i)=>`<div class="batchRow"><span class="cut" title="${esc(f.name)}">${i+1}　${esc(f.name)}</span>${i?btn('上移','moveDeck('+i+',-1)','','pill'):''}${i<batch.length-1?btn('下移','moveDeck('+i+',1)','','pill'):''}${btn('移除','batch.splice('+i+',1);addFiles([])','','pill')}</div>`).join('')
+ $('queue').innerHTML=(batch.length>1?`<small>${batch.length} 份课件</small>`:'')+batch.map((f,i)=>{
+  const issue=$('quickImport').issues.get(f)
+  const move=(label,step)=>`<button class="pill" aria-label="${label}第 ${i+1} 份课件" data-step="${step}" onclick="moveDeck(${i},${step})">${label}</button>`
+  return `<div class="batchRow"><span class="cut" title="${esc(f.name)}">${i+1}　${esc(f.name)}</span>${i?move('上移',-1):''}${i<batch.length-1?move('下移',1):''}${move('移除',0)}</div>${issue?`<small class="quickIssue">${esc(issue)}</small>`:''}`
+ }).join('')
 }
 function moveDeck(i,step){
  if(busy)return
- batch.splice(i+step,0,batch.splice(i,1)[0]);addFiles([])
+ const [file]=batch.splice(i,1)
+ if(step)batch.splice(i+step,0,file)
+ else $('quickImport').issues.delete(file)
+ $('err').textContent=''
+ addFiles([])
+ const row=$('queue').querySelectorAll('.batchRow')[Math.min(i+step,batch.length-1)]
+ const target=row?.querySelector(`[data-step="${step}"]`)||row?.querySelector('button')||$('file')
+ target.focus()
 }
 async function lib(op,a){let r=await pywebview.api.library(op,a);if(r.error)throw Error(r.error);return r.value}
 async function upload(append){
@@ -139,8 +161,24 @@ async function upload(append){
  const args={k:owner,ids,nickname:$('teacherName')?.value.trim()||'',avatar:+($('avatarIndex')?.value||0),
              quick:true,cloud:form.online&&!$('quickLocal').checked,modelRevision:form.modelRevision}
  if(date&&(!append||date!==exam.defaultValue))args.exam=date
- const elements=Array.from($('modal').querySelectorAll('button:enabled,select:enabled,input:enabled'))
- const spinner=msg=>{$('err').textContent='';$('queue').innerHTML=`<div id="uploadStatus" role="status">${esc(msg)}</div>`}
+ const progress=$('quickProgress'),stop=$('stopUpload')
+ const elements=Array.from($('modal').querySelectorAll('button:enabled:not(#stopUpload),select:enabled,input:enabled'))
+ let stopped=false,retryFocus=$('quickSubmit')
+ const stage=(msg,file='',next='解析后，老师会在对话中制定教学计划。扫描页可能需要较长时间。')=>{
+  $('uploadStatus').textContent=msg
+  $('uploadName').textContent=$('uploadName').title=file
+  $('uploadNext').textContent=next
+ }
+ stop.onclick=()=>{
+  stopped=stop.disabled=true
+  stage('等待当前文件处理完毕后停止','', '不会继续处理其他文件，也不会发送给模型。')
+ }
+ progress.onkeydown=e=>{
+  if(e.key==='Escape'&&!stop.hidden){e.preventDefault();stop.click()}
+ }
+ form.issues.clear()
+ form.classList.remove('stopped')
+ $('err').textContent=''
  busy=true;status()
  elements.forEach(x=>x.disabled=true)
  try{
@@ -148,7 +186,7 @@ async function upload(append){
   const current=await rpc('get')
   if(args.cloud&&current.modelRevision!==args.modelRevision){
    form.setRoute(current)
-   return info('模型已切换，请核对上方服务后再上传。')
+   return info('模型设置已变化，请核对下方说明后再提交。')
   }
   const owners=new Map(Object.entries(current.rooms).flatMap(([room,r])=>r.ids.map(id=>[id,room])))
   if(ids.some(id=>!current.docs[id]||owners.has(id)))return info('所选材料已变更，请重新打开上传窗口。')
@@ -157,46 +195,77 @@ async function upload(append){
    args.name=name
    if(!autoName&&(Array.from(name).length>40||Object.values(current.rooms).some(r=>r.name===name))){
     $('quickMore').open=true
+    retryFocus=subject
     return info('请在更多选项里修改课程名称，或在同名课程中追加。')
    }
   }
   $('quickMore').open=false
+  progress.hidden=stop.hidden=stop.disabled=false
+  progress.focus()
   for(const [i,f] of batch.entries()){
    let transfer=''
    try{
     if(!f.size||f.size>104857600)throw Error('文件为空或超过 100 MB')
     if(!/\.(pdf|pptx)$/i.test(f.name))throw Error('请另存为 PDF 或 PPTX。')
-    const prefix=`${i+1} / ${batch.length}　${f.name}`
+    const counter=`${i+1} / ${batch.length}`
     for(let n=0;n<f.size;n+=524288){
-     if(n%4194304===0)spinner(prefix+' · 读取 '+Math.floor(100*n/f.size)+'%')
+     if(n%4194304===0)stage('读取文件 · '+counter+(f.size>4194304?' · '+Math.floor(100*n/f.size)+'%':''),f.name)
      const str=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(Error('无法读取文件'));r.readAsDataURL(f.slice(n,n+524288))})
+     if(stopped)break
      transfer=await lib('chunk',{segment:str,first:!n,transfer,offset:n})
+     if(stopped)break
     }
-    spinner(prefix+' · 正在读取课件')
+    if(stopped)break
+    stage('正在本机解析 · '+counter,f.name)
     const r=await lib('import',{name:f.name,opts,transfer,size:f.size})
+    transfer=''
     const assigned=owners.get(r.id)
     if(assigned||ids.includes(r.id)){
-     omitted.push(f.name+' · '+(assigned?'已归入「'+current.rooms[assigned].name+'」':'本批重复文件'))
-     continue
+     const reason=assigned?'已归入「'+current.rooms[assigned].name+'」，可在原老师处继续学习。':'本批重复文件'
+     form.issues.set(f,reason)
+     omitted.push(f.name+' · '+reason)
+    }else{
+     loaded.push(f.name)
+     ids.push(r.id)
     }
-    loaded.push(f.name)
-    ids.push(r.id)
    }catch(e){
+    const reason=e.message?.startsWith('文件内容与扩展名不符')?'文件内容与扩展名不符，请另存为 PDF 或 PPTX。':e.message||'无法读取文件。'
+    form.issues.set(f,reason)
+    errors.push(f.name+' · '+reason)
+   }finally{
     if(transfer)await lib('discardUpload',{transfer}).catch(()=>{})
-    errors.push(f.name+' · '+e.message)
    }
+   if(stopped)break
   }
-  if(!ids.length){info([...omitted,...errors].join('；')||'请选择材料');return}
+  if(stopped){
+   form.classList.add('stopped')
+   const kept=loaded.length?`已解析的 ${loaded.length} 份课件留在本机材料库。`:''
+   return info('已停止，未发送给模型。'+kept+'可直接重新提交。')
+  }
+  if(!ids.length){
+   retryFocus=$('file')
+   return info('没有新增课件，请移除或重新选择。')
+  }
   if(!form.isConnected||form.originRoom!==k||!$('modal').open)return
   if(autoName)args.name=courseNameFromFiles([...loaded,...associated],current.rooms)
-  spinner('课件已接收，正在交给老师…')
+  stop.hidden=true
+  stage('正在交给学科老师','',`${ids.length} 份课件已就绪。即将在对话中显示备课进度。`)
   await run('enroll',{...args,notes:[...omitted,...errors]})
-  if(!$('modal').open)batch=[]
+  if(!$('modal').open){
+   batch=[]
+   form.issues.clear()
+   const card=$('preparationCard')
+   if(card){card.tabIndex=-1;card.focus({preventScroll:true})}
+  }
+ }catch(e){
+  info((e.message||'导入未完成。')+(loaded.length?' 已解析的课件留在本机材料库，处理后可再次提交。':''))
  }finally{
+  progress.hidden=true
   busy=false;status();elements.forEach(x=>x.disabled=false)
   if(form.isConnected&&$('modal').open){
    $('quickLocal').disabled=!form.online
    addFiles([])
+   retryFocus.focus({preventScroll:retryFocus===$('quickSubmit')})
   }
  }
 }

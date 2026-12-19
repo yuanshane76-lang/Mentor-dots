@@ -16,3 +16,29 @@
 .resumeBox p{color:#465260;font-size:14px;line-height:1.6}
 .resumeBox small{color:#256353}
 @media(max-width:510px){.demo-bar{font-size:11px;gap:5px}.demo-bar span{display:none}.hero.welcome{padding:16px}}
+
+.backToClass{margin:0 0 0 50px;padding:4px 0;border-top:1px solid var(--line);color:#44534d}
+.backToClass>div{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0}
+.backToClass small{font-size:13px;overflow-wrap:anywhere}
+.backToClass button{flex-shrink:0;border-radius:22px;padding:8px 14px;font-size:14px}
+.stepActions{gap:8px}
+.stepActions button{padding:8px 14px;font-size:14px}
+.firstClass small,.teachingPlan small{color:#5c6461;overflow-wrap:anywhere}
+.answerLine input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+@media(max-width:540px){
+ .backToClass{margin-left:0}
+ .stepActions{gap:6px}
+ .stepActions button{padding:7px 10px;font-size:13px}
+ .stepActions svg{display:none}
+}
+
+.tutorQ h3{white-space:pre-line}
+@media(max-width:540px) and (max-height:640px){
+ #messages .tutorQ{gap:7px;padding:10px 12px}
+ #messages .tutorQ h3{font-size:14.5px;line-height:1.5}
+ #messages .tutorQ .answerLine{margin:1px 0}
+ #messages .tutorQ .stepPrompt{margin:0;line-height:1.45;padding:8px;font-size:13.5px}
+ #messages .tutorQ .answerNudge{display:none}
+ #messages .tutorQ .source{gap:6px}
+ #messages .tutorQ .source .link:has(span){flex:1;justify-content:flex-start}
+}

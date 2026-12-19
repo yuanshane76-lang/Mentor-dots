@@ -14,7 +14,7 @@ function zoomQuestion(){
  dialog('看图判断',esc(q.q)+graphPair(q.plots,q.awaitingReason?null:q.id))
 }
 function questionCard(q){
- const stage=q.awaitingReason?'请说明理由':q.clarifying?'核对算式':['独立作答','找出偏差','回忆规则','换例示范','关键一步'][q.stage]
+ const stage=q.topic==='recall'?'仅核对原词，不计应用掌握':q.awaitingReason?'请说明理由':q.clarifying?'核对算式':['独立作答','找出偏差','回忆规则','换例示范','关键一步'][q.stage]
  const tip=q.prompt||q.hint
  let helper=tip?`<div class="hint stepPrompt">${ico('Lightbulb',16)}<span>${esc(tip)}</span></div>`:''
  let line=q.points?'<div class="ruler"><span>−8</span><span>−6</span><span>−4</span><span>−2</span><span>0 →</span></div>':''
@@ -25,15 +25,15 @@ function questionCard(q){
  if(canDiscuss&&q.clarifying)helper+=`<div class="row thoughtOptions">${['抄错了','分母选错了','我算错了'].map(text=>opBtn(text,'chat',{text})).join('')}</div>`
  if(q.topic==='conditional'&&q.studentStep&&!q.clarifying&&!q.awaitingReason&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
  const source=S.docs[q.doc]
- const title=q.plots?(q.special?'专项 · ':'')+'看图判断':q.concept
+ const title=q.plots?(q.special?'专项 · ':'')+'看图判断':(q.label||q.concept)
  const choices=q.awaitingReason?
-  `<div class="whyBlock"><div>你的答案　<strong>${esc(q.draftAnswer)}</strong></div>${q.reasons.map(reason=>opBtn(reason,'answer',{id:q.id,reason},'whyChoice')).join('')}<small>也可以在下方私聊里写出理由。</small></div>`:
+  `<div class="whyBlock"><div>你的答案　<strong>${esc(q.draftAnswer)}</strong> ${opBtn('改答案','lesson',{text:'改答案'},'link')}</div>${q.reasons.map(reason=>opBtn(reason,'answer',{id:q.id,reason},'whyChoice')).join('')}<small>也可以在下方私聊里写出理由。</small></div>`:
   q.options.length?'<div class="grid">'+q.options.map((o,i)=>opBtn(o,'answer',{id:q.id,choice:i},'')).join('')+'</div>':
   `<div class="answerLine"><input id="blank" aria-label="填写答案" maxlength="120" autocomplete="off" placeholder="${q.topic==='recall'?'填写原词':canDiscuss&&q.stage?'写答案或一步算式':'数值或分数'}" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)submitBlank()">
   ${btn(q.needsReason?'下一步':'提交答案','submitBlank()','Check','p')}</div>`
  const graphs=q.plots?graphPair(q.plots,q.awaitingReason?null:q.id):''
  const buttons=q.plots&&!q.awaitingReason?'':choices
- const support=!q.awaitingReason&&canDiscuss&&q.stage&&!q.clarifying?'<small>想先核对思路？在对话中写出第一步，或说「只是抄错了」。</small>':''
+ const support=!q.awaitingReason&&canDiscuss&&q.stage&&!q.clarifying?'<small class="answerNudge">想先核对思路？在对话中写出第一步，或说「只是抄错了」。</small>':''
  let read=q.special?'专项练习 · 不占用课内复习时间':source?`<button class="link" onclick="run('visit',{doc:'${q.doc}',page:${q.page}})">${ico('BookOpen',16)}<span>${esc(source.name)} · 第 ${q.page} 页</span>${ico('ChevronRight',14)}</button>`:'原材料已移除'
  return `<div class="sheet tutorQ"><div class="minor">${ico(q.plots?'ChartSpline':'Pencil',16)}<b>${esc(title)}</b> · ${stage}${blank}${q.plots?iconBtn('放大图表','zoomQuestion()','Maximize2', '',16):''}</div>
  ${q.circumstance?'<small>'+esc(q.circumstance)+'</small>':''}
@@ -42,7 +42,11 @@ function questionCard(q){
  ${q.stage<4?btn(q.stage?'再提示一步':'给点提示',`run('hint',{id:'${q.id}'})`,'Lightbulb','link'):''}</div>
  <div class="row">${opBtn('暂放','defer',{id:q.id})}${opBtn('看详解','reveal',{id:q.id})}${opBtn('换题','reviewPoint',{concept:q.concept})}</div></div>`
 }
-function submitBlank(){return run('answer',{id:c.quiz.id,typed:$('blank').value})}
+function submitBlank(){
+ const el=$('blank')
+ if(!el?.value.trim()){info('先写下你的答案，或点「给点提示」。');el?.focus();return}
+ if(!pending)return run('answer',{id:c.quiz.id,typed:el.value})
+}
 function profile(){
  let p=c.profile
  dialog('学习档案 · '+c.name,`<small>仅对这门课生效。改变学习目标或偏好不会改动已确认的课表。</small>
