@@ -141,6 +141,58 @@ class Tour:
         assert self.js("k!=='home'&&S.proposal.today===45")
         self.shot("05-help")
 
+    def courses(self):
+        self.show(self.win)
+        self.wait("!!window.pywebview&&!!S&&!!document.querySelector('.welcome')")
+        self.js("window.qaFiles=[]")
+        def push(name,data):
+            self.js("qaFiles.push(new File([Uint8Array.from(atob('"+base64.b64encode(data).decode()+"'),x=>x.charCodeAt(0))],"+json.dumps(name)+"))")
+        for n in (10,3,9,14,8,7,1,12,11,6,2,15,4,5,13):
+            title=["第1章 条件概率","Conditional Probability","条件概率（Conditional Probability）"][n%3]
+            slides=[(title,"先修知识：样本空间"),("Sample space","样本取值的全集。"),
+                    ("风险分析 "+str(n),"给定观测条件，核对统计口径。")]
+            raw=deck(slides)
+            push(f"第{n}讲.pptx",raw)
+        push("第16讲.pdf",tiny_pdf())
+        push("重复副本.pptx",raw)
+        push("坏文件.pdf",b"broken")
+        self.js("enroll(false,qaFiles);$('subject').value='金融统计';void upload(false)")
+        self.wait("!busy&&!!c&&c.ids.length===16&&$('title').textContent==='导入结果'")
+        assert self.js("$('form').textContent.includes('跳过 1 份')&&$('form').textContent.includes('失败 1 份')")
+        assert self.js("c.ids.map(i=>S.docs[i].name).slice(0,15).every((name,n)=>name==='第'+(n+1)+'讲.pptx')")
+        self.shot("30-summary")
+        self.js("course();$('combine').checked=true;document.querySelector('#form .p').click()")
+        self.wait("!pending&&!!c.combine")
+        self.js("void courseMap()")
+        self.wait("!!$('topicSearch')&&!!$('topicDetail').textContent")
+        self.js("$('topicSearch').value='Conditional PROBABILITY';filterTopics()")
+        assert self.js("syllabusView.selected.shared===15&&syllabusView.graph.edges.length>0")
+        self.shot("31-knowledge")
+        self.js("$('topicSearch').value='风险分析 15';filterTopics()")
+        self.wait("!!document.querySelector('#topicDetail .mapSource .pill')")
+        self.js("document.querySelector('#topicDetail .mapSource button:last-child').click()")
+        self.wait("!pending&&c.position?.page===3&&c.position.doc===c.ids[14]")
+        self.shot("32-point")
+        subject=self.js("k")
+        self.js("enroll(false,[new File([Uint8Array.from(atob('"+base64.b64encode(deck(OR)).decode()+"'),x=>x.charCodeAt(0))],'运筹学.pptx')]);void upload(false)")
+        self.wait("!!$('exam')&&!busy&&c.name==='运筹学'")
+        self.js("$('modal').close()")
+        self.run("selectRoom("+json.dumps(subject)+")")
+        self.send("今天能学半小时还是一小时还不确定")
+        self.wait("S.dialogue?.intent.kind==='clarify'")
+        self.run("selectRoom(Object.keys(S.rooms).find(id=>S.rooms[id].name==='运筹学'))")
+        self.send("请解释黄金分割法")
+        self.run("selectRoom("+json.dumps(subject)+")")
+        self.send("四十分钟")
+        self.wait("k==='home'&&S.proposal?.today===40&&S.proposal.team.reports.length===2")
+        assert self.js("S.proposal.plan[0].page===2&&S.proposal.team.reports[0].combined>=14")
+        self.js("review()")
+        self.shot("33-collaboration")
+        self.run("run('approve',{id:S.proposal.id})")
+        self.wait("S.coordination?.receipts.length===2")
+        self.js("showPanel('plan');document.querySelector('#drawer .exchange').open=true")
+        self.shot("34-receipts")
+
     def demo(self):
         self.show(self.win)
         self.wait("!!window.pywebview && !!S && c.quiz?.topic==='conditional'&&!pending")
@@ -211,6 +263,7 @@ def exercise(cls,mode):
         t=Tour(app,out,mode=="record")
         try:
             if mode=="import":t.import_files()
+            elif mode=="courses":t.courses()
             else:t.demo()
             record["ok"]=True
         except Exception:
@@ -224,6 +277,6 @@ def exercise(cls,mode):
             app._exit()
     with tempfile.TemporaryDirectory() as folder:
         api=cls(Path(folder),False)
-        if mode!="import":begin(api)
+        if mode not in ("import","courses"):begin(api)
         api.launch(runner)
     if not record["ok"]:raise SystemExit(1)

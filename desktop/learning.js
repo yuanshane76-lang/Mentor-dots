@@ -101,7 +101,7 @@ async function askAI(){
  $('consent').onclick=async function(){this.disabled=true;busy=true;try{await run('ai',{...r,k:roomId,question,consent:p.consent})}finally{this.disabled=false;busy=false;status()}}
 }
 function evidence(){
- dialog('作答记录',c.proof.slice().reverse().map(e=>`<div class="card"><b>${e.legacy?'旧版记录 · 待验证':esc(e.status)} · ${e.special?'专项练习':'第 '+e.page+' 页'}</b>${esc(e.q)}<small>${e.special?'专项 · ':esc(S.docs[e.doc]?.name)+' · '}${e.at.replace('T',' ')} · ${e.legacy?'历史数据':'L'+e.stage}</small>${e.plots?graphPair(e.plots):""}作答 · ${esc(e.options[e.choice])}${e.reason?'<small>依据 · '+esc(e.reason)+'</small>':''}</div>`).join('')||'暂无作答。阅读和勾选不会变成独立通过。')
+ dialog('作答记录',c.proof.slice().reverse().map(e=>`<div class="card"><b>${e.legacy?'旧版记录 · 待验证':esc(e.status)} · ${e.special?'专项练习':'第 '+e.page+' 页'}</b>${esc(e.q)}<small>${e.special?'专项 · ':esc(e.detached?'原材料已移除':S.docs[e.doc]?.name)+' · '}${e.at.replace('T',' ')} · ${e.legacy?'历史数据':'L'+e.stage}</small>${e.plots?graphPair(e.plots):""}作答 · ${esc(e.options[e.choice])}${e.reason?'<small>依据 · '+esc(e.reason)+'</small>':''}</div>`).join('')||'暂无作答。阅读和勾选不会变成独立通过。')
 }
 
 function historyView(){dialog('计划调整记录',S.history.slice().reverse().map(h=>`<details><summary>${h.at.replace('T',' ')} · 调整前 v${h.version}</summary>${list(h.plan)}</details>`).join(''))}

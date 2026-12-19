@@ -21,7 +21,7 @@ a = Analysis(
 for f in Path('.venv/Lib/site-packages/winrt').rglob('*.pywinrt'):
     a.datas.append((str(f.relative_to('.venv/Lib/site-packages')),str(f),'DATA'))
 a.datas += [('learning.js','learning.js','DATA'),('campus.html','campus.html','DATA'),('Mentor-dots.ico','Mentor-dots.ico','DATA')]
-for asset in ("pedagogy.css","return.js","return.css","identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
+for asset in ("syllabus.js","syllabus.css","pedagogy.css","return.js","return.css","identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
     a.datas.append((asset,asset,"DATA"))
 pyz = PYZ(a.pure)
 

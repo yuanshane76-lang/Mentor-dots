@@ -10,6 +10,8 @@ from contextlib import closing
 from datetime import datetime,timedelta
 from materials import check
 import teaching as tutor
+import faculty
+import syllabus
 from availability import parse as parse_message
 
 def token():
@@ -46,7 +48,7 @@ def initial():
     return s
 
 def fingerprint(s,docs):
-    data=[s["version"],[(k,c["exam"],c["due"],c["archive"],c["scope"],c.get("excluded",[]),[(m.get("evidence"),m.get("due")) for m in c.get("learning",{}).get("state",{}).get("concepts",{}).values() if m.get("evidence")],[(i,docs[i]["version"]) for i in c["ids"] if i in docs]) for k,c in s["rooms"].items()]]
+    data=[s["version"],[(k,c["exam"],c["due"],c["archive"],c["scope"],c.get("excluded",[]),c.get("combine",False),[(m.get("evidence"),m.get("due")) for m in c.get("learning",{}).get("state",{}).get("concepts",{}).values() if m.get("evidence")],[(i,docs[i]["version"]) for i in c["ids"] if i in docs]) for k,c in s["rooms"].items()]]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
 def tasks(c,docs):
@@ -91,27 +93,18 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=()):
                 if first<last:days.append([first,last])
         else:
             days.append([begin,min(end,midnight)])
-    groups=[(k,c) for k,c in s["rooms"].items() if k!="home" and not c["archive"]]
-    groups.sort(key=lambda x:deadline(x[1]),reverse=reverse)
-    plan=[]; gaps={}
-    for k,c in groups:
+    bids=[]; materials={}
+    for k,c in s["rooms"].items():
+        if k=="home" or c["archive"]:continue
         review=tutor.plan_items(c,docs,now)
-        weak={(r["doc"],r["page"]) for r in review}
         todo=[t for t in tasks(c,docs) if t["doc"] not in c.get("excluded",[])]
-        todo.sort(key=lambda t:(t["doc"],t["page"]) not in weak)
-        todo=review+todo
-        for t in todo:
-            for block in days:
-                begin,end=block
-                if clock(begin)>=deadline(c):break
-                stop=begin+timedelta(minutes=t["minutes"])
-                if stop<=end and clock(stop)<=deadline(c):
-                    plan.append(dict(k=k,review=t.get("review",False),concept=t.get("concept",""),uid=t["uid"],doc=t["doc"],page=t["page"],title=t["title"],start=clock(begin),end=clock(stop),minutes=t["minutes"]))
-                    block[0]=stop
-                    break
-            if not plan or plan[-1]["uid"]!=t["uid"]:
-                gaps[k]=gaps.get(k,0)+t["minutes"]
-    return sorted(plan,key=lambda t:t["start"]),gaps
+        order=c.get("studyOrder",{})
+        if c.get("combine"):
+            order={**order,"repeated":[[r for r in group if docs[r[0]]["goal"]=="points"]
+                                       for group in order.get("repeated",[])]}
+        bids.append(faculty.bid(k,deadline(c),todo,review,order,c.get("combine",False)))
+        materials[k]={t["uid"]:t for t in review+todo}
+    return faculty.publish(bids,materials,days,reverse)
 
 def valid_proposal(p,s,docs,now):
     return (p and p['basis']==fingerprint(s,docs) and p["at"][:10]==clock(now)[:10]
@@ -122,7 +115,9 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
     if (not slots and today is None and remembered.get("day")==clock(now)[:10] and
             not any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip())):
         slots=remembered["slots"]
-    plan,gaps=schedule(s,docs,opts,now,today,reverse,slots)
+    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots)
+    for report in team["reports"]:
+        report["today"]=sum(t["minutes"] for t in plan if t["k"]==report["k"] and t["start"][:10]==clock(now)[:10])
     if alternative:
         # Never silently trade an achievable deadline for a different sequence.
         if plan==alternative["plan"] or any(v>alternative["gaps"].get(k,0) for k,v in gaps.items()):
@@ -137,6 +132,12 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         reason=("上次还需独立验证或已到复测时间" if first["review"] else "按可用时段与截止时间安排")
         due=f"，{limit[5:10]} 截止" if limit!="9999" else ""
         reasons.append(f"先用 {first['minutes']} 分钟学{owner['name']}{due}。{reason}。")
+    if any(report["promoted"] for report in team["reports"]):
+        reasons.append("已按课件注明的先修关系调整学习顺序。")
+    if team["mode"]=="review":
+        reasons.append("各科核对过截止时间，提前复测不会增加任何一科的缺口。")
+    elif team["mode"]=="protected":
+        reasons.append("如果所有复测都提前，会挤掉其他安排。已保留原有优先级。")
     old={t["uid"]:t for t in live(s,docs,now)}
     moved=[t for t in plan if t['uid'] in old and old[t['uid']]['start']!=t['start']]
     def when(t):return t['start'][5:].replace('T',' ')
@@ -147,7 +148,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         reasons.append("本次草案按你刚给的今日空档排课，暂时替代原有例外时段。")
     if slots:reasons.append("今日时段 " + "、".join(f"{x} 起 {m} 分钟" for x,m in slots))
     p=dict(id=token(),basis=fingerprint(s,docs),at=clock(now),opts=opts,today=today,
-           plan=plan,gaps=gaps,reverse=reverse,source=source,slots=list(slots),explanation="\n".join(reasons))
+           plan=plan,gaps=gaps,team=team,reverse=reverse,source=source,slots=list(slots),explanation="\n".join(reasons))
     if s["proposal"]:
         # At most two pending versions. Never include a draft in confirmed history.
         p["previous"]={key:value for key,value in s["proposal"].items() if key!="previous"}
@@ -159,7 +160,13 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
 
 def conversation(s,docs,now,k,text,load):
     c=s["rooms"][k]
-    previous=s.get("dialogue",{})
+    # Keep each teacher's unfinished clarification private and short-lived.
+    pending=s.setdefault("clarifications",{})
+    for key,entry in list(pending.items()):
+        if (key not in s["rooms"] or s["rooms"][key]["archive"] or
+                entry["day"]!=now.date().isoformat() or not 0<=now.timestamp()-entry["at"]<=900):
+            pending.pop(key)
+    previous=pending.pop(k,None) or s.get("dialogue",{})
     same_course=(previous.get("room")==k or
                  (previous.get("room")=="home" and (s["proposal"] or {}).get("source")==k))
     prior=previous.get("intent") if (same_course and
@@ -169,6 +176,8 @@ def conversation(s,docs,now,k,text,load):
     s.pop("dialogue",None)
     if kind in ("plan","clarify"):
         s["dialogue"]=dict(room="home" if kind=="plan" else k,at=now.timestamp(),day=now.date().isoformat(),intent=intent)
+    if kind=="clarify":pending[k]=s["dialogue"]
+    if kind=="plan" and k!="home":pending.pop("home",None)
     if kind=="quiet":
         s["silent"]=clock(now)[:10]
         say(c,"今天不再弹出提醒，课表不变。")
@@ -201,7 +210,7 @@ def conversation(s,docs,now,k,text,load):
 def live(s,docs,now):
     pending={t["uid"] for c in s["rooms"].values() if not c["archive"] for t in tasks(c,docs)}
     pending.update(t["uid"] for c in s["rooms"].values() if not c["archive"] for t in tutor.plan_items(c,docs,now))
-    return [t for t in s["plan"] if t["uid"] in pending]
+    return [t for t in s["plan"] if t["uid"] in pending and t["doc"] in s["rooms"][t["k"]]["ids"]]
 
 def quiet_at(cfg,t):
     hm=t.strftime("%H:%M")
@@ -310,6 +319,7 @@ class School:
             with closing(sqlite3.connect(legacy)) as src,closing(sqlite3.connect(self.path)) as dst:
                 src.backup(dst)
         with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("CREATE TABLE IF NOT EXISTS course_maps(course TEXT PRIMARY KEY, revision TEXT, body TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS school(id INTEGER PRIMARY KEY, body TEXT)")
             db.execute("INSERT OR IGNORE INTO school VALUES(1,?)",(json.dumps(initial()),))
 
@@ -325,10 +335,31 @@ class School:
             s=json.loads(raw); docs={p["id"]:p for p in self.lib.list()}
             rooms=s["rooms"];k=a.get("k","home")
             for index,(key,room_data) in enumerate(rooms.items()):
+                if key!="home":
+                    ids=syllabus.membership(room_data,docs)
+                    if ids!=room_data["ids"]:
+                        # A deleted material must not silently rejoin a class if the
+                        # same bytes are later imported under a different teacher.
+                        tutor.detach(room_data,set(room_data["ids"])-set(ids))
+                        room_data["ids"]=ids
+                        room_data["excluded"]=[i for i in room_data.get("excluded",[]) if i in ids]
+                        if (room_data.get("bookmark") or {}).get("doc") not in ids:room_data["bookmark"]=None
+                    outline=room_data.get("outline",{})
+                    if outline and (ids!=outline.get("docs") or outline.get("schema")!=syllabus.SCHEMA):
+                        db.execute("DELETE FROM course_maps WHERE course=?",(key,))
+                        room_data.pop("outline",None)
+                        room_data.pop("studyOrder",None)
                 tutor.initialize(room_data,key)
                 room_data.setdefault("avatar",0 if key=="home" else 1+(index-1)%4)
             check(k in rooms,"找不到老师")
             c=rooms[k];p=s["proposal"];result=None
+            if op in ("draft","chat","other"):
+                # Old courses and surviving documents after removal may not have
+                # a local index yet. Never trigger a cloud request to rebuild it.
+                for key,subject in rooms.items():
+                    if (key!="home" and subject["ids"] and not subject["archive"]
+                            and "studyOrder" not in subject and (op!="chat" or key==k or k=="home")):
+                        syllabus.rebuild(db,key,subject,docs,self.pages)
             if p and not valid_proposal(p,s,docs,now):
                 s["proposal"]=None
                 say(rooms["home"],"原提案的时间或学习进度已变化，已作废。请重新生成。",action="draft")
@@ -349,10 +380,42 @@ class School:
                 added=[i for i in ids if i not in c["ids"]]
                 c["ids"].extend(added)
                 if added:
-                    first=current_page(c,docs)
-                    title=tasks(c,docs)[0]["title"] if first else "已有材料"
+                    todo=tasks(c,docs)
+                    title=todo[0]["title"] if todo else "已有材料"
                     say(c,f'我是你的{c["name"]}老师，收到 {len(added)} 份材料。共 {sum(docs[i]["count"] for i in c["ids"] if i in docs)} 页。我们从「{title}」继续？',action="read")
                     say(rooms["home"],c["name"]+"的材料有更新。核对考试节点后，可以一起排课。",action="draft")
+                    try:
+                        syllabus.rebuild(db,k,c,docs,self.pages,append=True)
+                    except (ValueError,KeyError,IndexError,TypeError,RecursionError):
+                        db.execute("DELETE FROM course_maps WHERE course=?",(k,))
+                        c.pop("outline",None)
+                        c.pop("studyOrder",None)
+                        say(c,"材料已保存。自动整理中断，可以在「课程知识体系」重试。")
+            elif op in ("courseMap","resetMap"):
+                check(k!="home","请选择学科老师。")
+                if op=="resetMap":
+                    check(a.get("revision")==c.get("outline",{}).get("revision"),"知识体系已更新，请重新打开。")
+                    graph=syllabus.rebuild(db,k,c,docs,self.pages)
+                else:graph=syllabus.read(db,k,c,docs,self.pages)
+                result=dict(graph=graph,revision=c["outline"]["revision"],archive=c["archive"],
+                            files=[dict(id=i,name=docs[i]["name"],pages=docs[i]["count"],
+                                ocr=docs[i].get("ocrPages",[]),missing=docs[i].get("unreadablePages",[]),
+                                warnings=docs[i].get("parseWarnings",[]),paused=docs[i]["paused"],
+                                excluded=i in c.get("excluded",[])) for i in c["outline"]["docs"]])
+            elif op=="teachPoint":
+                check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前题，再讲解其他知识点。")
+                check(c.get("outline") and c["outline"]["revision"]==a.get("revision"),"课件已更新，请重新打开知识体系。")
+                doc,page,line=a["doc"],a["page"],a["line"]
+                check(doc in c["ids"] and doc in docs and not docs[doc]["paused"]
+                      and type(page)==int and type(line)==int,"课件不可用，请检查材料或恢复计划。")
+                index=syllabus.read(db,k,c,docs,self.pages)
+                check(any((r["doc"],r["page"],r["line"])==(doc,page,line)
+                          for n in index["nodes"] for r in n["refs"]),"请从课程知识体系选择原文。")
+                pages=self.pages(doc)
+                match=next((t for t in docs[doc]["tasks"] if t["page"]==page and not t["done"]),None)
+                ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
+                c["learning"]["position"]=dict(**ref,i=line)
+                tutor.teach(c,ref,pages,docs,now,"ask")
             elif op=="identity":
                 set_identity(c,a,c["avatar"])
             elif op=="course":
@@ -361,11 +424,15 @@ class School:
                 if exam:datetime.fromisoformat(exam)
                 if due:datetime.strptime(due,"%Y-%m-%d")
                 check(not due or not exam or due<=exam[:10],"第一轮不能晚于考试")
+                c["combine"]=a.get("combine",c.get("combine",False)) is True
                 c.update(exam=exam,due=due,scope=a["scope"][:180],excluded=[i for i in a.get("excluded",[]) if i in c["ids"]])
                 say(c,"已记录目标，现有课表未移动。",action="draft")
             elif op in ("archive","mute"):
                 check(k!="home" or op!="archive","班主任不可归档")
                 c[op]=not c[op]
+                if op=="archive":
+                    s.get("clarifications",{}).pop(k,None)
+                    if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
             elif op=="seen":
                 c["unread"]=0
             elif op=="scratch":
@@ -383,7 +450,16 @@ class School:
                         for table in ("events","journal","session"):
                             db.execute("DELETE FROM course_lab."+table)
                 c.update(draft="",draftVersion=c.get("draftVersion",0)+1,snooze=0,started="")
-                s.pop("dialogue",None)
+                if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
+                s.get("clarifications",{}).pop(k,None)
+                c.pop("receipt",None)
+                c.pop("outline",None)
+                c.pop("studyOrder",None)
+                db.execute("DELETE FROM course_maps WHERE course=?",(k,))
+                if k=="home":s.pop("coordination",None)
+                else:
+                    log=s.get("coordination",{})
+                    if log:log["receipts"]=[r for r in log["receipts"] if r["k"]!=k]
                 c.pop("learning",None)
                 c.pop("previous",None)
                 c.update(messages=[],proof=[],seen=[],bookmark=None,quiz=None,unread=0)
@@ -397,6 +473,7 @@ class School:
                 s["settings"]=settings(s["settings"],opts)
             elif op=="draft":
                 s.pop("dialogue",None)
+                s.pop("clarifications",None)
                 opts={i:a[i] for i in ("minutes","start","exceptions") if i in a}
                 today=a.get("today")
                 check(today is None or 0<=today<=1440,"请输入有效分钟数")
@@ -410,6 +487,7 @@ class School:
                 k="home"
             elif op in ("approve","reject","other"):
                 s.pop("dialogue",None)
+                s.pop("clarifications",None)
                 check(p and a["id"]==p["id"],"方案已失效，请重新生成。")
                 s["proposal"]=None
                 if op=="approve":
@@ -420,22 +498,15 @@ class School:
                             if line.strip() and line.split()[0]!=clock(now)[:10])
                         s["approvedSlots"]={"day":clock(now)[:10],"slots":p["slots"]}
                     elif p.get("today") is not None:s.pop("approvedSlots",None)
-                    old_slots={t["uid"]:t["start"] for t in live(s,docs,now)}
+                    old_plan=live(s,docs,now)
                     s["history"].append(dict(plan=s["plan"],at=clock(now),version=s["version"]))
                     s["plan"]=p["plan"];s["version"]+=1
                     for field in ("start","minutes","exceptions"):s["settings"][field]=p["opts"][field]
                     for r in rooms.values():r.update(started="")
                     say(rooms["home"],"新课表已经生效。各科将按你确认的时间跟进。")
-                    # One in-app reply per affected subject. No extra system notifications.
-                    replied=set()
-                    for t in s["plan"]:
-                        subject=rooms[t["k"]]
-                        old=old_slots.get(t["uid"])
-                        if not old or old==t["start"] or t["k"] in replied:continue
-                        if subject["mute"] or subject["archive"] or not s["settings"]["enabled"]:continue
-                        replied.add(t["k"])
-                        when=t["start"][5:].replace("T"," ")
-                        say(subject,f"收到新课表了。「{t['title']}」改到 {when}。",action="agenda",reason="班主任已同步你确认的调整")
+                    receipts=faculty.acknowledge(rooms,old_plan,s["plan"],p["id"],s["version"],
+                                                  clock(now),s["settings"]["enabled"],say)
+                    s["coordination"]=dict(version=s["version"],root=p["id"],receipts=receipts)
                 elif op=="reject":say(rooms["home"],"保留原课表，不做调整。")
                 else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p)
             elif op=="chat":
@@ -479,12 +550,16 @@ class School:
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))
-            if op in ("tick","follow"):return result
+            if op in ("tick","follow","courseMap","resetMap"):return result
             s["plan"]=live(s,docs,now)
             for r in rooms.values():
                 r["next"]=current_page(r,docs)
                 r["messages"]=r["messages"][-100:]
+                r.pop("studyOrder",None)
                 tutor.project(r,docs,now)
-            s["docs"]={i:dict(name=d["name"],count=d["count"],done=sum(t["done"] for t in d["tasks"]),total=len(d["tasks"]),paused=d["paused"],version=d["version"]) for i,d in docs.items()}
+            s["docs"]={i:dict(name=d["name"],count=d["count"],done=sum(t["done"] for t in d["tasks"]),total=len(d["tasks"]),paused=d["paused"],version=d["version"],
+                         **(dict(parser=d["parser"],warnings=d["parseWarnings"],ocr=len(d["ocrPages"]),
+                                 missing=len(d["unreadablePages"])) if "parseWarnings" in d else {}))
+                       for i,d in docs.items()}
             s["selected"]=k;s["today"]=clock(now)[:10]
             return s

@@ -15,11 +15,86 @@ OPS={"correctDiagnosis","probe","hint","answer","reveal","defer","resume","quiz"
 def uid():
     return uuid.uuid4().hex
 
+def owns(c, ref):
+    # The standalone lesson engine has no library. School rooms always have
+    # an explicit list of allowed file IDs, including an empty list on removal.
+    return "ids" not in c or ref["doc"] in c["ids"]
+
+def detach(c, removed_ids):
+    """Keep the student's history but retire all active links to removed files.
+
+    File IDs identify bytes. A future import of the same bytes can belong to a
+    different class, and must never revive old exercises or schedule entries.
+    """
+    if not removed_ids:
+        return
+    if (c.get("bookmark") or {}).get("doc") in removed_ids:
+        c["bookmark"] = None
+    c["seen"] = [r for r in c.get("seen", []) if r["doc"] not in removed_ids]
+    retired = set()
+    for proof in c["proof"]:
+        if proof.get("doc") in removed_ids:
+            proof["detached"] = True
+            if proof.get("id"):
+                retired.add(proof["id"])
+    l = c.get("learning")
+    if not l:
+        return
+    st = l["state"]
+    if (l["position"] or {}).get("doc") in removed_ids:
+        l["position"] = None
+        st["position"] = ""
+    stale = {key for key, item in l["bank"].items() if item["ref"]["doc"] in removed_ids}
+    for key in stale:
+        # Retain the actual prompts and answers, including which items have
+        # already been seen. An old open question may no longer be resumed.
+        l["bank"][key]["detached"] = True
+        q = st["questions"][key]
+        if q["status"] == "open":
+            q["status"] = "detached"
+    if st["active"] in stale:
+        st["active"] = None
+    if (c.get("quiz") or {}).get("id") in stale:
+        c["quiz"] = None
+    for name, refs in list(l["refs"].items()):
+        keep = [r for r in refs if r["doc"] not in removed_ids]
+        if not keep:
+            l["refs"].pop(name)
+            st["concepts"].pop(name, None)
+            continue
+        l["refs"][name] = keep
+        m = st["concepts"].get(name)
+        if not m:
+            continue
+        if m.get("evidence") in retired:
+            # Shared concept, but the current grade came from the removed
+            # file. Do not silently attribute that grade to a different page.
+            st["concepts"][name] = dict(level=0, self_report=False, errors=[], due=None, evidence=None)
+        elif (m.get("confirmed") or {}).get("question") in stale:
+            m.pop("confirmed", None)
+            m.pop("focus", None)
+    if st["last_concept"] not in st["concepts"]:
+        st["last_concept"] = None
+    for msg in c["messages"]:
+        if msg.get("practiceConcept") and msg["practiceConcept"] not in l["refs"]:
+            msg.pop("practiceConcept")
+            msg["action"] = ""
+        # Old explanations did not carry a page ID. Keep them readable,
+        # but stop including them in the next model context after deletion.
+        if msg.get("reason", "").startswith(("DeepSeek", "沿课件")):
+            msg["detached"] = True
+
 def initialize(c,k):
     if "learning" in c:
         # Pending v1 conditional items must also understand a worked step
         # after an upgrade. Keep their original prompt, answer and event IDs.
         l=c["learning"]
+        if not l.get("sourceFence") and "ids" in c:
+            linked={r["doc"] for refs in l["refs"].values() for r in refs}
+            linked.update(item["ref"]["doc"] for item in l["bank"].values())
+            linked.update(p["doc"] for p in c["proof"] if p.get("doc"))
+            detach(c,linked-set(c["ids"]))
+            l["sourceFence"]=True
         if l.get("coachVersion")!=3:
             for key,item in l["bank"].items():
                 q=l["state"]["questions"].get(key,{})
@@ -30,7 +105,7 @@ def initialize(c,k):
                     item.setdefault("condition",coach.condition_data(q["spec"]["index"]))
             l["coachVersion"]=3
         return
-    c["learning"]=dict(coachVersion=3,state=fresh(k),events=[],refs={},bank={},parked={},position=None,
+    c["learning"]=dict(coachVersion=3,sourceFence=True,state=fresh(k),events=[],refs={},bank={},parked={},position=None,
                        profile=dict(background="",style="",depth="随材料",goal=""),reflections=[])
     for p in c["proof"]:
         p["legacy"]=True
@@ -70,7 +145,7 @@ def reviews(c,docs,now,automatic=False,special=False):
         if name.startswith(coach.RECALL) or name.startswith(coach.SPECIAL)!=special:continue
         due=m["due"]
         if due is None or due>now.timestamp():continue
-        ref=next((r for r in reversed(l["refs"].get(name,[])) if r["doc"] in docs and not docs[r["doc"]]["paused"] and r["doc"] not in c.get("excluded",[])),None)
+        ref=next((r for r in reversed(l["refs"].get(name,[])) if owns(c,r) and r["doc"] in docs and not docs[r["doc"]]["paused"] and r["doc"] not in c.get("excluded",[])),None)
         if not ref:continue
         if automatic and datetime.fromtimestamp(m.get("tested",0)).date()==now.date():continue
         out.append(dict(**ref,concept=name,due=due,level=m["level"],evidence=m["evidence"],
@@ -151,12 +226,13 @@ def focus(c,ref,pages):
 
 def start(c,ref,pages,now,topic=None,name=None):
     check(ref,"请先选择一页")
+    check(owns(c,ref),"原材料已移除，请在本课程重新选页。")
     l=c["learning"];st=l["state"]
     lines,i=focus(c,ref,pages)
     check(lines,"当前页没有文字，请手动定位。")
     standalone=bool(topic and not name)
     if name:
-        prior=next((v for v in reversed(list(l["bank"].values())) if v["name"]==name),None)
+        prior=next((v for v in reversed(list(l["bank"].values())) if v["name"]==name and not v.get("detached")),None)
         topic=prior["topic"] if prior else next((k for k,v in bank.NAMES.items() if v==name),"recall")
     if not topic:
         topic=bank.detect(lines[i])
@@ -274,6 +350,7 @@ def act_question(c,op,a,now):
     key=a["id"]
     check(key in l["bank"],"题目已更新")
     item=l["bank"][key];q=st["questions"][key];name=q["concept"]
+    check(not item.get("detached") and owns(c,item["ref"]),"题目所属材料已移除，历史作答仍可回看。")
     topic=item["topic"]
     if op=="resume":
         event(l,"retry",name,now,question=key)
@@ -390,7 +467,7 @@ def act_question(c,op,a,now):
 
 def reflect(c,now):
     l=c["learning"]
-    records=[p for p in c["proof"][l.get("since",0):] if not p.get("legacy")]
+    records=[p for p in c["proof"][l.get("since",0):] if not p.get("legacy") and not p.get("detached")]
     passed=list(dict.fromkeys(p["concept"] for p in records if p["status"]=="独立通过" and not p.get("special")))
     weak=[n for n,m in l["state"]["concepts"].items() if not n.startswith((coach.SPECIAL,coach.RECALL))
           and (m["errors"] or m["level"]==2 or m.get("last")=="教师示范")]
@@ -459,7 +536,7 @@ def handle(c,docs,load,ref,op,a,now):
     if op=="reviewPoint":
         name=a["concept"]
         refs=l["refs"].get(name,[])
-        ref=next((v for v in reversed(refs) if v["doc"] in docs and not docs[v["doc"]]["paused"]),None)
+        ref=next((v for v in reversed(refs) if owns(c,v) and v["doc"] in docs and not docs[v["doc"]]["paused"]),None)
         check(ref,"原材料已移除或暂停")
         c["bookmark"]=ref
         return start(c,ref,load(ref["doc"]),now,name=name)
@@ -523,6 +600,8 @@ def handle(c,docs,load,ref,op,a,now):
 
 def lab_result(c,ref,row,now):
     """Import only finished curve exercises, without overwriting pending chat questions."""
+    if not owns(c,ref):
+        return
     from app import stem
     l=c["learning"];st=l["state"];name=bank.BRANCH
     key="lab-"+row["qid"]
@@ -555,11 +634,11 @@ def model_context(room,doc,ref,source,question):
     pos=room["position"]
     focus=pos["line"] if pos and pos["doc"]==ref["doc"] and pos["page"]==ref["page"] else ""
     recent=[dict(知识点=p["concept"],结果=p["status"],提示=p.get("stage",0))
-            for p in room["proof"] if not p.get("legacy")][-4:]
+            for p in room["proof"] if not p.get("legacy") and not p.get("detached")][-4:]
     return dict(目标=" · ".join(x for x in [room["profile"]["goal"],room["scope"],doc.get("custom") or GOALS.get(doc["goal"],"逐点学习")] if x),
         画像=room["profile"],当前小点=focus,页码=ref["page"],原文=" ".join(source)[:5600],问题=question[:800],
         诊断建议=[s["focus"] for s in room["skills"] if s["focus"]],最近作答=recent,待复测=[r["concept"] for r in room["reviews"]][:5],
-        上次讲解=next((m["text"][:350] for m in reversed(room["messages"]) if not m["mine"] and m["reason"].startswith(("DeepSeek","沿课件"))),""))
+        上次讲解=next((m["text"][:350] for m in reversed(room["messages"]) if not m["mine"] and not m.get("detached") and m["reason"].startswith(("DeepSeek","沿课件"))),""))
 
 PROMPT="""你是学生本学科的导师。按目标、基础、表达偏好和待复测点决定深度，不重复询问已知信息。
 只讲当前一个小点。学生说卡住时，定位原句，核查最小前置条件，给一个让学生自己完成的追问后停止。

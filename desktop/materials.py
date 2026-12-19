@@ -16,6 +16,7 @@ import uuid
 from contextlib import closing
 from datetime import date
 from urllib.parse import urlsplit
+from document_ocr import Scans, clean_lines, image_from_slide
 
 MB = 1024*1024
 LIMIT = 100*MB
@@ -40,74 +41,210 @@ def archive(data):
     return z
 
 
-def pptx_pages(raw):
+def pptx_pages(raw, scans=None):
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
-    with archive(raw) as z:
-        check("ppt/presentation.xml" in z.namelist(), "不是有效的 PPTX 文件。")
-    deck = Presentation(io.BytesIO(raw))
-    def read(shapes):
-        for shape in sorted(shapes, key=lambda s:(s.top or 0,s.left or 0)):
-            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                yield from read(shape.shapes)
-            elif shape.has_text_frame:
-                for paragraph in shape.text_frame.paragraphs:
-                    yield from split_text(paragraph.text)
-            elif shape.has_table:
-                for row in shape.table.rows:
-                    yield " | ".join(c.text.strip() for c in row.cells)
-            elif shape.has_chart:
-                yield "图表 · "+(shape.chart.chart_title.text_frame.text if shape.chart.has_title else "读图并说明趋势")
-            elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
-                yield "图片 · 核对原图及图例"
-    return [list(read(slide.shapes)) for slide in deck.slides]
+    own = scans is None
+    if own:
+        scans = Scans()
+    try:
+        with archive(raw) as z:
+            check("ppt/presentation.xml" in z.namelist(), "不是有效的 PPTX 文件。")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("PPTX 文件损坏，请重新导出。") from exc
+    try:
+        deck = Presentation(io.BytesIO(raw))
+        area = (deck.slide_width or 1) * (deck.slide_height or 1)
+
+        def read(shapes, pictures):
+            for shape in sorted(shapes, key=lambda s: (s.top or 0, s.left or 0)):
+                if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                    yield from read(shape.shapes, pictures)
+                elif shape.has_text_frame:
+                    for paragraph in shape.text_frame.paragraphs:
+                        yield from split_text(paragraph.text)
+                elif shape.has_table:
+                    for row in shape.table.rows:
+                        yield " | ".join(c.text.strip() for c in row.cells)
+                elif shape.has_chart and shape.chart.has_title:
+                    yield from split_text(shape.chart.chart_title.text_frame.text)
+                elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                    pictures.append(shape)
+
+        pages = []
+        multiple = []
+        for n, slide in enumerate(deck.slides, 1):
+            pictures = []
+            lines = clean_lines(read(slide.shapes, pictures))
+            pages.append(lines)
+            if (pictures or any(not shape.has_text_frame or shape.has_chart or shape.has_table
+                                or shape.shape_type in (MSO_SHAPE_TYPE.AUTO_SHAPE,MSO_SHAPE_TYPE.GROUP)
+                                for shape in slide.shapes)):
+                scans.illustrated.append(n)
+            # Skip small logos. An image-only slide may be a scan with wide margins.
+            candidates = sorted(pictures, key=lambda p: p.width * p.height, reverse=True)
+            if lines:
+                candidates = [p for p in candidates if p.width * p.height >= .18 * area]
+            if candidates:
+                scans.pending[n] = lambda p=candidates[0]: image_from_slide(p)
+                if len(candidates) > 1:
+                    multiple.append(n)
+        scans.warn(multiple, "含多张大图，本地只识别最大一张，请核对其他图片。")
+    except Exception as exc:
+        raise ValueError("无法读取 PPTX。请确认文件未损坏、未加密，或用 PowerPoint 另存为新文件。") from exc
+    if own:
+        scans.apply(pages)
+    return pages
 
 
-def pdf_pages(raw):
+def _pdf_image(raw, index, crop=(0, 0, 0, 0)):
     import pypdfium2 as pdf
-    with PDF_LOCK, pdf.PdfDocument(raw) as doc:
-        pages, wide = [], 0
-        for page in doc:
-            w,h = page.get_size()
-            wide += w > h*1.15
-            with closing(page.get_textpage()) as tp:
-                pages.append(split_text(tp.get_text_bounded()))
-            page.close()
-        return pages, wide >= len(pages)*.65
+    # Keep PDFium and its native buffers within the lock, release before Windows OCR.
+    with PDF_LOCK, pdf.PdfDocument(raw) as doc, closing(doc[index]) as page:
+        size = max(page.get_size())
+        check(math.isfinite(size) and size > 0, "PDF 页面尺寸无效。")
+        with closing(page.render(scale=1650/size, crop=crop, limit_image_cache=True)) as bmp:
+            return bmp.to_pil().convert("RGB")
 
 
-def pdf_preview(raw,index):
+def _scan_crop(page, width, height, image_type):
+    """Select a raster region on a page with native text such as a heading."""
+    if not width or not height:
+        return None
+    candidates = []
+    for obj in page.get_objects(filter=[image_type]):
+        x1, y1, x2, y2 = obj.get_bounds()
+        if (x2-x1)*(y2-y1) >= .18*width*height:
+            if obj.level or page.get_rotation():
+                return (0, 0, 0, 0)
+            x, y, right, top = page.get_bbox()
+            candidates.append((max(0, x1-x), max(0, y1-y), max(0, right-x2), max(0, top-y2)))
+    return tuple(map(min, zip(*candidates))) if candidates else None
+
+
+def pdf_pages(raw, scans=None):
     import pypdfium2 as pdf
-    with PDF_LOCK, pdf.PdfDocument(raw) as doc:
-        page=doc[index]
-        image=page.render(scale=1650/max(page.get_size())).to_pil()
-        out=io.BytesIO()
-        image.convert("RGB").save(out,format="JPEG",quality=87)
+    own = scans is None
+    if own:
+        scans = Scans()
+    pages, wide, failed = [], 0, []
+    try:
+        with PDF_LOCK, pdf.PdfDocument(raw) as doc:
+            check(len(doc) <= 10000, "PDF 页数过多，请拆分后导入。")
+            for i in range(len(doc)):
+                lines = []
+                try:
+                    with closing(doc[i]) as page:
+                        w, h = page.get_size()
+                        wide += w > h * 1.15
+                        with closing(page.get_textpage()) as tp:
+                            lines = clean_lines(split_text(tp.get_text_bounded()))
+                        if lines:
+                            crop = _scan_crop(page, w, h, pdf.raw.FPDF_PAGEOBJ_IMAGE)
+                        elif next(page.get_objects(), None) is not None:
+                            crop = (0, 0, 0, 0)
+                        else:
+                            crop = None
+                        if crop is not None:
+                            scans.pending[i+1] = lambda index=i, area=crop: _pdf_image(raw, index, area)
+                except (pdf.PdfiumError, UnicodeError):
+                    # Do not shift later page numbers when one page cannot be read.
+                    failed.append(i+1)
+                    if not lines:
+                        scans.pending[i+1] = lambda index=i: _pdf_image(raw, index)
+                pages.append(lines)
+    except pdf.PdfiumError as exc:
+        if exc.err_code == pdf.raw.FPDF_ERR_PASSWORD:
+            raise ValueError("PDF 受密码保护。请使用你有权打开的无密码副本。") from exc
+        raise ValueError("无法读取 PDF。请确认文件完整，或从原文档重新导出 PDF。") from exc
+    scans.warn(failed, "的 PDF 原文提取不完整，请核对原页。")
+    if own:
+        scans.apply(pages)
+    return pages, wide >= len(pages)*.65
+
+
+def pdf_preview(raw, index):
+    with _pdf_image(raw, index) as image:
+        out = io.BytesIO()
+        image.save(out, format="JPEG", quality=87)
         return base64.b64encode(out.getvalue()).decode()
 
 
 def parse_mineru(raw):
-    with archive(raw) as z:
-        name=next((n for n in z.namelist() if re.search(r"(?:^|/)(?:[^/]+_)?content_list\.json$",n,re.I)),None)
-        check(name and z.getinfo(name).file_size<=16*MB, "MinerU 没有返回可读的正文。")
-        blocks=json.loads(z.read(name))
-    check(isinstance(blocks,list) and len(blocks)<=50000,"解析结果不完整或过大。")
-    pages=[]
+    try:
+        with archive(raw) as z:
+            names = [n for n in z.namelist() if re.search(r"(?:^|/)(?:[^/]+_)?content_list\.json$", n, re.I)]
+            check(len(names) == 1, "MinerU 未返回唯一的正文文件，请检查解析结果。")
+            check(z.getinfo(names[0]).file_size <= 16*MB, "MinerU 正文过大，请拆分材料。")
+            blocks = json.loads(z.read(names[0]))
+    except (zipfile.BadZipFile, json.JSONDecodeError, UnicodeError) as exc:
+        raise ValueError("MinerU 返回的文件无法解读，请重试或改用本地解析。") from exc
+    check(isinstance(blocks, list) and len(blocks) <= 50000, "解析结果不完整或过大。")
+    pages = []
     for b in blocks:
-        i=b.get("page_idx")
-        check(type(i) is int and 0<=i<10000,"解析结果缺少有效页码。")
-        while len(pages)<=i:
+        check(isinstance(b, dict), "MinerU 返回的段落结构无效。")
+        i = b.get("page_idx")
+        check(type(i) is int and 0 <= i < 10000, "解析结果缺少有效页码。")
+        while len(pages) <= i:
             pages.append([])
-        if b.get("type") in ("header","footer","page_number"):
+        if b.get("type") in ("header", "footer", "page_number"):
             continue
-        text=b.get("text") or b.get("list_items") or b.get("table_body") or b.get("image_caption") or b.get("table_caption")
-        if not text and b.get("type")=="image":
-            text="图片 · 核对原图及图例"
-        if isinstance(text,list):
-            text="\n".join(map(str,text))
-        if text:
-            pages[i].extend(split_text(html.unescape(re.sub(r"<[^>]+>"," ",str(text)))))
-    return pages
+        for key in ("text", "list_items", "table_caption", "table_body", "image_caption"):
+            text = b.get(key)
+            if not text:
+                continue
+            if isinstance(text, list):
+                check(all(isinstance(s, str) for s in text), "MinerU 返回的段落结构无效。")
+                text = "\n".join(text)
+            check(isinstance(text, str), "MinerU 返回的段落结构无效。")
+            if key == "table_body":
+                text = re.sub(r"</tr\s*>", "\n", text, flags=re.I)
+                text = re.sub(r"</?(?:table|thead|tbody|tr|th|td|br)\b[^>]*>", " ", text, flags=re.I)
+            pages[i].extend(split_text(html.unescape(text)))
+    return [clean_lines(lines) for lines in pages]
+
+
+def merge_cloud(local, remote, scans):
+    """Align by source page number, never by position in a compacted list."""
+    check(len(remote) <= len(local), "云端返回的页码超出原件范围，请改用本地解析。")
+    # Page indices can be wrong even when counts agree. Reject a heading that
+    # uniquely identifies a different page and has no support on this one.
+    def key(line):
+        return re.sub(r"\W", "", line.casefold())[:120]
+    anchors = {}
+    for n, lines in enumerate(local, 1):
+        for line in lines[:4]:
+            label = key(line)
+            if (len(label) >= 6 or len(re.findall(r"[\u3400-\u9fff]", label)) >= 3) and anchors.setdefault(label, n) != n:
+                anchors[label] = None
+    missing, conflicts, partial = [], [], []
+    for n, native in enumerate(local, 1):
+        cloud = clean_lines(remote[n-1]) if n <= len(remote) else []
+        if not cloud:
+            if native:
+                missing.append(n)
+            continue
+        matches = {anchors.get(key(line)) for line in cloud[:4]} - {None}
+        if matches and n not in matches:
+            conflicts.append(n)
+            continue
+        cloud_keys, native_keys = {key(x) for x in cloud}, {key(x) for x in native}
+        # A missing title, although text is present, can indicate a shifted
+        # upload response. Require at least one common source fragment when
+        # there is enough searchable text to cross-check the returned page.
+        combined = "".join(map(key, cloud))
+        source = "".join(map(key, native))
+        if len(source) >= 12 and not any(source[i:i+4] in combined for i in range(min(len(source)-3, 160))):
+            conflicts.append(n)
+            continue
+        if cloud_keys < native_keys:
+            partial.append(n)
+            continue
+        local[n-1] = cloud
+        scans.pending.pop(n, None)
+    scans.warn(partial, "的云端正文只覆盖部分原文，保留本地原页。")
+    scans.warn(missing, "缺少云端正文，已用本地原页补齐。")
+    scans.warn(conflicts, "的云端内容无法与对应原页核实，已保留本地解析。")
 
 
 class SignedUpload(urllib.request.HTTPSHandler):
@@ -166,6 +303,9 @@ def tasks_for(pages,goal,custom):
     def add(n,title,detail,mins):
         tasks.append(dict(page=n,title=title[:100],detail=detail[:360],minutes=mins,done=False))
     if goal=="overview":
+        available=[i for i,lines in enumerate(pages) if clean_lines(lines)]
+        if not available:
+            return []
         sections=[
             ("研究问题","abstract|introduction|摘要|引言|研究背景","这篇论文试图解决什么问题？用一句话概括研究动机。",5),
             ("方法思路","methods?|approach|methodology|方法|模型|数据","梳理输入、方法和输出。公式只看它解决什么问题，无需逐项推导。",8),
@@ -174,13 +314,14 @@ def tasks_for(pages,goal,custom):
         for k,(title,pattern,detail,mins) in enumerate(sections):
             hits=[(i,x) for i,lines in enumerate(pages) for x in lines if re.search(pattern,x,re.I)]
             n=next((i for i,x in hits if len(x)<60), hits[0][0] if hits else round(k*(len(pages)-1)/3))
+            n=min(available,key=lambda i:abs(i-n))
             add(n+1,title,detail,mins)
         return tasks
     check(goal in GOALS and (goal!="custom" or custom.strip()),"请填写自定义学习目标。")
     for i,lines in enumerate(pages,1):
-        useful=[x for x in lines if x and not re.fullmatch(r"\d{1,4}", x)]
+        useful=clean_lines(lines)
         if not useful:
-            useful=["核对本页原图或公式"]
+            continue
         if goal=="exam":
             add(i,useful[0],"先遮住原页，复述关键知识，再独立做例题并核对易错步骤。",10)
             continue
@@ -212,6 +353,7 @@ class Library:
         self.db=home/"materials.sqlite3"
         self.lock=threading.RLock()
         self.buffer=bytearray()
+        self.transfers={}
         with closing(sqlite3.connect(self.db)) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY, raw BLOB, pages TEXT, plan TEXT)")
             for key,body in db.execute("SELECT id,plan FROM docs").fetchall():
@@ -221,43 +363,80 @@ class Library:
                         t.setdefault("uid",uuid.uuid4().hex)
                     db.execute("UPDATE docs SET plan=? WHERE id=?",(json.dumps(plan,ensure_ascii=False),key))
 
-    def chunk(self,segment,first):
+    def chunk(self,segment,first,transfer=None,offset=None):
+        # Keep concurrent WebView uploads separate. Retain the two-argument
+        # interface for synchronous calls from the local sample and tests.
         with self.lock:
+            data=base64.b64decode(segment,validate=True)
+            if transfer is None:
+                if first:self.buffer.clear()
+                check(len(self.buffer)+len(data)<=LIMIT,"文件不能超过 100 MB。")
+                self.buffer.extend(data)
+                return
+            now=time.monotonic()
+            self.transfers={k:v for k,v in self.transfers.items() if now-v[1]<300}
             if first:
-                self.buffer.clear()
-            self.buffer.extend(base64.b64decode(segment,validate=True))
-            check(len(self.buffer)<=LIMIT,"文件不能超过 100 MB。")
+                check(transfer=="" and offset==0 and len(self.transfers)<5,"导入队列已满或文件起点异常，请稍后再试。")
+                transfer=uuid.uuid4().hex
+                buf=bytearray()
+            else:
+                check(transfer in self.transfers,"导入已过期，请重新选择文件。")
+                buf=self.transfers[transfer][0]
+            check(offset==len(buf) and len(data)>0,"文件片段顺序错误，请重新导入。")
+            check(len(buf)+len(data)<=LIMIT and sum(len(t[0]) for t in self.transfers.values())+len(data)<=3*LIMIT,
+                  "文件超过 100 MB 或同时导入过多，请分批处理。")
+            buf.extend(data)
+            self.transfers[transfer]=(buf,now)
+            return transfer
 
-    def ingest(self,name,opts,token="",cloud=False):
+    def discard(self,transfer):
+        with self.lock:self.transfers.pop(transfer,None)
+
+    def ingest(self,name,opts,token="",cloud=False,transfer=None,size=None):
         with self.lock:
-            raw=bytes(self.buffer)
-            self.buffer.clear()
+            if transfer is None:
+                raw=bytes(self.buffer)
+                self.buffer.clear()
+            else:
+                item=self.transfers.pop(transfer,None)
+                check(item and time.monotonic()-item[1]<300 and len(item[0])==size,
+                      "文件不完整或会话已过期，请重新导入。")
+                raw=bytes(item[0])
         ext=name.lower().split(".")[-1]
         check(ext in ("ppt","pptx","pdf") and raw.startswith({"pdf":b"%PDF","pptx":b"PK","ppt":b"\xd0\xcf\x11\xe0"}[ext]),"文件内容与扩展名不符，请导入 PDF、PPTX 或 PPT。")
         key=hashlib.sha256(raw).hexdigest()
         if self.get(key):
             return dict(id=key,duplicate=True)
-        deck=ext!="pdf"
-        if cloud:
-            pages=cloud_parse(raw,ext,token.strip() or os.getenv("MINERU_API_KEY",""))
-            if ext=="pdf":
-                local,deck=pdf_pages(raw)
-                check(len(pages)<=len(local),"解析页码与 PDF 不符。")
-                pages.extend([[] for _ in range(len(local)-len(pages))])
-        elif ext=="pdf":
-            pages,deck=pdf_pages(raw)
-        elif ext=="pptx":
-            pages=pptx_pages(raw)
+        deck = ext != "pdf"
+        scans = Scans()
+        # Verify locally before any optional upload, even for password-protected PDFs.
+        if ext == "pdf":
+            pages, deck = pdf_pages(raw, scans)
+        elif ext == "pptx":
+            pages = pptx_pages(raw, scans)
         else:
-            raise ValueError("旧版 PPT 请选择 MinerU 解析，或另存为 PPTX 后本地导入。")
-        check(pages and any(pages),"未提取到文字。扫描件请使用 MinerU 解析。")
+            check(cloud, "旧版 PPT 请选择 MinerU 解析，或另存为 PPTX 后本地导入。")
+        if cloud:
+            remote = cloud_parse(raw,ext,token.strip() or os.getenv("MINERU_API_KEY",""))
+            if ext == "ppt":
+                pages = remote
+                scans.warnings.append("旧版 PPT 无法在本机核对云端返回的页码，请对照原件。")
+            else:
+                merge_cloud(pages, remote, scans)
+        scans.apply(pages)
+        missing = [n for n, lines in enumerate(pages, 1) if not lines]
+        scans.warn(missing, "未提取到有效正文，保留原页编号，暂不生成该页练习。")
+        if not any(pages):
+            issue = scans.warnings[0] if scans.warnings else ""
+            raise ValueError("未提取到可用文字。" + issue + "请检查原件、Windows OCR 语言包，或改用可选中文字的 PDF、分段导入或手动选择 MinerU 云解析。")
         check(sum(len(x) for lines in pages for x in lines)<8000000,"文字内容过大，请分章导入。")
         plan=dict(id=key,name=name,ext=ext,count=len(pages),deck=deck,paused=False,version=1,
-                  parser="MinerU" if cloud else "本地",created=time.time())
+                  parser="MinerU" if cloud else "本地",created=time.time(),
+                  illustrated=scans.illustrated,parseWarnings=scans.warnings,ocrPages=scans.ocr_pages,unreadablePages=missing)
         self.configure(plan,pages,opts,True)
         with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute("INSERT OR IGNORE INTO docs VALUES(?,?,?,?)",(key,raw,json.dumps(pages,ensure_ascii=False),json.dumps(plan,ensure_ascii=False)))
-        return dict(id=key)
+            inserted=db.execute("INSERT OR IGNORE INTO docs VALUES(?,?,?,?)",(key,raw,json.dumps(pages,ensure_ascii=False),json.dumps(plan,ensure_ascii=False)))
+        return dict(id=key) if inserted.rowcount else dict(id=key,duplicate=True)
 
     def configure(self,p,pages,opts,reset):
         goal=opts["goal"]
@@ -290,7 +469,7 @@ class Library:
         check(p and 1<=n<=p["count"],"页码不在材料内。")
         with closing(sqlite3.connect(self.db)) as db:
             pages=json.loads(db.execute("SELECT pages FROM docs WHERE id=?",(key,)).fetchone()[0])
-            result=dict(lines=pages[n-1])
+            result=dict(lines=pages[n-1],ocr=n in p.get("ocrPages",[]),unreadable=n in p.get("unreadablePages",[]))
             if p["ext"]=="pdf":
                 raw=db.execute("SELECT raw FROM docs WHERE id=?",(key,)).fetchone()[0]
                 result["image"]=pdf_preview(raw,n-1)

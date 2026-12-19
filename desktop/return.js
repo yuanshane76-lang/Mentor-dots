@@ -50,7 +50,7 @@ function compareProposal(){
  dialog('调整前后对比',`
   <div class="reason">${esc(p.explanation||'请检查时段和学科。')}</div>
   <small>每日 ${esc(p.opts.start)} 起 ${p.opts.minutes} 分钟${p.today!=null?'，仅今天 '+p.today+' 分钟':''}，最多排 90 天</small>
-  <small>${esc(p.opts.exceptions)}</small>${gap(p)}
+  <small>${esc(p.opts.exceptions)}</small>${gap(p)}${handoffs(p,true)}
   ${old?`<details><summary>上份草案${old.today!=null?' · 今天 '+old.today+' 分钟':''}</summary>${opBtn('恢复这份草案','restoreProposal',{id:p.id})}${list(old.plan)}</details>`:''}
   <div class="grid plan-diff">${block('已确认',S.plan)}${block('本次建议',p.plan)}</div>
   <div class="compare-actions">${controls}</div>`)
@@ -59,7 +59,7 @@ function proposalSummary(p){
  const old=p.previous, origin=p.source
  const minutes=p.today==null?'按每日空档':('今天 '+p.today+' 分钟')
  return `<small class="draft-limit">${minutes}${old?'　上份草案已保留':''}</small>
-  <p class="reason">${esc(p.explanation)}</p>
+  <p class="reason">${esc(p.explanation)}</p>${handoffs(p)}
   <div class="quick">
    ${old?opBtn('恢复上份草案'+(old.today!=null?' · '+old.today+' 分钟':''),'restoreProposal',{id:p.id}):''}
    ${origin&&origin!=='home'&&S.rooms[origin]?btn('回到'+S.rooms[origin].name,"selectRoom('"+origin+"')",'ArrowRight','pill'):''}

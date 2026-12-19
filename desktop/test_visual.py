@@ -99,12 +99,15 @@ class TeacherUI(unittest.TestCase):
         self.assertEqual(len(self.room()["messages"]),initial)
         self.f.call("reject",id=proposed["id"])
         self.assertEqual(len(self.room()["messages"]),initial)
-        self.f.call("mute",k=self.f.b)
+        muted=self.f.call("mute",k=self.f.b)["rooms"][self.f.b]["messages"]
         proposed=self.f.call("draft",minutes=60,start="20:00")["proposal"]
         rooms=self.f.call("approve",id=proposed["id"])["rooms"]
         self.assertEqual(len(rooms[self.k]["messages"]),initial+1)
         self.assertEqual(rooms[self.k]["messages"][-1]["action"],"agenda")
-        self.assertNotEqual(rooms[self.f.b]["messages"][-1]["action"],"agenda")
+        # A newly assigned course now receives a receipt on the first approval.
+        # No further message may be appended or edited while it is muted.
+        self.assertEqual(rooms[self.f.b]["messages"],muted)
+        self.assertFalse(rooms[self.f.b]["receipt"]["notified"])
 
     def test_plots_are_graded_from_the_data(self):
         for n in range(64):

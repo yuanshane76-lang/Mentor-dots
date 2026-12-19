@@ -159,9 +159,11 @@ class Studio:
             if op=="list":
                 value=lib.list()
             elif op=="chunk":
-                value=lib.chunk(args["segment"],args["first"])
+                value=lib.chunk(args["segment"],args["first"],args.get("transfer"),args.get("offset"))
+            elif op=="discardUpload":
+                value=lib.discard(args["transfer"])
             elif op=="import":
-                value=lib.ingest(args["name"],args["opts"],args.get("token",""),args.get("cloud",False))
+                value=lib.ingest(args["name"],args["opts"],args.get("token",""),args.get("cloud",False),args.get("transfer"),args.get("size"))
             elif op=="source":
                 value=lib.source(args["id"],int(args["page"]))
             elif op=="coach":
@@ -362,6 +364,8 @@ def ui_template(filename):
         "/*PEDAGOGY*/": "pedagogy.css",
         "/*DIALOGS*/": "dialogs.js",
         "/*TUTOR*/": "learning.js",
+        "/*SYLLABUS_JS*/": "syllabus.js",
+        "/*SYLLABUS_CSS*/": "syllabus.css",
     }
     html = (ROOT / filename).read_text(encoding="utf8")
     for marker, resource in assets.items():

@@ -25,6 +25,16 @@
 
 ![材料库内的一份课件、学习目标与每日任务](docs/library.png)
 
+## 整理一学期的中英课件
+
+1. 建课时一次拖入多份材料，按文件名中的数字排序后仍可上下调整。重复文件会跳过，失败项可以单独重试。设置学习节点后点「保存并查看知识体系」，以后也可以在学科会话的「课件与跟课」中打开「课程知识体系」。
+2. 在搜索框输入「条件概率」或 `Conditional Probability`。本地索引匹配已有词表和课件里写明的中英别名，保留有歧义的缩写。每个考点可以核对出处、打开原页或「讲这一点」。先修关系需要课件原文支持。课件中出现过的知识点不会自动记为已掌握。
+3. 单门课索引最多 1,500 个知识点和 6,000 条引用。达到上限会提示，原文件保留。若要压缩重复内容，可在「考试节点」中启用「合并排课中跨讲重复的纯文字页」。仅对逐点学习中正文和任务相同的跨文件 PPTX 页生效，保留原页、勾选记录和复测。
+4. 需要中文短释时，配置 [DeepSeek](../INSTALL.md#可选云服务)，点「预览 AI 校订」。默认一批，也可选最多四批或全部未补充短释的知识点。确认后按批执行。每批最多 14 个知识点，由同一模型在两段独立对话中提出建议、复核建议，本机再检查引用与先修关系。可以停止，之前保存的批次保留，再次预览后继续。追加材料会重核引用。「重建」会清空本课的 AI 校订。
+5. 查看班主任的调课方案时，可以核对各科分配。确认后在「学习计划 → 老师回执」查看新增、调整、移出任务的数量。跨科切换时，各科分别保留 15 分钟的待澄清问题。详见[协作原理与验收](../docs/bot-collaboration.md)。
+
+**扫描件与混合页面**　优先读取文本层，再尝试 Windows 本机 OCR。每个文件最多尝试 24 个候选页，时间预算约 20 秒，优先补缺字页。PPTX 每页只识别最主要的一张候选图片。未识别的页保留原编号并提示，不从空白页出题。请对照原图检查公式、数字和裁切的单词。复杂排版可另选 MinerU，须上传原文件。旧版 `.ppt` 可先另存为 `.pptx`。
+
 ## 跟老师学习
 
 1. 打开「引导学习 → 学习档案」，填入这门课的基础、目标和讲解偏好。发「继续」推进一个小点，发「看不懂」回到当前内容。需要开放式问答时可单次授权 DeepSeek。
@@ -67,9 +77,11 @@
 ```powershell
 .\.venv\Scripts\python.exe -m unittest
 .\.venv\Scripts\python.exe smoke_school.py
+.\.venv\Scripts\python.exe -B test_document_edges.py --live
+.\.venv\Scripts\python.exe -B smoke_syllabus.py (Join-Path 'build' ([guid]::NewGuid().ToString()))
 ```
 
-集成测试需要可交互的 Windows 桌面。它在临时档案中生成示例 PPTX，测试私聊、作答、排课、阅读和实验等操作，截图保存在 `build\ui`。不需要云服务密钥。
+集成测试需要可交互的 Windows 桌面。它在临时档案中生成示例 PPTX，测试私聊、作答、排课、阅读和实验等操作，截图保存在 `build\ui`。不需要云服务密钥。`--live` 使用本机 OCR 处理自编的混合 PDF 和图片课件。`smoke_syllabus.py` 在真实窗口中用模拟模型回复检查校订、停止与回显，输出目录须为新路径。
 
 ## 打包与自检
 
@@ -89,7 +101,7 @@ Get-Content -LiteralPath (Join-Path $env:TEMP "Mentor-dots-check.json") -Encodin
 
 ```powershell
 $exe = (Resolve-Path '.\dist\私聊版\Mentor-dots.exe').Path
-foreach ($mode in 'import','demo','device','record') {
+foreach ($mode in 'courses','import','demo','device','record') {
     $start = Get-Date
     $p = Start-Process -FilePath $exe -ArgumentList "--check-$mode" -WindowStyle Hidden -Wait -PassThru
     $evidence = Get-ChildItem -LiteralPath $env:TEMP -Filter "Mentor-dots-$mode-*" -Directory |
@@ -109,6 +121,9 @@ foreach ($mode in 'import','demo','device','record') {
 | `teaching.py`、`mentor.py`、`quizbank.py`、`drills.py` | 学习档案、练习、提示和掌握证据 |
 | `campus.*`、`identity.*`、`dialogs.js`、`learning.js` | 主窗口、私聊小窗、头像与交互题卡 |
 | `app.py`、`materials.py`、`library.html`、`index.html` | 材料库、学习规划、交互实验和模型调用 |
+| `course_graph.py`、`syllabus.py`、`syllabus.js` | 双语索引、分批校订、来源查看和排课回执界面 |
+| `document_ocr.py`、`materials.py` | 本地 OCR、页面合并和缺页提示 |
+| `faculty.py`、`school.py` | 学科任务排序、跨科排课方案和回执 |
 | `follow.py` | 用户授权的窗口跟课 |
 
 沿用仓库的 [MIT 许可证](../LICENSE)。另见 [MentorSkill 许可](MentorSkill-LICENSE) 和 [Lucide 图标许可](Lucide-LICENSE)。

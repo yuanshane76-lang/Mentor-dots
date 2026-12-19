@@ -47,7 +47,7 @@ async function run(op,a={},close=true){
    k=r.selected;syncComposer(r.rooms[k],true)
    dismiss()
   }
-  if(['quiz','reviewPoint','visit','select','resume','lesson','reflect','draft','approve','reject'].includes(op))dismiss()
+  if(['quiz','reviewPoint','visit','select','resume','lesson','teachPoint','reflect','draft','approve','reject'].includes(op))dismiss()
   if(op==='answer'&&a.id)delete answerDrafts[a.id]
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
   S=r;paint(true);if(op==='sample')info('正在打开独立示例课…')
@@ -130,7 +130,7 @@ function planMenu(){
  dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',btn('继续讲下一点',"run('lesson')",'Play','p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('知识点与复习','mastery()','History')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，DeepSeek 解答需单次授权。':'当前为本机离线学习。')+'</small>')
+ dialog('引导学习',btn('继续讲下一点',"run('lesson')",'Play','p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，DeepSeek 解答需单次授权。':'当前为本机离线学习。')+'</small>')
 }
 
 
@@ -163,7 +163,7 @@ function thread(scroll){
   prev=m.at
   if(m.mine){html+=`<div class="mine">${esc(m.text)}</div>`;continue}
   let extra=m.reason?`<small>${esc(m.reason)}</small>`:''
-  if(last&&!q&&!p&&!first&&action)extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill'):''}</div>`
+  if(last&&!q&&!p&&!first&&action)extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('知识体系','courseMap()','BookMarked','pill'):''):''}</div>`
   html+=message(`<div class="bodyText">${esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
@@ -207,11 +207,11 @@ function showPanel(key){
  }else if(key==='docs'&&!home){
   title='课件'
   const docs=c.ids.filter(i=>S.docs[i])
-  body=(r?`<div class="card"><small>当前页 · 第 ${r.page} 页</small><b>${esc(S.docs[r.doc]?.name)}</b>
+  body=outlineEntry(false)+(r?`<div class="card"><small>当前页 · 第 ${r.page} 页</small><b>${esc(S.docs[r.doc]?.name)}</b>
    ${btn('打开阅读','read()','BookOpen','p')}${btn('继续讲',"run('lesson')",'Play')}</div>`:'')+
    `<div class="dsub">${docs.length} 份材料</div>`+docs.map(i=>{
     const d=S.docs[i]
-    return `<button class="preview" onclick="pick('${i}')">${ico('FileText')}<div>${esc(d.name)}<small>${d.count} 页 · 已完成 ${d.done}/${d.total} 项${d.paused?' · 暂停中':''}</small></div>${ico('ChevronRight',15)}</button>`
+    return `<button class="preview" onclick="pick('${i}')">${ico('FileText')}<div>${esc(d.name)}<small>${d.count} 页 · 已完成 ${d.done}/${d.total} 项${d.paused?' · 暂停中':''}${d.ocr?' · OCR '+d.ocr+' 页':''}${d.missing?' · '+d.missing+' 页待核对':''}</small></div>${ico('ChevronRight',15)}</button>`
    }).join('')+btn('追加材料','enroll(true)','Plus')+btn('跟我看窗口','follow()','Eye')+btn('管理学习规划',"run('open',{mode:'study'})",'FolderOpen')
  }else if(key==='profile'){
   title='老师资料'
@@ -226,7 +226,7 @@ function showPanel(key){
    const t=S.rooms[i]
    return `<button class="preview" onclick="selectRoom('${i}').then(()=>showPanel('records'))">${av(i,34)}<div>${esc(t.name)}<small>独立通过 ${t.skills.filter(s=>!s.special&&s.level>=3).length} · 待复测 ${t.reviews.length}</small></div>${ico('ChevronRight',15)}</button>`
   }).join('')+(!ids.length?btn('创建第一门课','enroll()','Plus','p'):'')+btn('计划调整记录','historyView()','History'):
-  learningPanel()+`<div class="block"><b>作答证据</b><p>浏览 ${new Set(c.seen.map(v=>v.doc+':'+v.page)).size} 页 · 独立通过 ${c.proof.filter(e=>!e.special&&!e.legacy&&e.status==='独立通过').length} 题</p></div>`+
+  learningPanel()+`<div class="block"><b>作答证据</b><p>浏览 ${new Set(c.seen.map(v=>v.doc+':'+v.page)).size} 页 · 独立通过 ${c.proof.filter(e=>!e.detached&&!e.special&&!e.legacy&&e.status==='独立通过').length} 题</p></div>`+
    c.proof.slice(-4).reverse().map(e=>`<div class="card"><small>${esc(e.at.replace('T',' '))} · ${e.special?'专项练习':'第 '+e.page+' 页'}</small><b>${esc(e.legacy?'旧版待验证':e.status)}</b>${esc(e.q)}<small>作答 · ${esc(e.options[e.choice])}</small></div>`).join('')+btn('全部作答记录','evidence()','History')
  }
  $('drawer').innerHTML=`<div class="row dhead"><h1>${title}</h1>${blank}${iconBtn('关闭','dismiss()','X')}</div><div class="drawerBody">${body}</div>`

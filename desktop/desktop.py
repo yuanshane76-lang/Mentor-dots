@@ -25,6 +25,8 @@ class Desktop(Studio):
         from step_advice import Coaching
         self._coach=Coaching()
         self._school=School(self._library)
+        from syllabus import Review
+        self._review=Review(self._school,lambda:self._model)
         self._watch=Watch()
         self._home=home
         self._lab=None
@@ -77,6 +79,18 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op in ("clear","archive","resetMap") or op=="enroll" and k!="home":
+                self._review.revoke(k)
+            if op in ("courseMap","resetMap"):
+                return self._school.call(op,a)
+            if op=="mapStop":
+                return self._review.stop(k,a.get("consent"))
+            if op in ("mapPreview","mapReview"):
+                if self._sample:raise ValueError("示例窗口仅供离线体验。")
+                if op=="mapPreview":
+                    return self._review.preview(k,self._model,a.get("limit",1))
+                return self._review.run(k,a.get("consent"),a.get("index"),self._model,
+                                         lambda payload:app.infer(self._key,payload))
             if op=="sample":
                 if self._sample or time.monotonic()-self._sample_started<5:
                     raise ValueError("示例课正在运行或启动中。")
@@ -221,7 +235,10 @@ class Desktop(Studio):
     def library(self,op,args):
         if self._sample and (op=="coach" or op=="import" and args.get("cloud")):
             return {"error":"示例窗口仅供离线体验。"}
-        return super().library(op,args)
+        result=super().library(op,args)
+        if op=="delete" and "error" not in result:
+            self._school.call()
+        return result
 
     def _exit(self):
         self._quitting=True
@@ -417,7 +434,7 @@ def verify(api):
         (Path(tempfile.gettempdir())/"Mentor-dots-check.json").write_text(json.dumps(result),encoding="utf8")
         api._exit()
 
-if __name__=="__main__" and len(sys.argv)>1 and sys.argv[1] in ("--check-import","--check-demo","--check-record"):
+if __name__=="__main__" and len(sys.argv)>1 and sys.argv[1] in ("--check-import","--check-demo","--check-record","--check-courses"):
     from walkthrough import exercise
     exercise(Desktop,sys.argv[1].split("-")[-1])
 elif __name__=="__main__" and "--check-device" in sys.argv:

@@ -101,19 +101,19 @@ if(!chosen){
 if((mode!==current.goal||mode==='custom'&&opts.custom!==current.custom)&&!confirm('将重建学习任务并清除勾选记录，确定更换目标？'))return
 return updateDoc('configure',opts)
 }
-let file=chosen,cloud=el('parser').value==='cloud',token=cloud?el('tokenIn').value:''
+let transfer='',file=chosen,cloud=el('parser').value==='cloud',token=cloud?el('tokenIn').value:''
 loadBusy=true;el('modal').querySelectorAll('button,input,select,textarea').forEach(b=>b.disabled=true)
 try{
 for(let n=0;n<file.size;n+=524288){
 el('libError').textContent='正在读取材料 '+Math.floor(100*n/file.size)+'%'
 let data=await new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file.slice(n,n+524288))})
-await apiLib('chunk',{segment:data,first:!n})
+transfer=await apiLib('chunk',{segment:data,first:!n,transfer,offset:n})
 }
 if(!file.size)throw Error('空文件')
 el('libError').textContent=cloud?'已交给 MinerU 解析，请稍候…':'正在提取页面和知识点…'
-let r=await apiLib('import',{name:file.name,opts,token,cloud})
-chosen=null;el('tokenIn').value='';el('modal').close();el('findDoc').value='';await openLibrary(r.id);toast(r.duplicate?'已恢复已有计划':'学习计划已保存')
-}catch(e){fail(e)}finally{loadBusy=false;el('modal').querySelectorAll('button,input,select,textarea').forEach(b=>b.disabled=false)}
+let r=await apiLib('import',{name:file.name,opts,token,cloud,transfer,size:file.size})
+chosen=null;el('tokenIn').value='';el('modal').close();el('findDoc').value='';await openLibrary(r.id);toast(r.duplicate?'材料已存在，保留原计划，未重新解析':'学习计划已保存')
+}catch(e){if(transfer)await apiLib('discardUpload',{transfer}).catch(()=>{});fail(e)}finally{loadBusy=false;el('modal').querySelectorAll('button,input,select,textarea').forEach(b=>b.disabled=false)}
 }
 el('modal').addEventListener('cancel',e=>{if(loadBusy)e.preventDefault()})
 async function updateDoc(op,extra={},keep=true){
@@ -135,7 +135,7 @@ let work=el('work'),d=current;work.scrollTop=0
 if(!d){work.innerHTML=`<div class="blank">${avatar(0)}<h1>从一份材料开始</h1><p>论文抓住研究主线，课件逐个知识点拆解。<br>导入后可以随时调整每天的学习量。</p><button class="primary" onclick="el('materialFile').click()">选择 PDF 或 PPT</button></div>`;return}
 let next=d.tasks.findIndex(t=>!t.done),days=0,used=0
 const day=d.tasks.map(t=>{if(used+t.minutes>d.minutes){days++;used=0}used+=t.minutes;return days})
-work.innerHTML=`<small>${d.deck?'演示课件':'论文'} · ${d.count} 页 · ${d.parser}解析</small><h1>${safe(d.name)}</h1>
+work.innerHTML=`<small>${d.deck?'演示课件':'论文'} · ${d.count} 页 · ${d.parser}解析</small><h1>${safe(d.name)}</h1>${(d.parseWarnings||[]).map(s=>`<p class="l-status">${safe(s)}</p>`).join("")}
 <section class="planhero"><div class="spread"><h2>${titles[d.goal]} · ${d.paused?'已暂停':next<0?'已完成':d.ai?'AI 细化':'本地计划'}</h2><b>${d.tasks.filter(t=>t.done).length} / ${d.tasks.length} 已完成</b></div>
 <p>${safe(d.custom||brief[d.goal])}</p><div class="track"><div style="width:${pct(d)}%"></div></div><div class="spread"><small>${safe(d.start)} 至 ${dateN(d.start,days)} · 每天 ${d.minutes} 分钟</small>
 ${next>=0&&!d.paused?`<button class="primary" onclick="learnTask(${next})">${next?'继续学习':'开始学习'} ${I('ArrowRight')}</button>`:''}</div></section>
@@ -155,9 +155,10 @@ const r=await apiLib('source',{id:d.id,page:num})
 if(current!==d||ticket!==navigation)return
 pageNo=num;taskIndex=i
 el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">‹ 学习计划</button><div class="row"><button ${num<=1?'disabled':''} onclick="learnTask(${i},${num-1})">上一页</button> ${num} / ${d.count} <button ${num>=d.count?'disabled':''} onclick="learnTask(${i},${num+1})">下一页</button></div></div>
-<h2>${safe(t.title)}</h2><p>${safe(t.detail)}</p>
+<h2>${num===t.page?safe(t.title):'第 '+num+' 页'}</h2><p>${num===t.page?safe(t.detail):'浏览原页，未切换当前学习任务。'}</p>
+${r.ocr?'<small>本机 OCR 提取，请核对原件中的数字、公式和缩写。</small>':r.unreadable?'<small>本页没有识别到可靠正文，请核对原件。</small>':''}
 <section class="sheet">${r.image?`<img alt="PDF 第 ${num} 页" onclick="this.classList.toggle('zoom')" src="data:image/jpeg;base64,${r.image}">`:`<small>第 ${num} 张幻灯片 · 文字视图</small>${r.lines.map(x=>'<p>'+safe(x)+'</p>').join('')||'未提取到文字，请核对原件。'}`}</section>
-<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>
+<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused||num!==t.page?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>
 <div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。未关联时将本页文本、目标和问题发给 DeepSeek，按量计费。</small><p id="coachA"></p></div>`
 el('work').scrollTop=0
 }catch(e){fail(e)}
