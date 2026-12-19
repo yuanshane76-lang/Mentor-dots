@@ -59,5 +59,5 @@ async function upload(append){
 
 async function follow(){
  let x=await rpc('windows')
- dialog('跟我看窗口',`<p>仅在本机识别所选演示窗口中的文字并持续匹配页码，不保存画面，不发送给模型。请使用独立演示窗口；标题变化会中止授权。</p><label>关联材料<select id="wd">${c.ids.filter(i=>S.docs[i]).map(i=>`<option value="${i}" ${i==c.next?.doc?'selected':''}>${esc(S.docs[i].name)}</option>`).join('')}</select></label>${x.items.length?'<label>指定 PowerPoint 或 WPS 演示窗口<select id="wi">'+x.items.map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+'</select></label>'+btn('授权本次跟课',"run('followStart',{index:+$('wi').value,doc:$('wd').value})",'Eye','p'):'<div class="note">未找到支持的演示窗口。请打开课件后刷新。</div>'}${btn('重新查找','follow()','RefreshCw')}`)
+ dialog('跟我看窗口',`<p>仅在本机识别所选演示窗口中的文字并持续匹配页码，不保存画面，不发送给模型。请使用独立演示窗口；标题变化会中止授权。</p><label>关联材料<select id="wd">${c.ids.filter(i=>S.docs[i]).map(i=>`<option value="${i}" ${i==c.next?.doc?'selected':''}>${esc(S.docs[i].name)}</option>`).join('')}</select></label>${x.items.length?'<label>指定 PowerPoint 或 WPS 演示窗口<select id="wi">'+x.items.map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+'</select></label>'+btn('授权本次跟课',"run('followStart',{grant:'"+x.grant+"',index:+$('wi').value,doc:$('wd').value})",'Eye','p'):'<div class="note">未找到支持的演示窗口。请打开课件后刷新。</div>'}${btn('重新查找','follow()','RefreshCw')}`)
 }

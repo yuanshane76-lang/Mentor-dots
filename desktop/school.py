@@ -82,7 +82,7 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=()):
         end=(begin if n==0 and today is not None and day not in blocks else start)+timedelta(minutes=size)
         if day in blocks:end=min(end,start+timedelta(minutes=int(blocks[day][1])))
         midnight=datetime.fromisoformat(day)+timedelta(days=1)
-        if n==0 and slots and day not in blocks:
+        if n==0 and slots:
             for stamp,length in sorted(slots):
                 first=datetime.fromisoformat(day+"T"+stamp)
                 last=min(midnight,first+timedelta(minutes=length))
@@ -118,6 +118,10 @@ def valid_proposal(p,s,docs,now):
             and (not p["plan"] or p["plan"][0]["start"]>=clock(now)))
 
 def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None):
+    remembered=s.get("approvedSlots",{})
+    if (not slots and today is None and remembered.get("day")==clock(now)[:10] and
+            not any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip())):
+        slots=remembered["slots"]
     plan,gaps=schedule(s,docs,opts,now,today,reverse,slots)
     if alternative:
         # Never silently trade an achievable deadline for a different sequence.
@@ -139,6 +143,8 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
     for t in moved[:2]:
         reasons.append(f"{s['rooms'][t['k']]['name']}《{t['title']}》从 {when(old[t['uid']])} 移至 {when(t)}。")
     if len(moved)>2:reasons.append(f"其余 {len(moved)-2} 处变动见对比。")
+    if slots and any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip()):
+        reasons.append("本次草案按你刚给的今日空档排课，暂时替代原有例外时段。")
     if slots:reasons.append("今日时段 " + "、".join(f"{x} 起 {m} 分钟" for x,m in slots))
     p=dict(id=token(),basis=fingerprint(s,docs),at=clock(now),opts=opts,today=today,
            plan=plan,gaps=gaps,reverse=reverse,source=source,slots=list(slots),explanation="\n".join(reasons))
@@ -397,6 +403,13 @@ class School:
                 check(p and a["id"]==p["id"],"方案已失效，请重新生成。")
                 s["proposal"]=None
                 if op=="approve":
+                    if p.get("slots"):
+                        # Once approved these slots supersede this date's old exception.
+                        p["opts"]["exceptions"]="\n".join(
+                            line for line in p["opts"]["exceptions"].splitlines()
+                            if line.strip() and line.split()[0]!=clock(now)[:10])
+                        s["approvedSlots"]={"day":clock(now)[:10],"slots":p["slots"]}
+                    elif p.get("today") is not None:s.pop("approvedSlots",None)
                     old_slots={t["uid"]:t["start"] for t in live(s,docs,now)}
                     s["history"].append(dict(plan=s["plan"],at=clock(now),version=s["version"]))
                     s["plan"]=p["plan"];s["version"]+=1

@@ -1,5 +1,6 @@
 """Mentor-dots Windows shell. The regular and compact views share one local school."""
 import ctypes
+import secrets
 import app,teaching,hashlib
 import sys
 import json
@@ -35,7 +36,8 @@ class Desktop(Studio):
         self._shortcut="注册中"
         self._tray=None
         self._notified="home"
-        self._options=[]
+        self._grants={}
+        self._grants_lock=threading.Lock()
         self._cfg=self._school.call()["settings"]
         self._focused=False
         self._bar=None
@@ -90,16 +92,35 @@ class Desktop(Studio):
             if self._sample and op in ("startup","followStart","windows"):
                 raise ValueError("请在自己的课程窗口使用这项功能。")
             if op=="windows":
-                self._options=choices()
-                return dict(items=[x[2] for x in self._options])
+                # Each dialog owns a short-lived snapshot. Another window cannot
+                # reorder this dialog's choices or reuse an earlier selection.
+                state=self._school.call()
+                docs={i for i in state["rooms"][k]["ids"] if i in state["docs"]}
+                options=tuple(choices())
+                token=secrets.token_urlsafe(18)
+                with self._grants_lock:
+                    now=time.monotonic()
+                    self._grants={key:v for key,v in self._grants.items() if v[0]>now}
+                    if len(self._grants)>=12:self._grants.pop(next(iter(self._grants)))
+                    self._grants[token]=(now+120,k,docs,options)
+                return dict(items=[x[2] for x in options],grant=token)
             if op=="followStart":
-                doc=a["doc"]
-                if doc not in self._school.call()["rooms"][k]["ids"]:raise ValueError("请选择本学科的材料")
-                self._watch.start(self._options[int(a["index"])],k,doc,self._school.pages(doc))
+                doc,index=a["doc"],a.get("index")
+                with self._grants_lock:
+                    grant=self._grants.pop(a.get("grant"),None)
+                state=self._school.call()
+                if (not grant or grant[0]<=time.monotonic() or k!=grant[1] or doc not in grant[2]
+                        or type(index)!=int or not 0<=index<len(grant[3])
+                        or doc not in state["docs"] or doc not in state["rooms"][k]["ids"]
+                        or state["rooms"][k]["archive"]):
+                    raise ValueError("窗口选择已过期或材料已变化，请重新查找并授权。")
+                self._watch.start(grant[3][index],k,doc,self._school.pages(doc))
                 self._update_bar()
                 op="get"
             if op in ("stop","hold"):
-                if op=="stop":self._watch.stop()
+                if op=="stop":
+                    with self._grants_lock:self._grants.clear()
+                    self._watch.stop()
                 else:self._watch.paused=not self._watch.paused
                 self._update_bar()
                 op="get"

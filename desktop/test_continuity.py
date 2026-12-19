@@ -102,3 +102,32 @@ class Continuity(unittest.TestCase):
         self.assertEqual(other.draft()["plan"][0]["k"],other.a)
         other.call("course",k=other.b,exam="2027-01-07T08:00",due="",scope="")
         self.assertEqual(other.draft()["plan"][0]["k"],other.b)
+
+    def test_explicit_windows_replace_once_approved(self):
+        f=self.f
+        p=f.call("draft",exceptions="2027-01-04 19:00 45")["proposal"]
+        f.call("approve",id=p["id"])
+        r=f.call("chat",k=f.a,text="今天只能20:00到20:30学习")
+        p=r["proposal"]
+        self.assertIn("替代",p["explanation"])
+        self.assertEqual(r["plan"][0]["start"],"2027-01-04T19:00")
+        self.assertEqual(p["plan"][0]["start"],"2027-01-04T20:00")
+        f.call("approve",id=p["id"])
+        self.assertEqual(f.call("draft")["proposal"]["plan"][0]["start"],"2027-01-04T20:00")
+
+    def test_each_dialog_owns_its_options(self):
+        from desktop import Desktop
+        from unittest.mock import patch
+        f=self.f
+        api=Desktop(f.lib.db.parent,False)
+        a,b=(15,45,"A"),(16,46,"B")
+        with patch("desktop.choices",side_effect=[[a,b],[b,a]]),patch.object(api._watch,"start") as start:
+            first=api.desk("windows",dict(k=f.a))
+            second=api.desk("windows",dict(k=f.a))
+            args=dict(k=f.a,doc=f.call()["rooms"][f.a]["ids"][0],index=0,grant=first["grant"])
+            self.assertNotIn("error",api.desk("followStart",args))
+            self.assertEqual(start.call_args.args[0],a)
+            self.assertIn("error",api.desk("followStart",args))
+            api.desk("stop",{})
+            self.assertIn("error",api.desk("followStart",dict(args,grant=second["grant"])))
+            self.assertEqual(start.call_count,1)
