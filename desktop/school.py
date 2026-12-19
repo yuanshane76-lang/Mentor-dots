@@ -293,6 +293,7 @@ def current_page(c,docs):
 
 class School:
     def __init__(self,lib):
+        self.simulated_time=None
         self.lib=lib
         self.lock=threading.RLock()
         self.path=lib.db.parent/"teaching-v2.sqlite3"
@@ -309,7 +310,7 @@ class School:
             return json.loads(db.execute("SELECT pages FROM docs WHERE id=?",(key,)).fetchone()[0])
 
     def call(self,op="get",a=None,now=None):
-        a=a or {}; now=now or datetime.now()
+        a=a or {}; now=now or self.simulated_time or datetime.now()
         with self.lock,closing(sqlite3.connect(self.path)) as db,db:
             db.execute("BEGIN IMMEDIATE")
             raw=db.execute("SELECT body FROM school").fetchone()[0]

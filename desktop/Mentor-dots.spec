@@ -9,7 +9,7 @@ a = Analysis(
     ['desktop.py'],
     pathex=[],
     binaries=[(str(Path(pypdfium2_raw.__file__).parent/'pdfium.dll'),'pypdfium2_raw')],
-    datas=collect_data_files('pypdfium2_raw')+collect_data_files('pypdfium2')+[('library.html','.'),('icons.json', '.'), ('index.html', '.'), ('Lucide-LICENSE', '.'), ('MentorSkill-LICENSE', '.')],
+    datas=collect_data_files('pptx')+collect_data_files('pypdfium2_raw')+collect_data_files('pypdfium2')+[('library.html','.'),('icons.json', '.'), ('index.html', '.'), ('Lucide-LICENSE', '.'), ('MentorSkill-LICENSE', '.')],
     hiddenimports=['webview.platforms.edgechromium','win32timezone','winrt.windows.foundation','winrt.windows.foundation.collections','winrt.windows.graphics'],
     hookspath=[],
     hooksconfig={},

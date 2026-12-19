@@ -4,3 +4,15 @@
 .compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;bottom:0;padding:12px 0 5px;background:white;border-top:1px solid var(--line)}
 .quick:empty{display:none}
 @media(max-width:560px){.grid.plan-diff{grid-template-columns:1fr}.compare-actions button{padding:6px 9px}}
+
+.demo-bar{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#476072}
+.demo-bar strong{color:#17443a}
+.sampling #bar{background:#eef6f1}
+.demo-bar .pill{background:#fff}
+.welcome .link{margin-top:12px;color:#465665}
+.welcome small{display:block;line-height:1.6;margin-top:14px}
+.resumeBox{margin-top:0;padding:20px 24px;background:#fbfcfc}
+.resumeBox h3{font-size:18px;margin:5px 0}
+.resumeBox p{color:#465260;font-size:14px;line-height:1.6}
+.resumeBox small{color:#256353}
+@media(max-width:510px){.demo-bar{font-size:11px;gap:5px}.demo-bar span{display:none}.hero.welcome{padding:16px}}

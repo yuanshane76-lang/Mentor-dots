@@ -50,7 +50,7 @@ async function run(op,a={},close=true){
   if(['quiz','reviewPoint','visit','select','resume','lesson','reflect','draft','approve','reject'].includes(op))dismiss()
   if(op==='answer'&&a.id)delete answerDrafts[a.id]
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
-  S=r;paint(true)
+  S=r;paint(true);if(op==='sample')info('正在打开独立示例课…')
  }finally{
   clearTimeout(notify);pending='';status()
  }
@@ -65,7 +65,7 @@ async function refresh(){
  if(busy||pending||dirty||$('modal').open)return
  let id=tag, r=await rpc('get')
  if(id!==tag||busy||pending||dirty||$('modal').open)return
- if(sign(r)!==stamp){const first=!S;S=r;syncComposer(S.rooms[k]);paint(false);if(first&&!mini)$('msg').focus()}
+ if(sign(r)!==stamp){const first=!S;if(first&&r.sample)k=r.sample;S=r;syncComposer(S.rooms[k]);paint(false);if(first&&!mini)($(r.sample?'blank':'msg')||$('msg')).focus()}
  if(document.hasFocus()&&S?.rooms[k]?.unread)await rpc('seen')
 }
 function identity(id){
@@ -116,6 +116,10 @@ function head(){
   <button class="plain" onclick="togglePanel('${home?'plan':'docs'}')" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
+ if(S.sample){
+  $('bar').innerHTML=sampleBanner()
+  document.body.classList.add('sampling')
+ }
  $('msg').disabled=false;$('msg').placeholder='发消息给'+name+'…'
  $('tools').innerHTML=iconBtn(home?'创建学科老师':'课件与跟课',home?'enroll()':"togglePanel('docs')",'Plus','',21)+
  `<button class="plain" onclick="${home?'planMenu()':'learnMenu()'}">${ico(home?'ListChecks':'BookOpen',16)}${home?'学习安排':'引导学习'}${ico('ChevronDown',14)}</button>
@@ -134,10 +138,13 @@ function stampFor(at){return `<div class="stamp">${at.startsWith(S.today)?'今�
 const message=(body,extra='')=>`<div class="msg">${av(k)}<div class="words">${body}${extra}</div></div>`
 const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['预览并授权解答','askAI()']}[act])
 function welcome(){
- return `<div class="hero sheet" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
-  <div class="lineup">${[1,2,3,4].map(i=>face(i,50)).join('')}</div>
-  <h2>从第一门课开始</h2><p>把同一门课的 PPTX 或 PDF 拖到这里，或从材料库选择。</p>
-  <div class="quick">${btn('创建学科老师','enroll()','Plus','p')}${btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen','pill')}</div></div>`
+ return `<div class="hero sheet welcome" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
+  <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
+  <h2>今天想从哪门课开始？</h2>
+  <p>拖入同一门课的 PDF 或 PPTX。老师会从课件里挑出一个知识点，陪你练到能独立作答。</p>
+  <div class="quick">${btn('导入课件','enroll()','Plus','p')}${btn('先试一道题','trySample()','Play','pill')}</div>
+  <small>示例课在独立窗口中运行，关闭即清除，不影响你的记录。</small>
+  ${btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link')}</div>`
 }
 function proposal(p){
  const rows=p.plan.slice(0,3).map(t=>`<div class="line">${av(t.k,30)}<b class="cut" title="${esc(t.title)}">${esc(S.rooms[t.k].name)} · ${esc(t.title)}</b>${blank}<span class="when">${t.start.slice(5,10)===S.today.slice(5)?'今天':t.start.slice(5,10)} ${t.start.slice(-5)} – ${t.end.slice(-5)}</span></div>`).join('')
@@ -160,6 +167,7 @@ function thread(scroll){
   html+=message(`<div class="bodyText">${esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
+ if(home&&!first&&!p)html+=nextAction()
  if(p)html+=proposal(p)
  if(q)html+=message(questionCard(q))
  if(!html)html=message(home?'告诉我你今天有多少空闲时间。':'准备好后，我们从上次的位置继续。',btn(home?'安排时间':'继续讲',home?'draft()':"run('lesson')",'Play','pill'))

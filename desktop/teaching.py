@@ -16,8 +16,19 @@ def uid():
     return uuid.uuid4().hex
 
 def initialize(c,k):
-    if "learning" in c:return
-    c["learning"]=dict(state=fresh(k),events=[],refs={},bank={},parked={},position=None,
+    if "learning" in c:
+        # Pending v1 conditional items must also understand a worked step
+        # after an upgrade. Keep their original prompt, answer and event IDs.
+        l=c["learning"]
+        if l.get("coachVersion")!=2:
+            for key,item in l["bank"].items():
+                if item.get("topic")!="conditional":continue
+                q=l["state"]["questions"].get(key,{})
+                if q.get("status")=="open" and "spec" in q:
+                    item.setdefault("condition",coach.condition_data(q["spec"]["index"]))
+            l["coachVersion"]=2
+        return
+    c["learning"]=dict(coachVersion=2,state=fresh(k),events=[],refs={},bank={},parked={},position=None,
                        profile=dict(background="",style="",depth="随材料",goal=""),reflections=[])
     for p in c["proof"]:
         p["legacy"]=True
@@ -142,7 +153,7 @@ def start(c,ref,pages,now,topic=None,name=None):
     standalone=bool(topic and not name)
     if name:
         prior=next((v for v in reversed(list(l["bank"].values())) if v["name"]==name),None)
-        topic=prior["topic"] if prior else ("branch" if name==bank.BRANCH else "recall")
+        topic=prior["topic"] if prior else next((k for k,v in bank.NAMES.items() if v==name),"recall")
     if not topic:
         topic=bank.detect(lines[i])
         if topic=="recall" and not l["position"]:topic=bank.detect(" ".join(lines))
@@ -196,7 +207,7 @@ def start(c,ref,pages,now,topic=None,name=None):
                 item["justification"]=coach.justification(key,topic,kind)
         elif finance:
             i=sum(bool(v.get("condition",{}).get("finance")) for v in l["bank"].values())
-            text,data,answer,why=coach.finance(i)
+            text,data,answer,why=coach.finance(i,m.get("focus"))
             item.update(solution=answer,why=why,condition=data,circumstance=coach.transition_note(m),
                         justification=coach.justification(key,topic,kind,data))
         elif topic in TOPICS:
@@ -296,7 +307,8 @@ def act_question(c,op,a,now):
             if topic in TOPICS:
                 if re.fullmatch(r"\d+\s*[/÷／]\s*\d+",raw):
                     raw=re.sub(r"\s*[/÷／]\s*","/",raw)
-                if not re.fullmatch(r"[-+−0-9./%％]+",raw):
+                if not re.fullmatch(r"[-+−0-9./%％]+",raw) or (item.get("phase") and re.fullmatch(r"\d+",raw)):
+                    say(c,raw,mine=True)
                     return discuss(c,key,raw,now)
                 bank.parse(raw)
     justification=None
@@ -453,7 +465,8 @@ def handle(c,docs,load,ref,op,a,now):
         event(l,"understood",name,now)
         say(c,"已记下你的自评。可以继续，也可以用一道新题验证。",action="quiz")
         return
-    detail=bool(re.search("详解|完整解|直接.*答案|直接.*解答|看答案|给我答案",q))
+    detail=bool(re.search("详解|完整解|直接.*答案|直接.*解答|看答案|给我答案",q)
+                and not re.search("不要|不想|别|不能|不必|不需要|不看|先不",q))
     if c["quiz"]:
         key=c["quiz"]["id"]
         item=l["bank"][key]
@@ -461,13 +474,12 @@ def handle(c,docs,load,ref,op,a,now):
         if re.search("跳过|暂放|先不做",q):return act_question(c,"defer",{"id":key},now)
         if re.search("换题|再来一题|换一题|类似题|换一道",q):
             return start(c,item["ref"],load(item["ref"]["doc"]),now,name=item["name"])
-        if re.search("提示",q) and len(q)<10 and "触发" not in q:
+        if re.fullmatch("给(我)?(点|个|个小|一点)?提示[。！]?|提示[。！]?|提示一下|再提示一步",q):
             return act_question(c,"hint",{"id":key},now)
         if "draftAnswer" in item:
             return act_question(c,"answer",dict(id=key,reason=q),now)
-        if not re.search("继续|接着讲",q):
+        if not re.fullmatch(r"(?:请)?(?:继续|接着讲|继续讲|继续学|继续下一点|继续讲下一点)[。！]?",q):
             if item["choices"]:
-                labels=("图 A","图 B") if item.get("plots") else ("左侧","右侧")
                 match=re.fullmatch(r"(?:我?选)?(图\s*[AaBb]|[AaBb]|左侧?|右侧?)(?:[，,。 ]*(因为.+))?",q)
                 if match:
                     token=match[1].replace(" ","").upper()
@@ -481,7 +493,10 @@ def handle(c,docs,load,ref,op,a,now):
             elif q==item["solution"]:
                 return act_question(c,"answer",dict(id=key,typed=q),now)
             return discuss(c,key,q,now)
-    if re.search("做题|练习|练一下|小测|出题|试一下|来一题|换题|换一题",q):
+    if re.search("做题|练习|练一下|小测|出题|试一下|来一题|换题|换一题|换一道",q):
+        if re.search("换题|换一题|再来一题|换一道",q):
+            prev=next((msg.get("practiceConcept") for msg in reversed(c["messages"]) if not msg["mine"]),None)
+            if prev:return handle(c,docs,load,ref,"reviewPoint",dict(concept=prev),now)
         return start(c,ref,load(ref["doc"]),now)
     intent="detail" if detail else "stuck" if re.search("不懂|没懂|不明白|为什么这一步",q) else "continue" if re.search("继续|接着讲",q) else "ask"
     if intent=="ask" and re.search("题外|超纲|拓展到|与考试无关",q):

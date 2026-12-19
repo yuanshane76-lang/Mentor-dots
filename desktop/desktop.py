@@ -27,6 +27,8 @@ class Desktop(Studio):
         self._lab=None
         self._lab_lock=threading.RLock()
         self._last="home"
+        self._sample=None
+        self._sample_started=0
         self._quitting=False
         self._shortcut="注册中"
         self._tray=None
@@ -70,6 +72,21 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op=="sample":
+                if self._sample or time.monotonic()-self._sample_started<5:
+                    raise ValueError("示例课正在运行或启动中。")
+                import sample_course
+                sample_course.launch_sample()
+                self._sample_started=time.monotonic()
+                op="get"
+            if op=="nextDay":
+                if not self._sample:raise ValueError("只有示例课可模拟时间。")
+                from datetime import timedelta
+                self._school.simulated_time+=timedelta(days=1)
+                a={"k":"home"}
+                op="get"
+            if self._sample and op in ("startup","followStart","windows"):
+                raise ValueError("请在自己的课程窗口使用这项功能。")
             if op=="windows":
                 self._options=choices()
                 return dict(items=[x[2] for x in self._options])
@@ -149,7 +166,8 @@ class Desktop(Studio):
             if op!="get":self._last=state["selected"]
             if op=="visit":spawn(self._open,"study",k,a)
             self._cfg=state["settings"]
-            if getattr(sys,"frozen",False):
+            state["sample"]=self._sample
+            if getattr(sys,"frozen",False) and not self._sample:
                 import winreg
                 try:
                     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as reg:
@@ -162,6 +180,11 @@ class Desktop(Studio):
             traceback.print_exc()
             return {"error":"操作未完成，请检查材料、窗口或时间设置。"}
 
+    def library(self,op,args):
+        if self._sample and (op=="coach" or op=="import" and args.get("cloud")):
+            return {"error":"示例窗口仅供离线体验。"}
+        return super().library(op,args)
+
     def _exit(self):
         self._quitting=True
         self._watch.stop()
@@ -172,7 +195,7 @@ class Desktop(Studio):
 
     def _closing(self,window):
         if self._quitting:return True
-        if window==self._windows["main"] and not self._tray:
+        if window==self._windows["main"] and (self._sample or not self._tray):
             spawn(self._exit)
             return False
         window.native.Hide()
@@ -278,7 +301,8 @@ class Desktop(Studio):
         win=self._windows["main"]
         win.events.loaded.wait(15)
         win.native.Invoke(Action(self._setup))
-        spawn(self._hotkeys)
+        if not self._sample:spawn(self._hotkeys)
+        else:self._shortcut="示例窗口，请用右上角按钮打开小窗"
         spawn(self._watch_loop)
         if ready:spawn(ready,self)
         while not self._quitting:
@@ -288,7 +312,7 @@ class Desktop(Studio):
                 if self._tray:
                     state=self._school.call()
                     count=sum(c["unread"] for c in state["rooms"].values())
-                    self._tray.Text=f"Mentor-dots · {count} 条未读"+(" · 今日免打扰" if state["silent"]==state["today"] else "")
+                    self._tray.Text=("示例 · " if self._sample else "")+f"Mentor-dots · {count} 条未读"+(" · 今日免打扰" if state["silent"]==state["today"] else "")
                     if self._watch.session:
                         s=self._watch.session
                         if s["doc"] not in state["docs"] or state["rooms"][s["k"]]["archive"]:
@@ -300,7 +324,7 @@ class Desktop(Studio):
         template=app.ui_template("campus.html")
         self._windows={}
         for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670),("study","Mentor-dots · 学习空间",1280,820)]:
-            window=webview.create_window(title,html=page() if key=="study" else template.replace("VIEW_MODE",key),
+            window=webview.create_window(title+(" · 示例" if self._sample else ""),html=page() if key=="study" else template.replace("VIEW_MODE",key),
                 js_api=self,width=w,height=h,min_size=(380,480) if key=="mini" else (800,610) if key=="main" else (960,660),
                 hidden=key!="main" or bool(ready) or "--tray" in sys.argv,text_select=True,background_color="#FFFFFF")
             self._windows[key]=window
@@ -348,9 +372,18 @@ def verify(api):
         (Path(tempfile.gettempdir())/"Mentor-dots-check.json").write_text(json.dumps(result),encoding="utf8")
         api._exit()
 
-if __name__=="__main__" and "--verify" in sys.argv:
+if __name__=="__main__" and len(sys.argv)>1 and sys.argv[1] in ("--check-import","--check-demo","--check-record"):
+    from walkthrough import exercise
+    exercise(Desktop,sys.argv[1].split("-")[-1])
+elif __name__=="__main__" and "--verify" in sys.argv:
     import tempfile
     with tempfile.TemporaryDirectory() as temp:Desktop(Path(temp),False).launch(verify)
+elif __name__=="__main__" and "--sample" in sys.argv:
+    import tempfile, sample_course
+    with tempfile.TemporaryDirectory() as temp:
+        demo=Desktop(Path(temp),False)
+        sample_course.begin(demo)
+        demo.launch()
 elif __name__=="__main__":
     import win32event,win32api
     # Keep the legacy lock while all versions share the same student database.

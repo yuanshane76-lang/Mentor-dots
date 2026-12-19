@@ -23,10 +23,15 @@ def condition_data(index):
             "context": "选 B", "target": "同时选 A", "unit": "人"}
 
 
-def finance(index):
+def finance(index, focus=None):
     total, base, both = 100 + 10 * index, 20 + 3 * index, 4 + (index % 7)
+    if focus == "calculation":
+        # Require the learner to simplify a different ratio on the second path.
+        base, both = 24 + 2 * index, 6 + 2 * (index % 3)
     text = (f"模拟复核记录。{total} 笔申请中有 {base} 笔触发提示，"
             f"其中 {both} 笔经复核确为异常。已知一笔申请触发了提示，它属于异常的概率是多少？")
+    if focus == "calculation":
+        text += " 可以写成约分后的分数。"
     why = f"只看触发提示的 {base} 笔，其中 {both} 笔异常。用 {both} 除以 {base}，得 {Fraction(both, base)}。"
     data = dict(base=base, both=both, context="触发提示", target="异常", unit="笔",
                 finance=True, **{"all": total})
@@ -59,7 +64,7 @@ def reasoning(item, q, raw):
     text = re.sub(r"\s", "", raw)
     if re.search("猜的|瞎选|不确定|不知道|记得答案", text):
         return False
-    if re.search("不对|错了|不是|不该|不能|不要|不只|不应|没有|不看|没选", text):
+    if re.search("不对|错了|不是|不该|不能|不要|不只|不应|没有|不看|没选|不可能|不算|不合理|不合适|错误|不成立|不满足|不包含|无关", text):
         return None
     if item["topic"] == "correlation":
         line = re.search("直线拟合好|线性关系强|线性相关(性)?(更|很)?强|贴近直线|接近.*直线|沿.*直线|更直|更线性|线性趋势明显", text)
@@ -70,7 +75,7 @@ def reasoning(item, q, raw):
     details = item["condition"]
     base = details["base"]
     numbers = set(re.findall(r"\d+", text))
-    if str(base) in numbers and len(numbers)==1 and re.search("触发|提示|告警|预警|已知|限定|只看|限于|筛出", text):
+    if str(base) in numbers and len(numbers)==1 and re.search("触发|提示|告警|预警|已知|限定|只看|限于|筛出", text) and not re.search("未触发|没触发|未提示|没有提示|不触发|没被提示|未被提示",text):
         return True
     if re.search(rf"(全部|总体|所有|分母[为是取用选])[^0-9]{{0,3}}{details['all']}(?!\d)", text):
         return False
@@ -101,7 +106,7 @@ def set_focus(m, item, qid, answer, quote, now):
         item["phase"] = "base"
         return f"只找分母。已知「{data['context']}」，现在还剩多少{data['unit']}？写一个数量就好。"
     if answer == "calculation":
-        return "先保留原分数，不用四舍五入。检查分子和分母是否同时除以同一个数，再提交结果。"
+        return "先保留原分数，不用四舍五入。约分时检查分子和分母是否同时除以同一个数，再提交结果。"
     if answer == "typo":
         return "已撤销这次错因推断，保留真实作答和提示记录。请重新提交你想写的分数。"
     return "已撤销错因判断。可以用自己的话说哪里卡住，或重新作答。"
@@ -124,9 +129,9 @@ def step_dialog(item, q, m, text, qid, now):
     prior = q.get("last_answer")
     if re.search("抄错|笔误|打错|输错|写错了数字|看错数字|撤销错因", short):
         return set_focus(m, item, qid, "typo", text, now)
-    if re.search("分母(没|无)错|计算(失误|错|问题)|算错|算术|约分错|除法错|分母.*对的", short):
+    if re.search("分母(没|无)错|计算(失误|错|问题)|算错|算术|约分错|除法错|分母.*对的|计算有误|除错", short):
         return set_focus(m, item, qid, "calculation", text, now)
-    if re.search("分母(选错|错|有问题)|范围(选错|错|没弄懂)|样本空间.*(不懂|没懂|错)|没看条件|我用了全部|用(的)?是全班", short):
+    if re.search("分母(选错|错|有问题|搞错)|范围(选错|错|没弄懂)|样本空间.*(不懂|没懂|错)|没看条件|我用了全部|用(的)?是全班|选错分母|没选对分母", short):
         return set_focus(m, item, qid, "base", text, now)
     if phase in ("base","both") and re.fullmatch(r"(?:是|有|还剩|应该是|分母是|分子是)?\d{1,6}[人笔个]?[。！]?", short):
         number = int(re.search(r"\d+", short)[0])

@@ -65,3 +65,29 @@ function proposalSummary(p){
    ${origin&&origin!=='home'&&S.rooms[origin]?btn('回到'+S.rooms[origin].name,"selectRoom('"+origin+"')",'ArrowRight','pill'):''}
   </div>`
 }
+
+function sampleBanner(){
+ return `<div class="demo-bar"><strong>示例课</strong><span>${S.today.slice(5).replace('-',' 月 ')} 日 · 模拟时间</span>
+  ${btn('模拟次日复测',"run('nextDay')",'History','pill')}${btn('退出示例',"rpc('quit')",'X','pill')}</div>`
+}
+function trySample(){return run('sample')}
+function nextAction(){
+ const all=Object.entries(S.rooms).filter(([key,r])=>key!=='home'&&!r.archive)
+ const todo=all.flatMap(([key,r])=>r.reviews.map(e=>({key,r,e})))
+ todo.sort((a,b)=>(a.e.level>=3)-(b.e.level>=3)||(a.r.exam||'9999').localeCompare(b.r.exam||'9999')||a.e.due-b.e.due)
+ let item=todo[0]
+ if(!item){
+  const waiting=all.find(([,r])=>r.quiz||r.pending.length)
+  if(!waiting)return ''
+  const [key,r]=waiting
+  return `<section class="sheet resumeBox"><small>上次停在这里 · ${esc(r.name)}</small><h3>${esc(r.quiz?.concept||r.pending[0].concept)}</h3>
+    <div class="quick">${r.quiz?btn('接着作答',"selectRoom('"+key+"')",'Play','p'):opBtn('继续暂放的题','resume',{k:key,id:r.pending[0].id},'p')}</div></section>`
+ }
+ const {key,r,e}=item
+ const why=e.focus||(['需要验证','上次尚未独立完成','上次用过提示'][e.level]||'到了间隔复测的时间')
+ const same=r.quiz?.concept===e.concept
+ return `<section class="sheet resumeBox"><small>今天先试这一题　/　${esc(r.name)}　/　约 5 分钟</small>
+  <h3>${esc(e.concept)}</h3><p>${esc(why)}。${same?'有一道题还在等你。':'换个情境，再独立判断一次。'}</p>
+  <div class="quick">${same?btn('接着作答',"selectRoom('"+key+"')",'Play','p'):opBtn('独立试一次','reviewPoint',{k:key,concept:e.concept},'p')}
+   ${opBtn('晚点提醒','later',{k:key})}${btn('安排各科时间','draft()','ListChecks','pill')}</div></section>`
+}
