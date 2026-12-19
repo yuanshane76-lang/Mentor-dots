@@ -107,3 +107,36 @@ class WindowConsent(unittest.TestCase):
         self.assertIsNone(self.watch.step())
         self.assertIsNone(self.watch.session)
         self.assertEqual([c.args[0] for c in self.grab.call_args_list],[101,101])
+
+
+class SlideMatching(unittest.TestCase):
+    def test_partial_ocr_matches_only_without_competition(self):
+        # Eight consecutive characters give six trigrams on a twenty-trigram
+        # slide. The absolute score (1.34) alone would reject this case.
+        page="中国大学生学习时间管理任务安排和考试时间计划"
+        query="中国大学生学习时"
+        self.assertEqual(len(follow.grams(page)),20)
+        self.assertEqual(len(follow.grams(query)),6)
+        self.assertEqual(follow.locate(query,[[page],["条件概率与样本空间"]]),1)
+        self.assertIsNone(follow.locate(query[:-1],[[page]]))
+        self.assertIsNone(follow.locate(query,[[page+"额外文字"]]))
+        self.assertIsNone(follow.locate(query+"无关窗口界面和其他应用程序的目录栏",[[page]]))
+
+    def test_common_heading_cannot_win_by_shorter_body(self):
+        heading="中国大学生学习时间管理"
+        pages=[[heading],[heading,"这是其他章节的正文，长度明显多于上一页，只读到页眉不应跳转"]]
+        self.assertIsNone(follow.locate(heading,pages))
+        self.assertIsNone(follow.locate(heading,[pages[0],pages[0]]))
+        self.assertIsNone(follow.locate("第一节课",pages))
+
+    def test_two_distinctive_pages_require_manual_choice(self):
+        left="中国大学生学习时间管理"
+        right="条件概率和样本空间计算"
+        self.assertIsNone(follow.locate(left+" "+right,[[left],[right]]))
+        self.assertEqual(follow.locate(left,[[left],[right]]),1)
+        self.assertEqual(follow.locate(right,[[left],[right]]),2)
+
+    def test_weak_secondary_candidate_blocks_recovery(self):
+        left="abcdefgh"+"ijklmnopqrstuv"
+        right="1234567890uvwxyz987654321"
+        self.assertIsNone(follow.locate("abcdefgh123456",[[left],[right]]))

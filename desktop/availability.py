@@ -140,7 +140,7 @@ _OTHER = re.compile(
     r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
 )
 _PLAN = re.compile(
-    r"排课|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排课|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
     r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
 )
 _AVAILABLE = re.compile(
@@ -302,7 +302,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     q = _normalize(text)
     day = now.date().isoformat()
     current = now.hour * 60 + now.minute
-    handoff = bool(_ASK.search(q))
+    # A resolved question at the start of a message is not a request for a hint.
+    unresolved = [p for p in re.split("[,。;!?]",q)
+                  if not re.search("懂了|已经会|明白了|不用讲|不必讲|不需要讲|别讲|我会了",p)]
+    handoff = any(_ASK.search(p) for p in unresolved)
 
     def result(kind="none", minutes=None, slots=None, prompt=""):
         return dict(kind=kind, minutes=minutes, day=day, slots=slots or [],
@@ -327,6 +330,22 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
 
     if re.search("免打扰|今天别催|今晚别催|今天不要催|今天别提醒", q) and not re.search("取消免打扰|关闭免打扰|什么是免打扰|不用免打扰|不要免打扰|别开免打扰|免打扰是什么", q) and not _OTHER_DAY.search(q):
         return result("quiet")
+    # Resolve scope before summing. A duration can describe a group, a day
+    # under discussion or a larger free interval, not personal study time.
+    if not _HOLD.search(q) and (_PLAN.search(q) or _STUDY.search(q)):
+        if re.search(r"(?:今天|今日|今晚|明天|明晚)(?:和|、)?(?:或[者是]?|还是|抑或)(?:今天|今晚|明天|明晚)|日期.*(?:没定|没想好|不确定)",q):
+            return ask("准备排哪一天？请告诉我日期和当天的学习总时长。")
+        if (_OTHER.search(q) and re.search(r"我[和跟与]|我[们俩2]",q)
+                and len(_DURATION.findall(q))>1 and not re.search("我自己|我本人",q)):
+            return ask("你自己今天可以学习多久？请只给出你的总时长。")
+        if re.search(r"(?:每[门科人]|各自).*(?:还是|或|不确定)|(?:还是|或者).*每[门科人]|(?:还得|得|要|需)(?:留|分|拿|挪|腾|抽|扣).{0,5}(?:部分|1些|1点|1段|时间)",q):
+            return ask("扣除其他安排后，今天所有课程合计能学多久？")
+    # Do not discard today's request just because past events surround it.
+    if _OTHER_DAY.search(q):
+        clauses=re.split(r"(?<=[,。;!?])",q)
+        current_day=[p for p in clauses if re.search(r"今天|今日|今晚|今夜|今儿",p)]
+        if current_day and any(_DURATION.search(p) or _RANGE.search(p) for p in current_day):
+            q="".join(p for p in clauses if not _OTHER_DAY.search(p) or p in current_day)
     q = _scope(q)
     if not q or re.search(r"[-−]\d+(?:分钟|小时)", q):
         return result()
@@ -337,6 +356,8 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     invited = prev.get("kind") == "clarify"
     correction = bool(prev and any(p.search(q) for p in
                        (_CORRECTION, _SHIFT, _LENGTHEN, _SHORTEN, _PART)))
+    if correction:
+        q=re.sub(r"刚才(?:的)?(?=课表|安排|计划|提案|草案)","",q)
     if correction and re.fullmatch(r"(?:改成|改为|换成|改到|更正为|调成|不对,?)\d{1,4}", q):
         q += "分钟"
     elif invited and re.fullmatch(r"\d{1,4}", q):
@@ -381,7 +402,12 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     if len(keep) > 1:
         # Explicit summations may restate all or part of an earlier expression.
         mid = q[keep[-2][1]:keep[-1][0]]
-        if re.search(r"共计|总共|1共|合计|加起来|总计|也就是|也即|相当于|\(", mid):
+        if (keep[-1][3] is None and all(t[3] is not None for t in keep[:-1])
+                and re.search(r"(?:这|那|以上|总计|共计|合计|总共|1共|也就是|时长|共|加起来|相当于|即|\()$",mid)):
+            if sum(t[2] for t in keep[:-1])!=keep[-1][2]:
+                return ask("时段与你给的总时长不一致，按哪个安排？")
+            keep=keep[:-1]
+        elif re.search(r"共计|总共|1共|合计|加起来|总计|也就是|也即|相当于|\(", mid):
             if sum(t[2] for t in keep[:-1]) != keep[-1][2]:
                 return ask()
             keep = keep[:-1]

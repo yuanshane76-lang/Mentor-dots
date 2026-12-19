@@ -82,7 +82,11 @@ def owned_presentation(source,report):
                 win32gui.PostMessage(h,win32con.WM_CLOSE,0,0)
         report["office_closed"]=win32event.WaitForSingleObject(process,12000)==0
         process.Close()
-def lesson():
+def lesson(variant):
+    if variant=='default':
+        from sample_course import deck
+        return deck([("中国大学生学习时间管理","任务安排和考试时间计划"),
+                     ("条件概率与样本空间","已知条件下的人数比例")])
     import io
     from pptx import Presentation
     from pptx.util import Inches, Pt
@@ -176,17 +180,17 @@ def workflow(source, hwnd, pid, report):
         report["only_selected_window"]=True
 
 
-def worker(name,out):
+def worker(name,out,variant):
     if not name.startswith("MentorQA-") or desktop_name()!=name:
         raise RuntimeError("Refusing to run on a shared desktop")
-    report=dict(ok=False,isolated=True,source="Generated temporary two-slide PPTX",
+    report=dict(ok=False,isolated=True,template=variant,source="Generated temporary two-slide PPTX",
                 window="Microsoft PowerPoint slideshow",capture="PrintWindow",
                 ocr="Windows.Media.Ocr",
                 simulated="GetForegroundWindow (session-unlocked predicate only)")
     try:
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/(name+".pptx")
-            source.write_bytes(lesson())
+            source.write_bytes(lesson(variant))
             with owned_presentation(source,report) as (hwnd,pid):
                 workflow(source,hwnd,pid,report)
             assert report["office_closed"]
@@ -202,19 +206,20 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out",required=True,type=Path,help="New JSON report file")
     parser.add_argument("--worker",help=argparse.SUPPRESS)
+    parser.add_argument("--template",choices=["default","single"],default="default")
     args=parser.parse_args()
     if not __debug__:parser.error("Assertions must be enabled")
     out=args.out.resolve()
     if out.exists():parser.error("Choose a new report path")
     if args.worker:
-        worker(args.worker,out)
+        worker(args.worker,out,args.template)
         return
     out.parent.mkdir(parents=True,exist_ok=True)
     name="MentorQA-"+uuid4().hex
     desk=win32service.CreateDesktop(name,0,win32con.GENERIC_ALL,None)
     try:
         proc,_=spawn(name,[sys.executable,"-B","-X","utf8",str(Path(__file__).resolve()),
-                          "--worker",name,"--out",str(out)])
+                          "--worker",name,"--out",str(out),"--template",args.template])
         try:
             if win32event.WaitForSingleObject(proc,90000)!=0:
                 raise TimeoutError("The isolated follow check did not finish")

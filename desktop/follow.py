@@ -69,15 +69,31 @@ def grams(x):
     return {x[i:i+3] for i in range(len(x)-2)}
 
 def locate(text,pages):
+    """Require distinctive text, even when the shortest slide wins on score."""
     source=grams(text)
     scores=[]
+    seen=set()
+    shared=set()
     for n,lines in enumerate(pages,1):
         tokens=grams(" ".join(lines))
-        hits=len(tokens & source)
-        if hits>=4:scores.append((hits/(len(tokens)**.5),n))
-    scores.sort(reverse=True)
-    if scores and scores[0][0]>=1.6 and (len(scores)==1 or scores[0][0]>scores[1][0]*1.18):
-        return scores[0][1]
+        matches=tokens & source
+        shared.update(matches & seen)
+        seen.update(matches)
+        hits=len(matches)
+        if hits>=4:
+            scores.append((hits/(len(tokens)**.5),n,matches,len(tokens)))
+    if not scores:return
+    scores.sort(reverse=True,key=lambda row:row[0])
+    score,page,matches,size=scores[0]
+    unique=len(matches-shared)
+    # Common headers are not evidence. Ambiguity always requires manual selection.
+    if unique<4 or (len(scores)>1 and score<=scores[1][0]*1.18):return
+    if score>=1.6:return page
+    # Low-density slides with OCR loss can be unusually penalized by the
+    # length-normalized score. Require substantial coverage on *both* sides,
+    # six exclusive trigrams, no credible second page, and Watch's second frame.
+    if len(scores)==1 and unique>=6 and unique>=.30*max(size,len(source)):
+        return page
 
 class Watch:
     def __init__(self):
