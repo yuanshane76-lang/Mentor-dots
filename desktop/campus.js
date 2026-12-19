@@ -5,7 +5,7 @@ const btn=(label,fn,icon='',style='')=>`<button class="${style||'outline'}" oncl
 const iconBtn=(label,fn,icon,id='',n=18)=>`<button ${id?'id="'+id+'"':''} class="icon" title="${label}" aria-label="${label}" onclick="${esc(fn)}">${ico(icon,n)}</button>`
 const field=(title,id,v='',type='text')=>`<label>${title}<input type="${type}" id="${id}" value="${esc(v)}"></label>`
 const blank='<span class="spacer"></span>'
-let S,k='home',c,stamp='',timer,drafts={},busy=false,batch=[],tag=0,panel='',pending='',answerDrafts={}
+let S,k='home',c,stamp='',timer,busy=false,batch=[],tag=0,panel='',pending='',answerDrafts={}
 function info(t){
  clearTimeout(timer)
  if($('modal').open)$('err').textContent=t
@@ -39,15 +39,17 @@ async function run(op,a={},close=true){
  pending=op
  const n=++tag, notify=setTimeout(status,180)
  try{
+  if(op!=='chat'&&op!=='clear'&&!(await flushDraft()))return
   const r=await rpc(op,a)
   if(n!==tag)return
   if(close)$('modal').close()
   if(k!==r.selected){
-   drafts[k]=$('msg').value;k=r.selected;$('msg').value=drafts[k]||''
+   k=r.selected;syncComposer(r.rooms[k],true)
    dismiss()
   }
   if(['quiz','reviewPoint','visit','select','resume','lesson','reflect','draft','approve','reject'].includes(op))dismiss()
   if(op==='answer'&&a.id)delete answerDrafts[a.id]
+  if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
   S=r;paint(true)
  }finally{
   clearTimeout(notify);pending='';status()
@@ -60,10 +62,10 @@ async function selectRoom(id){
 }
 function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.startup])}
 async function refresh(){
- if(busy||pending||$('modal').open)return
+ if(busy||pending||dirty||$('modal').open)return
  let id=tag, r=await rpc('get')
- if(id!==tag||busy||pending||$('modal').open)return
- if(sign(r)!==stamp){const first=!S;S=r;paint(false);if(first&&!mini)$('msg').focus()}
+ if(id!==tag||busy||pending||dirty||$('modal').open)return
+ if(sign(r)!==stamp){const first=!S;S=r;syncComposer(S.rooms[k]);paint(false);if(first&&!mini)$('msg').focus()}
  if(document.hasFocus()&&S?.rooms[k]?.unread)await rpc('seen')
 }
 function identity(id){
@@ -130,7 +132,7 @@ function learnMenu(){
 
 function stampFor(at){return `<div class="stamp">${at.startsWith(S.today)?'今天':at.slice(0,10)}　${at.slice(11,16)}</div>`}
 const message=(body,extra='')=>`<div class="msg">${av(k)}<div class="words">${body}${extra}</div></div>`
-const jump=act=>({agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['预览并授权解答','askAI()']}[act])
+const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['预览并授权解答','askAI()']}[act])
 function welcome(){
  return `<div class="hero sheet" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
   <div class="lineup">${[1,2,3,4].map(i=>face(i,50)).join('')}</div>
@@ -140,6 +142,7 @@ function welcome(){
 function proposal(p){
  const rows=p.plan.slice(0,3).map(t=>`<div class="line">${av(t.k,30)}<b class="cut" title="${esc(t.title)}">${esc(S.rooms[t.k].name)} · ${esc(t.title)}</b>${blank}<span class="when">${t.start.slice(5,10)===S.today.slice(5)?'今天':t.start.slice(5,10)} ${t.start.slice(-5)} – ${t.end.slice(-5)}</span></div>`).join('')
  return `<div class="sheet"><div class="minor">${ico('Clock3',16)}<b>调课建议 · ${p.plan.length} 项</b>${blank}等你确认</div>
+ ${proposalSummary(p)}
  ${rows||'<p class="note">新课表里没有待学任务。</p>'}${p.plan.length>3?'<small>还有 '+(p.plan.length-3)+' 项，请展开查看完整安排。</small>':''}${gap(p)}
  <div class="quick">${btn('对比并确认','review()','ListChecks','p')}${opBtn('保留原计划','reject',{id:p.id})}</div></div>`
 }
@@ -213,10 +216,10 @@ function showPanel(key){
   title='学习记录'
   body=home?`<div class="dsub">各科学习进度</div>`+ids.filter(i=>!S.rooms[i].archive).map(i=>{
    const t=S.rooms[i]
-   return `<button class="preview" onclick="selectRoom('${i}').then(()=>showPanel('records'))">${av(i,34)}<div>${esc(t.name)}<small>独立通过 ${t.skills.filter(s=>s.level>=3).length} · 待复测 ${t.reviews.length}</small></div>${ico('ChevronRight',15)}</button>`
+   return `<button class="preview" onclick="selectRoom('${i}').then(()=>showPanel('records'))">${av(i,34)}<div>${esc(t.name)}<small>独立通过 ${t.skills.filter(s=>!s.special&&s.level>=3).length} · 待复测 ${t.reviews.length}</small></div>${ico('ChevronRight',15)}</button>`
   }).join('')+(!ids.length?btn('创建第一门课','enroll()','Plus','p'):'')+btn('计划调整记录','historyView()','History'):
-  learningPanel()+`<div class="block"><b>作答证据</b><p>浏览 ${new Set(c.seen.map(v=>v.doc+':'+v.page)).size} 页 · 独立通过 ${c.proof.filter(e=>!e.legacy&&e.status==='独立通过').length} 题</p></div>`+
-   c.proof.slice(-4).reverse().map(e=>`<div class="card"><small>${esc(e.at.replace('T',' '))} · 第 ${e.page} 页</small><b>${esc(e.legacy?'旧版待验证':e.status)}</b>${esc(e.q)}<small>作答 · ${esc(e.options[e.choice])}</small></div>`).join('')+btn('全部作答记录','evidence()','History')
+  learningPanel()+`<div class="block"><b>作答证据</b><p>浏览 ${new Set(c.seen.map(v=>v.doc+':'+v.page)).size} 页 · 独立通过 ${c.proof.filter(e=>!e.special&&!e.legacy&&e.status==='独立通过').length} 题</p></div>`+
+   c.proof.slice(-4).reverse().map(e=>`<div class="card"><small>${esc(e.at.replace('T',' '))} · ${e.special?'专项练习':'第 '+e.page+' 页'}</small><b>${esc(e.legacy?'旧版待验证':e.status)}</b>${esc(e.q)}<small>作答 · ${esc(e.options[e.choice])}</small></div>`).join('')+btn('全部作答记录','evidence()','History')
  }
  $('drawer').innerHTML=`<div class="row dhead"><h1>${title}</h1>${blank}${iconBtn('关闭','dismiss()','X')}</div><div class="drawerBody">${body}</div>`
 }
@@ -234,13 +237,16 @@ function chooseAvatar(i){
 async function send(){
  const q=$('msg').value.trim()
  if(!q||busy||pending)return
- busy=true;$('msg').value='';resizeInput()
- try{await run('chat',{text:q})}
- catch(e){$('msg').value=q;throw e}
- finally{busy=false;status()}
+ busy=true;resizeInput()
+ try{
+  if(!(await flushDraft()))return
+  $('msg').readOnly=true
+  await run('chat',{text:q,draftVersion:baseVersion})
+ }finally{busy=false;$('msg').readOnly=false;status()}
 }
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();send()}}
-$('msg').oninput=resizeInput
+$('msg').oninput=markDraft
+$('msg').onblur=()=>{if(!busy&&!pending&&dirty)saveComposer()}
 $('search').oninput=roster
 $('modal').oncancel=e=>{if(busy||pending)e.preventDefault()}
 $('cancel').innerHTML=ico('X')

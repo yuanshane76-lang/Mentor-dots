@@ -1,0 +1,6 @@
+.reason{white-space:pre-line;line-height:1.65;color:#344656;font-size:13px;margin:8px 0 12px}
+.draft-limit{display:block;margin-top:12px;font-size:14px;color:var(--txt);font-weight:600}
+.compare,.plan-diff{min-width:0;overflow-wrap:anywhere}
+.compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;bottom:0;padding:12px 0 5px;background:white;border-top:1px solid var(--line)}
+.quick:empty{display:none}
+@media(max-width:560px){.grid.plan-diff{grid-template-columns:1fr}.compare-actions button{padding:6px 9px}}

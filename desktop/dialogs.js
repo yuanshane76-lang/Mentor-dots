@@ -6,10 +6,7 @@ function dashboard(ids){
  return `<div class="spread"><h2>学习日程</h2><span class="tag">${S.today.slice(5)}</span></div><div class="card tone"><small>今日待学</small><h2>${today.reduce((m,t)=>m+t.minutes,0)} 分钟　·　${today.length} 项</h2>${btn('安排全科时间','draft()','Plus','p')}</div><div class="card"><div class="spread"><b>今天</b>${btn('全部','agenda()','ChevronRight','pill')}</div>${list(today.slice(0,4))}</div>${reviewSummary(ids)}<div class="card"><b>考试与节点</b>${ids.filter(i=>!S.rooms[i].archive).map(i=>{let r=S.rooms[i];return `<button onclick="selectRoom('${i}').then(course)">${esc(r.name)} · ${r.exam?r.exam.replace('T',' '):'设置考试'}</button>`}).join('')||'<small>添加课程后，在这里查看第一轮复习节点与考试日期。</small>'}</div>${S.history.length?btn('调整记录','historyView()','History'):''}`
 }
 function gap(p){return Object.entries(p.gaps).map(([i,m])=>`<div class="note">${esc(S.rooms[i].name)} · ${m} 分钟无法在节点或 90 天内排入</div>`).join('')}
-function review(){
- let p=S.proposal;if(!p)return info('没有待确认的提案')
- dialog('调整前后对比',`<div>每日 ${p.opts.start} 起 ${p.opts.minutes} 分钟 · 未来 90 天${p.today!=null?' · 今天 '+p.today+' 分钟':''}</div><small>${esc(p.opts.exceptions)}</small>${gap(p)}<div class="grid"><div><b>原安排</b>${list(S.plan)}</div><div><b>新安排</b>${list(p.plan)}</div></div><div class="row" style="position:sticky;bottom:0;background:white;padding:8px">${[['确认调整','approve'],['换个方案','other'],['保留原计划','reject']].map(([l,o])=>btn(l,"run('"+o+"',{id:'"+p.id+"'})",'',o=='approve'?'p':'')).join('')}</div>`)
-}
+function review(){compareProposal()}
 function draft(){
  if(Object.keys(S.rooms).length==1)return enroll()
  let x=S.settings

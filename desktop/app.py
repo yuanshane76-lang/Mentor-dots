@@ -357,6 +357,9 @@ def ui_template(filename):
         "/*IDENTITY_JS*/": "identity.js",
         "/*CAMPUS_CSS*/": "campus.css",
         "/*CAMPUS_JS*/": "campus.js",
+        "/*RETURN_JS*/": "return.js",
+        "/*RETURN_CSS*/": "return.css",
+        "/*PEDAGOGY*/": "pedagogy.css",
         "/*DIALOGS*/": "dialogs.js",
         "/*TUTOR*/": "learning.js",
     }
