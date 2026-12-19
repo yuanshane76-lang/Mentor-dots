@@ -1,0 +1,20 @@
+# Local environment, generated files and learning data
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+*.db
+*.db-*
+*.sqlite*
+*.ppt
+*.pptx
+*.pdf
+*.zip
+*.exe
+build/
+dist/
+*.png
+!Mentor.png
+!docs/*.png

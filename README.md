@@ -11,6 +11,14 @@
 
 ---
 
+## Mentor Desktop · Windows
+
+[桌面端源码和运行指南](desktop/README.md) · [交互练习](desktop/docs/teacher-plots.png) · [班主任排课](desktop/docs/teachers-plan.png)
+
+将 PDF 或 PPTX 导入一门课，和固定的学科老师私聊。老师记录每次作答和提示，班主任汇总各科复习时间，调整课表前先请你确认。可以离线练习，也可以按需启用 DeepSeek。
+
+[![Mentor Desktop 学科老师私聊与散点图小测](desktop/docs/teacher-plots.png)](desktop/README.md)
+
 ## 🎯 有什么不同？
 
 | 传统LLM教学 | 使用MentorSkill v3.0 |

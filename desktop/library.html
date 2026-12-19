@@ -1,0 +1,176 @@
+<style>
+body.studying #layout,body.studying header{display:none}
+#learn{margin-left:var(--left);min-height:100vh;display:none;background:#ffffff}body.studying #learn{display:block}
+#learn .top{height:67px;background:white;border-bottom:1px solid var(--line);padding:0 3vw}
+#learn .top button{font-size:13px}.l-body{display:grid;grid-template-columns:clamp(235px,24%,350px) 1fr;height:calc(100vh - 67px)}
+.sources{background:white;border-right:1px solid var(--line);padding:24px 14px;overflow:auto}.work{overflow:auto;padding:28px 4vw 60px;min-width:0}
+#learn h1{font-size:25px;overflow-wrap:anywhere;margin:8px 0 22px}
+#learn h2{font-size:17px;margin:0 0 12px}#learn h3{margin:18px 0 9px}
+.drop{display:grid;text-align:center;justify-items:center;color:var(--vio);padding:24px 8px;border:1.5px dashed #bdbfc0;background:#f8f8f8;width:100%;gap:7px;margin-bottom:22px;border-radius:13px}
+.drop svg.ico{height:29px;width:29px}#learn input,#learn select,#learn textarea,.materialDialog input,.materialDialog select,.materialDialog textarea{border:1px solid #e7e7e8;border-radius:9px;font:inherit;padding:9px 12px;background:white;color:inherit;max-width:100%}
+#learn textarea,.materialDialog textarea{width:100%;resize:vertical;min-height:82px}
+.sources button.doc{display:block;width:100%;text-align:left;padding:14px;margin:5px 0;overflow-wrap:anywhere}.doc b{display:block;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.doc.current{background:#ebebec;color:#191a1b}.doc small{display:block;margin-top:5px}
+.track{height:5px;background:#e7e7e8;margin:10px 0;border-radius:6px;overflow:hidden}.track div{height:100%;background:#447dea}
+.planhero,.lessonRow,.sheet{background:white;border:1px solid #e7e7e8;border-radius:16px;padding:20px}.planhero{background:white;border-color:#e7e7e8}
+.planhero p,.lessonRow p,.sheet p{font-size:14px;color:#54565b;line-height:1.75;margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.planbuttons{display:flex;gap:7px;margin:17px 0;flex-wrap:wrap}
+.planbuttons button,.lessonRow button{background:white;border:1px solid #e7e7e8;font-size:13px;padding:6px 9px}
+#learn button:hover:not(.primary){background:#ededee;color:#323539}#learn button.primary{font-size:13px}
+.lessonRow{display:flex;align-items:flex-start;gap:9px;padding:16px 14px;margin:10px 0;overflow-wrap:anywhere}.lessonRow button{padding:6px;border:none}.lessonRow button.pageLink{color:#303235;background:#f2f3f4;padding:5px 9px;margin-right:10px}.lessonRow button.check{padding:0;width:21px;height:21px;border:1px solid #b8bbd3;border-radius:50%;flex-shrink:0}.checked button.check{background:#447dea;color:white}.checked b{text-decoration:line-through;color:#777a7c}
+.materialDialog{width:min(570px,90vw)}.materialDialog label{display:grid;gap:5px;margin:13px 0;flex:1;min-width:0}.goalGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.goalGrid button{display:grid;justify-content:stretch;text-align:left;border:1px solid #e7e7e8;padding:12px}.goalGrid button.picked{border-color:var(--vio);background:#f1f2f3;color:#161718}.materialDialog select{width:100%}
+#dropMask{position:fixed;inset:10px;background:#f1f2f3f5;z-index:50;display:none;border:2px dashed var(--vio);color:var(--vio);border-radius:18px;place-items:center;font-size:24px;pointer-events:none}
+#learn .blank{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:13vh 16px}
+#learn .blank .av{height:96px;width:96px}.sheet{margin:14px 0}.sheet img{width:100%}.sheet img.zoom{width:145%}.sheet{overflow:auto}.sheet .av{width:35px;height:35px}
+#learn .coachBox{display:flex;align-items:center;gap:9px;margin-top:13px}.coachBox button{white-space:nowrap}.l-status{color:#b34533;white-space:pre-line;font-size:13px}
+#learn .navpages{position:sticky;top:-28px;background:#ffffff;padding:11px 0;z-index:2}
+#learn .work small{font-size:13px}#learn button svg.ico{width:16px;height:16px}
+@media(max-width:1100px){.work{padding:20px}.lessonRow{flex-wrap:wrap}.lessonRow>.grow{min-width:75%}.l-body{grid-template-columns:215px 1fr}}
+
+body.studying #side{display:none}
+body.studying #learn{margin-left:0}
+#learn .sources{background:#f8f8f8;border-right:1px solid #e7e7e8;padding:18px}
+#learn .l-body{grid-template-columns:clamp(248px,23.6vw,336px) minmax(0,1fr)}
+#learn .work{padding:28px clamp(20px,5.5vw,100px) 64px}
+#learn .work>*{max-width:830px;margin-left:auto;margin-right:auto}
+#learn .drop{border-radius:12px;padding:16px 10px;margin-bottom:15px}
+#learn #findDoc{width:100%;border:0;background:#ededee;padding:10px 13px}
+#learn .doc{border-radius:12px}
+#learn .top{height:67px;padding:0 22px;gap:12px}
+#learn .top .logo{margin-right:12px}
+#learn .top button{display:flex;align-items:center;gap:7px}
+#learn .planhero{background:#fff;box-shadow:0 2px 5px #191a2004}
+#learn button.primary,.materialDialog button.primary{background:#171819;color:white;border-radius:12px}
+#learn .lessonRow{border:0;border-bottom:1px solid #e6e7e9;border-radius:0;margin:0;padding:17px 4px}
+#learn .lessonRow button.pageLink{color:#24272b}
+#learn .lessonRow.checked button.check{background:#297152;color:white}
+#learn .track div{background:#447dea}
+#learn .blank{max-width:520px}
+#learn .sheet .coachBox{border:1px solid #dedfe1;border-radius:16px;padding:8px;background:white}
+#learn #coachQ{border:0}
+#learn .blank h1{font-size:23px}
+</style>
+<div id="dropMask">松开文件 · 在 Mentor 生成学习规划</div>
+<div id="learn"><div class="top spread"><div class="row"><div class="logo"><!--MARK-->Mentor</div><b>材料与学习规划</b></div><div class="row"><small id="libMode"></small><button onclick="closeLibrary()">交互实验</button></div></div>
+<div class="l-body"><div class="sources"><button class="drop" id="dropArea" onclick="el('materialFile').click()"><b>导入学习材料</b><small>拖入 PDF · PPTX · PPT</small></button><input id="materialFile" hidden type="file" accept=".pdf,.pptx,.ppt" onchange="chooseDoc(this.files[0]);this.value=''"><input id="findDoc" type="search" placeholder="搜索我的材料" aria-label="搜索我的材料" oninput="drawDocs()"><div id="docs"></div></div><div class="work" id="work"></div></div></div>
+<script>
+icons.ArrowDown='<path d="M12 5v14m7-7-7 7-7-7"/>'
+let docs=[],current=null,loadBusy=false,chosen=null,mode="auto",pageNo=1,taskIndex=0
+const titles={auto:"智能识别",overview:"论文速览",points:"逐点学习",exam:"考前自测",custom:"自定义目标"},brief={auto:"论文看主线，课件按页拆解。",overview:"问题、方法、证据和局限。公式只需理解用途。",points:"按页梳理定义、公式、图表和例题。",exam:"先独立回忆，再回看原页核对。",custom:"输入你的问题、重点或希望完成的任务。"}
+const apiLib=async(op,args={})=>{let r=await window.pywebview.api.library(op,args);if(r.error)throw Error(r.error);return r.value}
+const dateN=(iso,n)=>{let d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+function closeLibrary(){document.body.classList.remove('studying');el('planNav').classList.remove('sel');el('courseHome').classList.add('sel');if(state)graph()}
+async function openLibrary(key=current?.id){
+document.body.classList.add('studying');el('courseHome').classList.remove('sel');el('planNav').classList.add('sel')
+el('libMode').textContent=state?.model?'本地规划 · '+state.model:'本地规划 · 离线'
+docs=await apiLib('list');current=docs.find(x=>x.id==key)||docs[0];drawDocs();drawPlan()
+}
+const pct=d=>Math.round(100*d.tasks.filter(t=>t.done).length/d.tasks.length)
+function drawDocs(){el('docs').innerHTML=docs.filter(d=>d.name.toLowerCase().includes(el('findDoc').value.toLowerCase())).map(d=>`<button class="doc ${d.id==current?.id?'current':''}" onclick="pickDoc('${d.id}')"><b>${safe(d.name)}</b><small>${titles[d.goal]} · ${d.paused?'已暂停':pct(d)+'%'} · ${d.count} 页</small><div class="track"><div style="width:${pct(d)}%"></div></div></button>`).join('')}
+function pickDoc(id){current=docs.find(d=>d.id===id);drawDocs();drawPlan()}
+function matDialog(title,content){el('modal').classList.add('materialDialog');dialog(title,content+'<p id="libError" class="l-status" role="status"></p>')}
+el('modal').addEventListener('close',()=>{el('modal').classList.remove('materialDialog');if(el('tokenIn'))el('tokenIn').value=''})
+function fail(e){if(el('libError'))el('libError').textContent=e.message;else toast(e.message)}
+window.addEventListener('dragover',e=>{if(!Array.from(e.dataTransfer.types).includes('Files'))return;e.preventDefault();if(!el('modal').open)el('dropMask').style.display='grid'})
+window.addEventListener('dragleave',e=>{if(!e.relatedTarget)el('dropMask').style.display='none'})
+window.addEventListener('drop',e=>{e.preventDefault();el('dropMask').style.display='none';if(el('modal').open)return;if(e.dataTransfer.files.length!=1)return toast('请一次选择一份材料');chooseDoc(e.dataTransfer.files[0])})
+function chooseDoc(file){
+if(!file||loadBusy)return
+if(!/\.(pdf|pptx?)$/i.test(file.name)||file.size>104857600)return toast('请选择不超过 100 MB 的 PDF、PPT 或 PPTX。')
+chosen=file;settingsDoc(true)
+}
+function settingsDoc(add=false){
+if(!add)chosen=null
+mode=add?'auto':current.goal
+let now=new Date(),today=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10),old=add&&/\.ppt$/i.test(chosen.name)
+matDialog(add?'导入学习材料':'调整学习目标',`<p>${safe(add?chosen.name:current.name)}</p>
+${add?`<select id="parser" onchange="toggleToken()" aria-label="解析方式"><option value="local" ${old?'disabled':''}>本地解析 · 不上传文件</option><option value="cloud" ${old?'selected':''}>MinerU 云端 · 扫描件、复杂版面、旧 PPT</option></select><div id="cloudKey" hidden><p>将原文件上传至 MinerU 并消耗其账号额度。令牌仅用于本次导入。</p><input id="tokenIn" type="password" autocomplete="off" placeholder="MinerU Token 或使用 MINERU_API_KEY"></div>`:''}
+<div id="goals" class="goalGrid"></div><textarea id="goalText" maxlength="400" placeholder="例：聚焦黄金分割法，能独立判断区间的更新方向。">${safe(add?'':current.custom)}</textarea>
+<div class="row"><label>从哪天开始<input id="firstDay" type="date" value="${add?today:current.start}"></label><label>每天学习（分钟）<input id="budget" type="number" min="10" max="240" value="${add?30:current.minutes}"></label></div>
+<small>初稿在本机生成。自定义先匹配关键词，无匹配则保留全部。${add?'同一文件重复导入会恢复原计划。':'仅改日期或时长保留进度，更换目标会重建任务。'}</small>
+<div class="spread" style="margin-top:18px"><button onclick="el('modal').close()">取消</button><button id="saveDoc" class="primary" onclick="saveDoc()">${add?'导入并生成计划':'保存设置'}</button></div>`)
+renderModes(mode);if(add)toggleToken()
+}
+function renderModes(k){mode=k;el('goalText').hidden=k!=='custom';el('goals').innerHTML=Object.keys(titles).filter(x=>x!='auto'||chosen).map(x=>`<button aria-pressed="${x===k}" class="${x==k?'picked':''}" onclick="renderModes('${x}')"><b>${titles[x]}</b><small>${brief[x]}</small></button>`).join('')}
+function toggleToken(){el('cloudKey').hidden=el('parser').value!=='cloud'}
+async function saveDoc(){
+if(loadBusy)return
+let opts={goal:mode,custom:el('goalText').value.trim(),minutes:+el('budget').value,start:el('firstDay').value}
+if(!opts.start||!Number.isInteger(opts.minutes)||opts.minutes<10||opts.minutes>240||mode==='custom'&&!opts.custom)return fail(Error('请填写目标、开始日期和每天 10–240 分钟的学习时间。'))
+if(!chosen){
+if((mode!==current.goal||mode==='custom'&&opts.custom!==current.custom)&&!confirm('将重建学习任务并清除勾选记录，确定更换目标？'))return
+return updateDoc('configure',opts)
+}
+let file=chosen,cloud=el('parser').value==='cloud',token=cloud?el('tokenIn').value:''
+loadBusy=true;el('modal').querySelectorAll('button,input,select,textarea').forEach(b=>b.disabled=true)
+try{
+for(let n=0;n<file.size;n+=524288){
+el('libError').textContent='正在读取材料 '+Math.floor(100*n/file.size)+'%'
+let data=await new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file.slice(n,n+524288))})
+await apiLib('chunk',{segment:data,first:!n})
+}
+if(!file.size)throw Error('空文件')
+el('libError').textContent=cloud?'已交给 MinerU 解析，请稍候…':'正在提取页面和知识点…'
+let r=await apiLib('import',{name:file.name,opts,token,cloud})
+chosen=null;el('tokenIn').value='';el('modal').close();el('findDoc').value='';await openLibrary(r.id);toast(r.duplicate?'已恢复已有计划':'学习计划已保存')
+}catch(e){fail(e)}finally{loadBusy=false;el('modal').querySelectorAll('button,input,select,textarea').forEach(b=>b.disabled=false)}
+}
+el('modal').addEventListener('cancel',e=>{if(loadBusy)e.preventDefault()})
+async function updateDoc(op,extra={},keep=true){
+if(loadBusy)return
+let d=current,scroll=el('work').scrollTop
+loadBusy=true
+try{await apiLib(op,{id:d.id,version:d.version,...extra});el('modal').close();await openLibrary(d.id);if(keep)el('work').scrollTop=scroll}
+catch(e){fail(e)}finally{loadBusy=false}
+}
+function editStep(i){
+let t=current.tasks[i]||{title:'',detail:'',page:1,minutes:6}
+matDialog(i===current.tasks.length?'添加任务':'编辑任务',`<label>任务名称<input id="lessonName" maxlength="100" value="${safe(t.title).replaceAll('"','&quot;')}"></label><label>如何自检<textarea id="lessonGoal" maxlength="360">${safe(t.detail)}</textarea></label><div class="row"><label>原文页码<input type="number" id="lessonPage" min="1" max="${current.count}" value="${t.page}"></label><label>时长（分钟）<input id="lessonTime" type="number" min="1" max="${current.minutes}" value="${t.minutes}"></label></div>
+<div class="spread">${current.tasks[i]&&current.tasks.length>1?`<button onclick="updateDoc('remove',{index:${i}})">移除任务</button>`:'<span></span>'}<button class="primary" onclick="updateDoc('${current.tasks[i]?'edit':'add'}',{index:${i},title:el('lessonName').value,detail:el('lessonGoal').value,page:el('lessonPage').value,minutes:el('lessonTime').value})">保存为待学</button></div>`)}
+function enhancePlan(){
+if(!state.model)return toast('请先在本机配置 DeepSeek')
+matDialog('AI 细化学习计划',`<p>将学习目标、任务标题及所在页的文本摘录发给 DeepSeek。最多 ${Math.ceil(current.tasks.length/12)} 次请求，按量计费。任务顺序、页码和完成进度将保留。</p><button class="primary" onclick="this.disabled=true;el('libError').textContent='正在细化，请稍候…';updateDoc('ai').finally(()=>this.disabled=false)">确认细化</button>`)}
+function drawPlan(){
+let work=el('work'),d=current;work.scrollTop=0
+if(!d){work.innerHTML=`<div class="blank">${avatar(0)}<h1>从一份材料开始</h1><p>论文抓住研究主线，课件逐个知识点拆解。<br>导入后可以随时调整每天的学习量。</p><button class="primary" onclick="el('materialFile').click()">选择 PDF 或 PPT</button></div>`;return}
+let next=d.tasks.findIndex(t=>!t.done),days=0,used=0
+const day=d.tasks.map(t=>{if(used+t.minutes>d.minutes){days++;used=0}used+=t.minutes;return days})
+work.innerHTML=`<small>${d.deck?'演示课件':'论文'} · ${d.count} 页 · ${d.parser}解析</small><h1>${safe(d.name)}</h1>
+<section class="planhero"><div class="spread"><h2>${titles[d.goal]} · ${d.paused?'已暂停':next<0?'已完成':d.ai?'AI 细化':'本地计划'}</h2><b>${d.tasks.filter(t=>t.done).length} / ${d.tasks.length} 已完成</b></div>
+<p>${safe(d.custom||brief[d.goal])}</p><div class="track"><div style="width:${pct(d)}%"></div></div><div class="spread"><small>${safe(d.start)} 至 ${dateN(d.start,days)} · 每天 ${d.minutes} 分钟</small>
+${next>=0&&!d.paused?`<button class="primary" onclick="learnTask(${next})">${next?'继续学习':'开始学习'} ${I('ArrowRight')}</button>`:''}</div></section>
+<div class="planbuttons"><button onclick="settingsDoc()">${label('SlidersHorizontal','调整目标')}</button><button onclick="enhancePlan()">${label('Sparkles','AI 细化')}</button>
+<button onclick="editStep(${d.tasks.length})">${label('Plus','添加任务')}</button><button onclick="updateDoc('pause')">${d.paused?'恢复计划':'暂停计划'}</button><button onclick="deletePlan()">${label('Trash2','移除材料')}</button></div>
+${d.tasks.map((t,i)=>`${day[i]!==day[i-1]?`<h3>第 ${day[i]+1} 天　<small>${dateN(d.start,day[i])}</small></h3>`:''}
+<div class="lessonRow ${t.done?'checked':''}"><button class="check" aria-label="标记完成" ${d.paused?'disabled':''} onclick="updateDoc('done',{index:${i}})">${t.done?I('Check'):''}</button><div class="grow"><b>${safe(t.title)}</b><p>${safe(t.detail)}</p>
+<button class="pageLink" onclick="learnTask(${i})">${I('BookOpen')} 第 ${t.page} 页</button><small>约 ${t.minutes} 分钟</small></div>
+${btn('Pencil','editStep('+i+')','编辑任务')}${i?btn('ArrowUp',"updateDoc('up',{index:"+i+"})",'上移'):''}${i<d.tasks.length-1?btn('ArrowDown',"updateDoc('down',{index:"+i+"})",'下移'):''}</div>`).join('')}`
+}
+function deletePlan(){if(confirm("移除此材料的 Mentor 副本、计划与学习进度？磁盘上的原文件不受影响。"))updateDoc('delete',{},false)}
+let navigation=0
+async function learnTask(i,n){
+const d=current,t=d.tasks[i],num=n||t.page, ticket=++navigation
+try{
+const r=await apiLib('source',{id:d.id,page:num})
+if(current!==d||ticket!==navigation)return
+pageNo=num;taskIndex=i
+el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">‹ 学习计划</button><div class="row"><button ${num<=1?'disabled':''} onclick="learnTask(${i},${num-1})">上一页</button> ${num} / ${d.count} <button ${num>=d.count?'disabled':''} onclick="learnTask(${i},${num+1})">下一页</button></div></div>
+<h2>${safe(t.title)}</h2><p>${safe(t.detail)}</p>
+<section class="sheet">${r.image?`<img alt="PDF 第 ${num} 页" onclick="this.classList.toggle('zoom')" src="data:image/jpeg;base64,${r.image}">`:`<small>第 ${num} 张幻灯片 · 文字视图</small>${r.lines.map(x=>'<p>'+safe(x)+'</p>').join('')||'未提取到文字，请核对原件。'}`}</section>
+<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>
+<div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。未关联时将本页文本、目标和问题发给 DeepSeek，按量计费。</small><p id="coachA"></p></div>`
+el('work').scrollTop=0
+}catch(e){fail(e)}
+}
+async function askPage(b){
+const out=el('coachA')
+b.disabled=true;out.textContent='正在阅读本页…'
+try{
+if(pywebview.api.desk){
+const r=await pywebview.api.desk('pageChat',{doc:current.id,page:pageNo,question:el('coachQ').value})
+if(r.error)throw Error(r.error)
+if(r.assigned){out.textContent='已交给本学科老师，请在私聊中继续。';return}
+}
+out.textContent=await apiLib('coach',{id:current.id,page:pageNo,goal:current.custom||brief[current.goal],question:el('coachQ').value})}catch(e){out.textContent=e.message}finally{b.disabled=false}
+}
+</script>

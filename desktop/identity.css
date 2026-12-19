@@ -1,0 +1,18 @@
+.logo{display:inline-flex;align-items:center;gap:7px;font:700 24px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-1.2px;margin-right:auto}
+.logo svg{width:30px;height:30px}
+.face{width:var(--s);height:var(--s);flex:none;overflow:visible}
+.face .eyes{transform-origin:center;transform-box:fill-box;animation:blink 6s ease-in-out infinite;animation-delay:var(--delay)}
+.pupils{transform-origin:center;transition:transform .22s ease-out}
+.person:hover .pupils,.name:hover .pupils,.link:hover .pupils{transform:translate(3px,-2px)}
+.person:hover .face,.name:hover .face{animation:nod .42s ease-out}
+.busy .face{animation:think .95s ease infinite}
+.busy .pupils{transform:translate(-3px,-3px)}
+.new .face{animation:hi 6s 1.5s ease-in-out infinite}
+@keyframes blink{0%,72%,76%,100%{transform:scaleY(1)}74%{transform:scaleY(.07)}}
+@keyframes nod{40%{transform:translateY(-3px) rotate(-6deg)}}
+@keyframes think{0%,100%{transform:rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+@keyframes hi{0%,8%,100%{transform:none}4%{transform:rotate(7deg)}}
+@keyframes enter{from{opacity:0;transform:translateY(4px)}}
+@keyframes sliding{from{transform:translateX(20px);opacity:0}}
+.face{display:block}
+@media(prefers-reduced-motion:reduce){.face,.face *{animation:none!important;transition:none!important}}

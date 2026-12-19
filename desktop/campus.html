@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline' 'unsafe-eval'; img-src data:;connect-src 'none'">
+<title>Mentor · 我的老师</title>
+<style>/*IDENTITY_CSS*/
+/*CAMPUS_CSS*/</style>
+</head>
+<body class="VIEW_MODE">
+<div id="app">
+  <aside id="left" aria-label="老师列表">
+    <div class="brand">
+      <div class="logo"><!--MARK-->Mentor</div>
+      <div id="barActions" class="row" style="gap:3px"></div>
+    </div>
+    <div class="search">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15.3 15.3 5 5"/></svg>
+      <input type="search" id="search" aria-label="搜索老师或消息" placeholder="搜索"><kbd>Ctrl K</kbd>
+    </div>
+    <nav id="roster"></nav>
+    <div class="navbox" id="nav"></div>
+  </aside>
+  <main id="chat">
+    <header id="top"></header>
+    <div id="bar"></div>
+    <div id="stream"><div id="messages" class="content" aria-live="polite"></div></div>
+    <footer><div class="content">
+      <div class="compose">
+        <textarea aria-label="输入消息" id="msg" rows="1" maxlength="800" disabled placeholder="正在加载本机课程…"></textarea>
+        <div id="tools"></div>
+      </div>
+    </div></footer>
+  </main>
+  <button id="veil" onclick="dismiss()" aria-label="关闭侧栏"></button>
+  <section id="drawer" hidden aria-label="学习详情"></section>
+</div>
+<dialog id="modal">
+  <div class="spread"><h2 id="title"></h2><button class="icon" id="cancel" aria-label="关闭" onclick="$('modal').close()"></button></div>
+  <div id="form"></div><p id="err" role="alert"></p>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+const icons=/*ICONS*/{};
+/*IDENTITY_JS*/
+/*CAMPUS_JS*/
+/*DIALOGS*/
+/*TUTOR*/
+</script>
+</body>
+</html>
