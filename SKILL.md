@@ -19,9 +19,9 @@ supported-agents:
   - any-llm-agent
 ---
 
-# Mentor-dots v3.0
+# Mentor-dots · Teaching Skill v3.0
 
-Transform any LLM into your personal 1-on-1 tutor with multi-domain learning management.
+This optional Skill brings guided tutoring and multi-subject learning records to a compatible chat agent. It runs independently of the [Mentor-dots Windows app](https://github.com/yuanshane76-lang/Mentor-dots). The version and Markdown learning profiles described here belong to the Skill.
 
 ## Overview
 
@@ -52,21 +52,21 @@ When a learner wants to study a specific course deck in chat or resume an existi
 
 ### 1. Installation
 
-**For Trae:**
-```bash
-# Copy to your project's .trae/skills/ directory
-cp -r Mentor-dots/ your-project/.trae/skills/
+For slide tutoring in Codex, follow the [standalone Course PPT Tutor guide](skills/course-ppt-tutor/README.md). For the full teaching Skill, create a folder named `Mentor-dots` containing `SKILL.md`, `LICENSE`, `skills/`, `rules/` and `examples/`. Leave the Windows client, local Python environment and learning data out of the package.
+
+If you cloned the repository with Git, run this command from its root to create a ZIP with only the tracked Skill files.
+
+```sh
+git archive --format=zip --prefix=Mentor-dots/ --output=Mentor-dots-skills.zip HEAD SKILL.md LICENSE skills rules examples
 ```
 
-**For Claude Code:**
-```bash
-# Copy to ~/.claude/skills/
-cp -r Mentor-dots/ ~/.claude/skills/
-```
+| Host | Where to put the Skill |
+| --- | --- |
+| Trae | Extract the folder under `your-project/.trae/skills/` |
+| Claude Code | Extract the folder under `~/.claude/skills/` |
+| Claude Desktop | Upload the ZIP from the Skills settings if file import is available |
 
-**For Claude Desktop:**
-1. Zip the `Mentor-dots/` directory
-2. Import via Settings → Capabilities → Skills → Upload Skill
+After extraction, the main file should be at `<skills directory>/Mentor-dots/SKILL.md`. Restart the host if it has not picked up the new Skill. Profile tracking requires permission to write files in the learning workspace.
 
 ### 2. Start Learning
 
@@ -78,7 +78,7 @@ Simply tell your AI:
 
 The AI will automatically:
 1. Initialize your learning profile (2-3 questions)
-2. Create a `memory.md` learning档案
+2. Create a `memory.md` learning profile
 3. Determine where to start based on your level
 4. Progress systematically with understanding checks
 
@@ -223,21 +223,16 @@ AI accompanies:
 
 ## Examples
 
-See `examples/` directory:
-- `transformer-learning-session.md` - Full single-domain teaching session example
-- `multi-domain-switching-session.md` - ⭐ v3.0 Multi-domain switching session (cross-domain context restoration, independent progress tracking, dashboard overview)
-- `memory-web-development.md` - Web dev learning profile
-- `memory-machine-learning.md` - ML learning profile
+- [Single-subject tutoring](examples/transformer-learning-session.md)
+- [Switching subjects and restoring progress](examples/multi-domain-switching-session.md)
+- [Teaching rules](rules/teaching_rules.md)
 
-## File Structure
+## Skill Package
 
 ```
 Mentor-dots/
 ├── SKILL.md                              # This file - main entry point
-├── README.md                             # Human-readable documentation
-├── INSTALL.md                            # Installation guide
 ├── LICENSE                               # MIT License
-├── desktop/                             # Windows desktop app
 ├── rules/
 │   └── teaching_rules.md                # Core pedagogical principles (v3.0)
 ├── skills/                               # Core skills and course slide tutoring
@@ -263,11 +258,9 @@ Mentor-dots/
 │   │   └── SKILL.md
 │   └── conversation-reflection/
 │       └── SKILL.md
-└── examples/                             # Example learning profiles
+└── examples/
     ├── transformer-learning-session.md
-    ├── multi-domain-switching-session.md  # ⭐ v3.0 NEW
-    ├── memory-web-development.md
-    └── memory-machine-learning.md
+    └── multi-domain-switching-session.md
 ```
 
 ## Theoretical Foundation
