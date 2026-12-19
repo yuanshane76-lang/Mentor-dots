@@ -140,7 +140,7 @@ _OTHER = re.compile(
     r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
 )
 _PLAN = re.compile(
-    r"排课|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排课|分配.{0,5}时间|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
     r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
 )
 _AVAILABLE = re.compile(
@@ -235,7 +235,13 @@ def _budgets(q, times):
         after = re.split(r"[,。;!?]", right)[0]
         if re.search("1直在[^,]*[,。]?(足足|约|整整)?有?$", left):
             continue
-        if _PAST.search(before) or _NOT_BUDGET.search(before) or _NOT_AFTER.match(after):
+        # Durations of travel, sleep, class, or a timed assignment do not
+        # describe the remaining study budget, even in a tutoring question.
+        non_study = (re.search(r"来回|往返|路上(?:得|要|要花|花)|通勤|车程|考试(?:是|有|考|要|长)|"
+                               r"比赛|工作时长|上班|睡眠|午睡|开会|排队|跑步|运动",before)
+                     or re.match(r"(?:左右)?(?:可以|能|想|要|才能|用来|留给|给|打算|去)?"
+                                 r"(?:睡|休息|锻炼|路程|路上|坐车|打球|收拾|吃饭|开会|上班|刷视频)",after))
+        if non_study or _PAST.search(before) or _NOT_BUDGET.search(before) or _NOT_AFTER.match(after):
             continue
         if re.search(r"不是$|原先是$|原计划是$", before) or re.search("^(已经|是已经|是用掉|是过去|是已用)", after):
             continue
@@ -362,6 +368,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
             handoff=False
     planning=bool(_PLAN.search(q) or re.search("排(?:个|下|排|咱|我们)|分分时间|帮我调|调整.{0,6}安排|安排.*动",q))
     if planning and not _HOLD.search(q):
+        if (not _personal_total(q) and
+                re.search(r"(?:给|为|其中|单独)(?:这|那|1)(?:门|科|堂)|"
+                          r"(?:其余|剩下|余下|剩余)(?:的)?时间|每节|第[1-9]节",q)):
+            return ask(_HOWLONG)
         if not _TODAY.search(q) and not _OTHER_DAY.search(q) and not prior_kind and not re.search("现在|只剩|还能|剩余",q):
             return ask("要排在今天吗？请说一下你今天能用于学习的总时长。")
         if re.search(r"今明|这[2几]天|这星期",q) or re.search(r"\d+天(?:内|的时间)",q):
@@ -415,6 +425,8 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     except (ValueError, ZeroDivisionError):
         return ask() if wanted or today or correction else result()
     if not times:
+        if planning and today and re.search("时间|计划|时长|空档|自习", q):
+            return ask(_HOWLONG)
         if correction and (_POINT.search(q) or _PART.search(q)):
             try:
                 return checked(*_edit(q, prev, current, None, []))
@@ -426,8 +438,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
             return ask(_HOWLONG)
         return result()
     keep = _budgets(q, times)
+    if not planning and not keep and not correction:
+        return result()
     if not keep:
-        if planning and today and re.search("今天的学习|今日学习|全科|全天|今天的复习",q):
+        if planning and today and not _PAST.search(q) and not _OTHER.search(q):
             return ask(_HOWLONG)
         return result()
 
