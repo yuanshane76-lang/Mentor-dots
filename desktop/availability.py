@@ -33,6 +33,9 @@ def _normalize(text):
     q = re.sub(r"\s+", "", q).translate(str.maketrans("两俩〇鐘頭時個點", "二二零钟头时个点"))
     q = re.sub(r"(?<=[\d半])(?:hours?|hrs?|h)(?![a-z])|钟头", "小时", q)
     q = re.sub(r"(?<=\d)(?:minutes?|mins?|m)(?![a-z])", "分钟", q)
+    # "四十一直到" contains a discourse marker, not minute forty-one.
+    q = q.replace("仨","三").replace("一直到","直到").replace("一直至","至")
+    q = re.sub(r"(?:别|不要|不用)排(?:太多|太满|太紧|太晚|超时)", "适量安排", q)
     q = _ZH.sub(_number, q)
     q = re.sub(r"(?<=\d)点(?=\d+(?:个)?小时)", ".", q)
     q = re.sub(r"(\d+)分之(\d+)(?=(?:个)?小时)", r"\2/\1", q)
@@ -55,7 +58,7 @@ _PERIOD = r"凌晨|清晨|早上|上午|午休|中午|下午|傍晚|晚上|晚�
 _CLOCK = r"(?:\d{1,2}:\d{2}|\d{1,2}(?:点|时)(?!间|长)(?:半|[123]刻钟?|\d{1,2}分?)?)"
 _RANGE = re.compile(
     rf"(?P<p>{_PERIOD})?(?:从)?(?P<a>现在|{_CLOCK}|\d{{1,2}})"
-    rf"(?:整)?(?:开始)?(?:一直)?(?:能|可以)?(?:学习?|自习|复习|看书)?"
+    rf"(?:整)?(?:开始)?(?:一直|直)?(?:能|可以)?(?:学习?|自习|复习|看书)?"
     rf"(?:到|至|[-~—–～→])(?P<q>{_PERIOD})?(?P<b>{_CLOCK})(?:止|结束)?"
 )
 _POINT = re.compile(rf"(?P<p>{_PERIOD})?(?P<a>{_CLOCK})")
@@ -89,7 +92,15 @@ def _period(m, q):
     if m["p"]:
         return m["p"]
     context = re.search(rf"({_PERIOD})[^,。;!?]{{0,10}}$", q[:m.start()])
-    return context[1] if context else ""
+    if context:return context[1]
+    # "我只有晚上有空，七点到九点" inherits an unambiguous period
+    # from the preceding clause, but two different ranges never share it.
+    prior=q[:m.start()].rstrip(",")
+    if not _POINT.search(prior):
+        last=list(re.finditer(_PERIOD,prior))
+        if last and len(prior)-last[-1].end()<=12:
+            return last[-1][0]
+    return ""
 
 
 def _times(q, now):
@@ -98,7 +109,11 @@ def _times(q, now):
     masked = list(q)
     for m in _RANGE.finditer(q):
         p = _period(m, q)
-        start = _clock(m["a"], p or m["q"], now)
+        implied = m["q"]
+        # 11:30 to 1 pm crosses noon. Do not force the first endpoint to 23:30.
+        if not p and implied in ("下午","中午","午休") and _clock(m["a"],"",now)>=8*60:
+            implied=None
+        start = _clock(m["a"], p or implied, now)
         end = _clock(m["b"], m["q"] or p, now)
         if end <= start and not m["q"] and 6 * 60 <= start <= 12 * 60 and end < 6 * 60:
             end += 12 * 60
@@ -140,7 +155,7 @@ _OTHER = re.compile(
     r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
 )
 _PLAN = re.compile(
-    r"排课|分配.{0,5}时间|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排课|(?:列|做|给|定|做份|排).{0,10}(?:学习计划|学习安排|复习计划|时间表)|分配.{0,5}时间|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
     r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
 )
 _AVAILABLE = re.compile(
@@ -433,6 +448,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     wanted = explicit or bool(_AVAILABLE.search(q))
     if today and re.search("没空|没时间|不能学|学不了|无法学习|不学了|休息1天|没有时间", q) and not re.search(r"\d|半", q):
         return result("plan", 0)
+    if not planning and not correction and not invited and re.search(
+            r"做完了|翻完了|学完了|听完了|结束了|过去了",q) and not re.search(
+            r"还剩|只剩|剩下|还有|能学|能复习|可用|再学",q):
+        return result()
     if _AMBIGUOUS.search(q):
         return ask(_HOWLONG) if wanted or today else result()
     try:
