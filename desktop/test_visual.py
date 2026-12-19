@@ -74,7 +74,11 @@ class TeacherUI(unittest.TestCase):
         next_q=self.room("reviewPoint",concept=q["concept"])["quiz"]
         self.assertEqual(next_q["kind"],"transfer")
         self.assertNotEqual(q["plots"],next_q["plots"])
-        a=self.room("chat",text="图 B")
+        correct=max(range(2),key=lambda j:abs(correlation(*zip(*next_q["plots"][j]))))
+        a=self.room("answer",id=next_q["id"],choice=correct)
+        self.assertTrue(a["quiz"]["awaitingReason"])
+        self.assertEqual(a["skills"][0]["level"],3)
+        a=self.room("chat",text="这组点接近一条斜直线，适合用直线拟合。")
         self.assertEqual(a["skills"][0]["level"],4)
 
     def test_plot_wrong_defer_resume_assisted(self):

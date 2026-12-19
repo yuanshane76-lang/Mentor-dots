@@ -98,7 +98,8 @@ class Teaching(unittest.TestCase):
             a=self.room("answer",id=b["id"],typed=str(build_v1(topic,1)[1]))
             self.assertEqual(a["proof"][-1]["status"],"独立通过")
         self.f.now+=timedelta(days=2)
-        self.assertEqual(len(self.room()["reviews"]),4)
+        self.assertEqual(len(self.room()["reviews"]),0)
+        self.assertEqual(len(self.room()["extraReviews"]),4)
 
     def test_page_bridge(self):
         api=Desktop(self.f.lib.db.parent,False)

@@ -1,0 +1,13 @@
+.tutorQ .answerLine{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:8px;margin-top:12px}
+.tutorQ .answerLine input{min-width:0;font-variant-numeric:tabular-nums}
+.tutorQ .stepPrompt{align-items:flex-start;margin:8px 0 12px;overflow-wrap:anywhere}
+.tutorQ .stepPrompt svg{flex-shrink:0}
+.tutorQ .thoughtOptions{flex-wrap:wrap;gap:6px}
+.tutorQ .whyBlock{display:grid;gap:6px;margin-top:10px}
+.tutorQ .whyChoice{justify-content:flex-start;text-align:left;line-height:1.6;min-height:38px;padding:8px 12px;white-space:normal;border:1px solid #e2e5eb;border-radius:9px;background:#fff}
+.tutorQ .whyChoice:hover,.tutorQ .whyChoice:focus-visible{background:#f2f6fc;border-color:#97b6e4}
+.tutorQ .source{flex-wrap:wrap;gap:6px}
+.tutorQ .source .link{max-width:100%;min-width:0}
+.tutorQ .source .link span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tutorQ .minor{flex-wrap:wrap;overflow-wrap:anywhere}
+.tutorQ h3,.tutorQ small{overflow-wrap:anywhere}

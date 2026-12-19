@@ -30,7 +30,7 @@ def detect(text):
 def concept(topic,line):
     return NAMES.get(topic) or "原文回忆 · "+re.sub(r"\s+"," ",line)[:45]
 
-def scatter(index,transfer=False):
+def scatter(index,transfer=False,*,swap=False):
     """A balanced curve cancels linear association. Verify both figures numerically."""
     xs=range(-11,12)
     tilt=-1 if index%3==1 else 1
@@ -38,7 +38,7 @@ def scatter(index,transfer=False):
     jitter=lambda j: ((j*7+index*3)%11-5)/55
     line=[[x,round(tilt*x/13+jitter(x),4)] for x in xs]
     curve=[[x,round(curve_sign*(1.65*(x/11)**2-.78)+jitter(abs(x)),4)] for x in xs]
-    plots=[curve,line] if index%2 else [line,curve]
+    plots=[curve,line] if bool(index%2) ^ swap else [line,curve]
 
     def strength(data):
         avg=sum(y for _,y in data)/len(data)
@@ -96,9 +96,10 @@ def numeric_solution(topic,n):
 
 def blanks(line):
     line=line[:160]
-    for m in re.finditer(r"[A-Za-z]{4,}|[\u4e00-\u9fff]{2,4}|\d+(?:\.\d+)?",line):
+    # Mask a complete segment, never an arbitrary four-character prefix.
+    for m in re.finditer(r"[A-Za-z]{4,}|[\u4e00-\u9fff]{2,}|\d+(?:\.\d+)?",line):
         word=m[0]
-        if line.count(word)!=1:continue
+        if len(word)>24 or line.count(word)!=1:continue
         yield "原文填空 · "+line[:m.start()]+" ____ "+line[m.end():],word
 
 def equal(raw,key):
