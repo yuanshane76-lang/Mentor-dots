@@ -247,37 +247,86 @@ def _furniture(pages):
             and _key(title) not in _LEXICON and len(_forms(title)) == 1}
 
 
-def _topic(text, heading):
-    """Heading, term in a definition, or a complete short subheading."""
-    if ":" in text and len(text) <= 100 and len(_forms(text)) > 1:
-        return text
-    pieces = re.split(r":|(?:\s+(?:is defined as|refers to)\s+)|(?:是指|指的是|定义为)",
-                      text, maxsplit=1, flags=re.I)
+_STEP = re.compile(
+    r"^(?:第\s*[\d一二三四五六七八九十零]+\s*步|步骤\s*[\d一二三四五六七八九十零]+|"
+    r"(?:step|stage)\s*\d+\b|例题?\s*\d*(?:[:\s]|$)|【例题?】|"
+    r"(?:说明|注意|结论|步骤|假设|条件|结果|难点|解答?|例题?|notes?|examples?|answers?)\s*:)", re.I)
+_PROSE = re.compile(
+    r"^(?:这些|这意味着|将|下一个|若|则|虽然|因此|所以|由于|如果|这是|该|这种|当|其中|例如|如下|考虑|为了|之前|"
+    r"可以|就是|的|每次|根据|接下来|无需|不必|假设|请|下图|忽略|一个|我们|"
+    r"(?:if|when|then|please|suppose|this|we|let|for example)\b)|"
+    r"可以|能够|需要|存在一个|的目标是|使得|得到|表现为|如下|因此|如何|(?<!不)是(?!否)|"
+    r"(?:它|其|中|的|是|为|了|从|将|把|被|以及|并且|一个|与|及|和|或|至|——)$")
+_MATH = re.compile(
+    r"[\ufffd\ue000-\uf8ff=≤≥≈≜∈∉⊆∑∫≡∝×÷→←^{}]|([A-Za-z])\1{3,}|"
+    r"^([a-z])\2$|\s\+\s|[a-z]{1,3}\([a-z]{1,3}\)$|(?:^|\s)(?:min|max|log\d*|s\.t\.)\s+[a-z]{1,3}\b|\d\s*(?:\+|/)\s*\d", re.I)
+_DEFINITION = re.compile(r":|\s+(?:is defined as|refers to)\s+|是指|指的是|定义为", re.I)
+
+
+def _credible(text):
+    """Reject formula runs, list furniture and sentence fragments, including headings."""
+    if (not _usable(text) or _STEP.search(text) or _MATH.search(text)
+            or re.search(r"[。?!！？,，;；]|\.{2,}|…|[.]\s|[.]$", text)
+            or text.count("(") != text.count(")") or text.count("“") != text.count("”")):
+        return False
+    if _PROSE.search(text):
+        return False
+    if not re.search(_HAN, text):
+        # Keep named acronyms; OCR often turns each variable into doubled glyphs.
+        if not re.search(r"[a-zA-Z]{2,}", text) or re.fullmatch(r"(?:[a-z]){2}", text):
+            return False
+    return True
+
+
+def _topic(text, heading, outline):
+    """Prefer terms and definitions over incidental lines in a prose paragraph."""
+    if _STEP.search(text):
+        return ""
+    named = re.search(r"(?<![不非未])(?:称为|叫作|称作)([^。，!?；,.]{2,50})$", text.rstrip("。."))
+    if named and _credible(named[1]):
+        return named[1]
+    if ":" in text and len(text) <= 100:
+        names = _forms(text)
+        if len(names) > 1 and all(_credible(n) for n in names):
+            return text
+    pieces = _DEFINITION.split(text, maxsplit=1)
     if len(pieces) > 1:
         term = pieces[0].strip()
         if re.fullmatch(r"定义|知识点|概念|关键词|标题|课后练习|英文名|中文名|"
                         r"definition|topic|key concept|title|exercise", term, re.I):
             term = pieces[1].strip()
-        elif re.fullmatch(r"例题?|注意|例如|结论|目的|原因|步骤\s*\d*|条件|说明|示例|结果|解答?|"
-                          r"notes?|examples?|interpretation|conditions?|answers?|steps?\s*\d*", term, re.I):
-            return ""
-        if _usable(term) and len(term) <= 86 and not re.search("[,。!?！？]", term):
+        # A definition may be preceded by a topic-setting clause.
+        term = re.split(r"[,，](?![^()]*\))", term)[-1].strip()
+        names = _forms(term)
+        if len(names) > 1 and all(_credible(n) for n in names):
             return term
+        if len(term) <= 60 and _credible(term):
+            return term
+        return ""
     term = text.rstrip(".。")
     if _key(term) in _LEXICON:
         return term
-    if len(term) <= 100 and len(_forms(term)) > 1:
-        return term
-    if re.search(r"[。?!！？,，;；=]|[.]\s|[.]$", text):
+    if len(term) <= 100:
+        names = _forms(term)
+        if len(names) > 1 and all(_credible(n) for n in names):
+            return term
+    if not _credible(text):
         return ""
-    if not heading and re.search(r"需要|只(?:能|需)|务必|请|注意|(?:^|\s)(?:should|must|please|only)\b", text, re.I):
-        return ""
-    if len(text) <= (72 if heading else 34) and len(text.split()) <= (10 if heading else 5):
+    if (heading or outline) and len(text) <= (48 if heading else 24) and len(text.split()) <= (9 if heading else 5):
         return text
     return ""
 
 
-def _extract(plan, pages, relations, counts):
+def _wrapped(first, second):
+    # Join only a dangling conjunction or a short tail after a heading break.
+    # The citation itself remains two *original* page lines.
+    split = (re.search(r"(?:[与及和、或]|[与至—].)$", first)
+             or ("—" in first and len(first) >= 12 and len(second) <= 4))
+    return (len(first) >= 6 and split
+            and re.fullmatch(_HAN + r"{2,9}", second) and _credible(first + second))
+
+
+def _extract(plan, pages, relations, counts, passages):
     """Yield names and original source spans. Never renumber empty pages."""
     margins = _furniture(pages)
     for number, lines in enumerate(pages, 1):
@@ -291,22 +340,40 @@ def _extract(plan, pages, relations, counts):
                 continue
             if len(lines) > 1 and i in (0, len(lines)-1) and title in margins:
                 continue
+            title = re.sub(r"^[-–—]\s+", "", title)
             if _usable(title):
                 candidates.append((i, title, raw))
         if not candidates:
             counts["blank"] += 1
             continue
+        # Page breaks do not imply concept breaks. Accept a list of short
+        # labels, but do not turn each short line of a paragraph into a node.
+        outline = all(len(t) <= 24 and _credible(t) for _, t, _ in candidates)
         heading = ""
         chosen = set()
-        for i, title, raw in candidates:
+        continuation = None
+        for pos, (i, title, raw) in enumerate(candidates):
+            if i == continuation:
+                continue
             ref = dict(doc=plan["id"], page=number, line=i, quote=raw[:QUOTE_LEN])
             dependency = _dependency(title, heading) if len(title) <= QUOTE_LEN else None
             if dependency:
                 if all(dependency):
                     relations.append((*dependency, ref))
                 continue
-            term = _topic(title, not heading)
-            if not term or term in chosen:
+            first = pos == 0
+            if first and len(candidates) > 1:
+                j, tail, _ = candidates[1]
+                if j == i + 1 and _wrapped(title, tail):
+                    title += tail
+                    continuation = j
+            marked = bool(_PREFIX.match(_plain(raw)))
+            term = _topic(title, first, outline or marked)
+            if not term:
+                if len(passages) < MAX_REFS and re.search(_HAN + r"{3}", ref["quote"]):
+                    passages.append(ref)
+                continue
+            if term in chosen:
                 continue
             if not heading:
                 heading = term
@@ -316,11 +383,44 @@ def _extract(plan, pages, relations, counts):
             chosen.add(term)
             yield _forms(term), ref, len(chosen) == 1
         if not chosen:
-            # A page of prose may have no section heading. Preserve a short
-            # verbatim passage instead of inventing a concept or dropping it.
-            i, text, raw = candidates[0]
-            label = text if len(text) <= 68 else text[:67] + "…"
-            yield (label,), dict(doc=plan["id"], page=number, line=i, quote=raw[:QUOTE_LEN]), True
+            counts["prose"] += 1
+
+
+def _mentions(index, passages, visited):
+    """Corroborate an existing term in another document, never infer a prerequisite.
+
+    A Chinese occurrence must align with both a lexical start and an end.
+    Require two different pages in that document. Do not promote arbitrary
+    repeated substrings, ambiguous aliases or terms within longer compounds.
+    """
+    if len(passages) < 2 or len(visited) >= MAX_REFS:
+        return
+    terms, sources = {}, {}
+    for key, node in index.items():
+        sources[key] = {r["doc"] for r in node["refs"]}
+        for name in _names(node):
+            if re.fullmatch(_HAN + r"{3,20}", name):
+                if terms.setdefault(name, key) != key:
+                    terms[name] = None
+    if not terms:
+        return
+    boundaries = r"""[\s，。！？、；：,.!?;:()（）《》“”"'【】]"""
+    pattern = re.compile(r"(?:^|" + boundaries + r"|的|一个|一种|求出|得到|获得|存在|给出|计算|称为)"
+                         r"(" + "|".join(sorted(terms, key=len, reverse=True)) + r")"
+                         r"(?=$|" + boundaries + r"|的|是|满足|对应|表示|需要)")
+    for doc, lines in passages.items():
+        mentions = defaultdict(dict)
+        for ref in lines:
+            for match in pattern.finditer(ref["quote"]):
+                key = terms[match[1]]
+                if key and doc not in sources[key] and len(mentions[key]) < 3:
+                    mentions[key].setdefault(ref["page"], ref)
+        for key, pages in mentions.items():
+            if len(pages) < 2 or len(visited) + len(pages) > MAX_REFS:
+                continue
+            for page, ref in pages.items():
+                index[key]["refs"].append(ref)
+                visited.add((key, doc, page))
 
 
 def _would_cycle(adjacency, before, after):
@@ -357,18 +457,22 @@ def build_graph(documents):
     graph = dict(nodes=[], edges=[], warnings=[])
     warnings = graph["warnings"]
     docs, relations, counts = {}, [], Counter()
+    passages = {}
     order = {}
     for plan, pages in documents:
         doc = plan["id"]
         if doc in docs:
             continue
         order[doc] = len(order)
-        items = list(_extract(plan, pages, relations, counts))
+        passages[doc] = []
+        items = list(_extract(plan, pages, relations, counts, passages[doc]))
         docs[doc] = sorted(items, key=lambda r: not r[2])
         if not items:
             warnings.append(f"第 {len(docs)} 份材料没有可索引的正文，请检查原页或重新解析。")
     if counts["ignored"]:
         warnings.append(f"已跳过 {counts['ignored']} 行疑似指令，未作为知识点。")
+    if counts["prose"]:
+        warnings.append(f"{counts['prose']} 页未识别出明确标题或定义，仅保留原页供阅读。")
     if counts["blank"]:
         warnings.append(f"{counts['blank']} 页缺少有效正文，页码已保留，请核对原件。")
 
@@ -421,6 +525,7 @@ def build_graph(documents):
                 continue
             visited.add(where)
             node["refs"].append(ref)
+    _mentions(index, passages, visited)
     if truncated:
         warnings.append(f"已达索引上限（{MAX_NODES} 个知识点或 {MAX_REFS} 条引用），其余原页仍可阅读。")
     for node in index.values():

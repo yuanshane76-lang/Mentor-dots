@@ -51,7 +51,7 @@ body.studying #learn{margin-left:0}
 #learn .blank h1{font-size:23px}
 </style>
 <div id="dropMask">松开文件 · 在 Mentor-dots 生成学习规划</div>
-<div id="learn"><div class="top spread"><div class="row"><div class="logo"><!--MARK-->Mentor-dots</div><b>材料与学习规划</b></div><div class="row"><small id="libMode"></small><button onclick="closeLibrary()">交互实验</button></div></div>
+<div id="learn"><div class="top spread"><div class="row"><div class="logo"><!--MARK-->Mentor-dots</div><b>材料与学习规划</b></div><div class="row"><small id="libMode"></small><button onclick="openModelSettings()">模型设置</button><button onclick="closeLibrary()">交互实验</button></div></div>
 <div class="l-body"><div class="sources"><button class="drop" id="dropArea" onclick="el('materialFile').click()"><b>导入学习材料</b><small>拖入 PDF · PPTX · PPT</small></button><input id="materialFile" hidden type="file" accept=".pdf,.pptx,.ppt" onchange="chooseDoc(this.files[0]);this.value=''"><input id="findDoc" type="search" placeholder="搜索我的材料" aria-label="搜索我的材料" oninput="drawDocs()"><div id="docs"></div></div><div class="work" id="work"></div></div></div>
 <script>
 icons.ArrowDown='<path d="M12 5v14m7-7-7 7-7-7"/>'
@@ -62,7 +62,7 @@ const dateN=(iso,n)=>{let d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate
 function closeLibrary(){document.body.classList.remove('studying');el('planNav').classList.remove('sel');el('courseHome').classList.add('sel');if(state)graph()}
 async function openLibrary(key=current?.id){
 document.body.classList.add('studying');el('courseHome').classList.remove('sel');el('planNav').classList.add('sel')
-el('libMode').textContent=state?.model?'本地规划 · '+state.model:'本地规划 · 离线'
+void refreshModel()
 docs=await apiLib('list');current=docs.find(x=>x.id==key)||docs[0];drawDocs();drawPlan()
 }
 const pct=d=>Math.round(100*d.tasks.filter(t=>t.done).length/d.tasks.length)
@@ -127,9 +127,19 @@ function editStep(i){
 let t=current.tasks[i]||{title:'',detail:'',page:1,minutes:6}
 matDialog(i===current.tasks.length?'添加任务':'编辑任务',`<label>任务名称<input id="lessonName" maxlength="100" value="${safe(t.title).replaceAll('"','&quot;')}"></label><label>如何自检<textarea id="lessonGoal" maxlength="360">${safe(t.detail)}</textarea></label><div class="row"><label>原文页码<input type="number" id="lessonPage" min="1" max="${current.count}" value="${t.page}"></label><label>时长（分钟）<input id="lessonTime" type="number" min="1" max="${current.minutes}" value="${t.minutes}"></label></div>
 <div class="spread">${current.tasks[i]&&current.tasks.length>1?`<button onclick="updateDoc('remove',{index:${i}})">移除任务</button>`:'<span></span>'}<button class="primary" onclick="updateDoc('${current.tasks[i]?'edit':'add'}',{index:${i},title:el('lessonName').value,detail:el('lessonGoal').value,page:el('lessonPage').value,minutes:el('lessonTime').value})">保存为待学</button></div>`)}
-function enhancePlan(){
-if(!state.model)return toast('请先在本机配置 DeepSeek')
-matDialog('AI 细化学习计划',`<p>将学习目标、任务标题及所在页的文本摘录发给 DeepSeek。最多 ${Math.ceil(current.tasks.length/12)} 次请求，按量计费。任务顺序、页码和完成进度将保留。</p><button class="primary" onclick="this.disabled=true;el('libError').textContent='正在细化，请稍候…';updateDoc('ai').finally(()=>this.disabled=false)">确认细化</button>`)}
+async function enhancePlan(){
+ if(loadBusy||!current)return
+ const doc=current
+ const approved=await authorizeModel('AI 细化学习计划',
+  `将《${doc.name}》的学习目标、任务标题及所在页的文本摘录发给模型。任务顺序、页码和完成进度将保留。`,
+  Math.ceil(doc.tasks.length/12),'确认细化')
+ if(!approved||doc!==current||loadBusy)return
+ matDialog('AI 细化学习计划','')
+ el('libError').textContent='正在细化，请稍候…'
+ const close=el('modal').querySelector('button')
+ close.disabled=true
+ try{await updateDoc('ai',{modelRevision:approved.revision})}finally{close.disabled=false}
+}
 function drawPlan(){
 let work=el('work'),d=current;work.scrollTop=0
 if(!d){work.innerHTML=`<div class="blank">${avatar(0)}<h1>从一份材料开始</h1><p>论文抓住研究主线，课件逐个知识点拆解。<br>导入后可以随时调整每天的学习量。</p><button class="primary" onclick="el('materialFile').click()">选择 PDF 或 PPT</button></div>`;return}
@@ -159,19 +169,27 @@ el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">
 ${r.ocr?'<small>本机 OCR 提取，请核对原件中的数字、公式和缩写。</small>':r.unreadable?'<small>本页没有识别到可靠正文，请核对原件。</small>':''}
 <section class="sheet">${r.image?`<img alt="PDF 第 ${num} 页" onclick="this.classList.toggle('zoom')" src="data:image/jpeg;base64,${r.image}">`:`<small>第 ${num} 张幻灯片 · 文字视图</small>${r.lines.map(x=>'<p>'+safe(x)+'</p>').join('')||'未提取到文字，请核对原件。'}`}</section>
 <div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused||num!==t.page?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>
-<div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。未关联时将本页文本、目标和问题发给 DeepSeek，按量计费。</small><p id="coachA"></p></div>`
+<div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。<span id="coachMode"></span></small><p id="coachA"></p></div>`
+paintModel()
 el('work').scrollTop=0
 }catch(e){fail(e)}
 }
 async function askPage(b){
-const out=el('coachA')
-b.disabled=true;out.textContent='正在阅读本页…'
+const out=el('coachA'),doc=current,page=pageNo,question=el('coachQ').value.trim()
+if(!question){out.textContent='请先输入问题。';return}
+b.disabled=true
 try{
 if(pywebview.api.desk){
-const r=await pywebview.api.desk('pageChat',{doc:current.id,page:pageNo,question:el('coachQ').value})
+const r=await pywebview.api.desk('pageChat',{doc:doc.id,page,question})
 if(r.error)throw Error(r.error)
 if(r.assigned){out.textContent='已交给本学科老师，请在私聊中继续。';return}
 }
-out.textContent=await apiLib('coach',{id:current.id,page:pageNo,goal:current.custom||brief[current.goal],question:el('coachQ').value})}catch(e){out.textContent=e.message}finally{b.disabled=false}
+if(!b.isConnected)return
+const approved=await authorizeModel('按本页讲解',
+ `将《${doc.name}》第 ${page} 页的文本、学习目标和你的问题发给模型。“${question}”`,1,'确认发送')
+if(!approved||!b.isConnected||doc!==current||page!==pageNo)return
+out.textContent='正在阅读本页…'
+out.textContent=await apiLib('coach',{id:doc.id,page,goal:doc.custom||brief[doc.goal],question,modelRevision:approved.revision})
+}catch(e){out.textContent=e.message}finally{b.disabled=false}
 }
 </script>

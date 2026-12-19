@@ -55,7 +55,7 @@ def launch_sample():
     import sys
     from pathlib import Path
     env = os.environ.copy()
-    for key in ("DEEPSEEK_API_KEY", "DSKEY", "MINERU_API_KEY"):
+    for key in ("DEEPSEEK_API_KEY", "DSKEY", "DASHSCOPE_API_KEY", "MINERU_API_KEY"):
         env.pop(key, None)
     # A PyInstaller child must not share the lifecycle of the parent unpack directory.
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"

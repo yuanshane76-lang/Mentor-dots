@@ -129,7 +129,8 @@ def publish(bids,materials,windows,reverse=False):
         plan.append(dict(k=key,review=due,concept=t.get("concept",""),uid=uid,
                          doc=t["doc"],page=t["page"],title=t["title"],
                          start=start.isoformat(timespec="minutes"),end=end.isoformat(timespec="minutes"),
-                         minutes=t["minutes"]))
+                         minutes=t["minutes"],**({field:t[field] for field in
+                         ("topicIds","topicTitle","goal","step") if field in t} if t.get("topicIds") else {})))
     reports=[]
     for b in bids:
         requested=sum(m for _,m,_ in b.items)

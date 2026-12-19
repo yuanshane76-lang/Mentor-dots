@@ -122,7 +122,7 @@ def worker(stage):
 
 def run(source, folder, stage):
     env = {k: v for k, v in os.environ.items()
-           if k.upper() not in ("DEEPSEEK_API_KEY", "DSKEY", "MINERU_API_KEY")}
+           if k.upper() not in ("DEEPSEEK_API_KEY", "DSKEY", "DASHSCOPE_API_KEY", "MINERU_API_KEY")}
     env["LOCALAPPDATA"] = str(folder / "sandbox")
     invoke = ("import sys,runpy; sys.path.insert(0,sys.argv[1]); "
               "runpy.run_path(sys.argv[2])['worker'](sys.argv[3])")

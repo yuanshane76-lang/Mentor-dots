@@ -490,7 +490,7 @@ class Library:
                 if op=="configure":
                     self.configure(p,pages,args,False)
                 else:
-                    check(model is not None,"请启用 DeepSeek。")
+                    check(model is not None,"请先在模型设置中启用服务。")
                     for j in range(0,len(tasks),12):
                         part=tasks[j:j+12]
                         rows=model(p,[dict(index=i+1,topic=t["title"],source=" ".join(pages[t["page"]-1])[:1100]) for i,t in enumerate(part)])

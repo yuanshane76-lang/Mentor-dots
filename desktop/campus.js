@@ -31,7 +31,7 @@ function resizeInput(){
 function status(){
  $('app').classList.toggle('waiting',!!pending)
  $('chat').setAttribute('aria-busy',String(!!pending))
- if($('modeStatus'))$('modeStatus').textContent=pending==='ai'?'DeepSeek 正在回复…':pending?'处理中…':''
+ if($('modeStatus'))$('modeStatus').textContent=pending==='ai'?(S?.providerLabel||'老师')+' 正在回复…':pending?'处理中…':''
  resizeInput()
 }
 async function run(op,a={},close=true){
@@ -60,7 +60,7 @@ async function selectRoom(id){
  dismiss();$('search').value=''
  await run('seen',{k:id});$('msg').focus()
 }
-function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.startup])}
+function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.modelRevision,s.startup])}
 async function refresh(){
  if(busy||pending||dirty||$('modal').open)return
  let id=tag, r=await rpc('get')
@@ -104,9 +104,11 @@ function roster(){
  (closed.length?`<details id="archives" ${opened?'open':''}><summary>归档课程 · ${closed.length}</summary>${closed.map(person).join('')}</details>`:'')+
  (ids.length?'':'<p class="note center">没有匹配的老师或消息</p>')
  $('nav').innerHTML=`<button class="nav" onclick="togglePanel('plan')">${ico('ListChecks',20)}学习计划<span>${S.proposal?'有待确认方案':''}</span></button>
+  ${btn('学习画像',"openPortrait()",'ChartNoAxesCombined','nav')}
   ${btn('学习记录',"togglePanel('records')",'BookMarked','nav')}
   ${btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen','nav')}
-  <button class="me" onclick="prefs()">${portrait}我的空间${ico('Settings',17)}</button>`
+  <div class="accountRow"><button class="me" onclick="prefs()">${portrait}我的空间</button>
+   <button class="modelLink" onclick="modelSettings()" aria-label="模型设置" title="模型设置 · ${esc(S.model||'离线')}">${ico('SlidersHorizontal',15)}模型设置${S.model?'<i></i>':''}</button></div>`
 }
 function head(){
  const home=k==='home',w=S.watch,{name,role}=identity(k)
@@ -130,7 +132,7 @@ function planMenu(){
  dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',btn('继续讲下一点',"run('lesson')",'Play','p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，DeepSeek 解答需单次授权。':'当前为本机离线学习。')+'</small>')
+ dialog('引导学习',btn('继续讲下一点',"run('lesson')",'Play','p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，在线解答需单次授权。':'当前为本机离线学习。')+'</small>')
 }
 
 

@@ -25,6 +25,8 @@ class Desktop(Studio):
         from step_advice import Coaching
         self._coach=Coaching()
         self._school=School(self._library)
+        from course_builder import CourseBuilder
+        self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
         from syllabus import Review
         self._review=Review(self._school,lambda:self._model)
         self._watch=Watch()
@@ -45,14 +47,14 @@ class Desktop(Studio):
         self._focused=False
         self._bar=None
 
-    def action(self,op="load",arg="",qid=""):
+    def action(self,op="load",arg="",qid="",revision=None):
         with self._lab_lock:
-            if not self._lab:return super().action(op,arg,qid)
+            if not self._lab:return super().action(op,arg,qid,revision)
             k,ref,lab=self._lab
             row=lab.action(op,arg,qid)
             if op in ("choose","show") and row["done"]:
                 self._school.call("labResult",dict(k=k,ref=ref,row=row))
-            return row
+            return dict(row,localOnly=True)
 
     def _open(self,mode,k=None,target=None):
         if mode=="lab":
@@ -69,6 +71,8 @@ class Desktop(Studio):
             if target:
                 window.evaluate_js("void openLibrary("+json.dumps(target["doc"])+").then(()=>learnTask("+str(int(target["index"]))+","+str(int(target["page"]))+"))")
             else:window.evaluate_js("void openLibrary()")
+        elif target=="modelSettings":
+            window.evaluate_js("void modelSettings()")
         else:window.evaluate_js("void selectRoom("+json.dumps(k or self._last)+")")
 
     def _view(self):
@@ -79,8 +83,37 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op=="openModels":
+                spawn(self._open,"main",None,"modelSettings")
+                return {}
+            if op=="modelOptions":
+                return self._model_options()
+            if op in ("modelChange","probeModel"):
+                if self._sample:
+                    raise ValueError("示例窗口仅供离线体验。")
+                if op=="modelChange":
+                    return self._model_options(a.get("changes"),a.get("revision"))
+                status=self.model_status()
+                if not status["model"]:
+                    raise ValueError("请先保存并启用服务。")
+                self._sender(a.get("revision"))(dict(model=status["model"],stream=False,
+                    max_tokens=16,thinking={"type":"disabled"},
+                    messages=[dict(role="user",content="请只回复 OK")]))
+                return dict(ok=True)
+            if op in self._builder.operations:
+                if self._sample:
+                    raise ValueError("示例课仅供离线体验。")
+                return self._builder.call(op,k,a)
+            if op=="portrait":
+                return self._school.call("portrait")
+            if op in ("mapPreview","mapReview","stepPreview","stepCoach","preview","ai"):
+                route=self.model_status()
+                model=route["model"]
+                version=route["revision"]
+                send=self._sender(version)
             if op in ("clear","archive","resetMap") or op=="enroll" and k!="home":
                 self._review.revoke(k)
+                self._builder.revoke(k)
             if op in ("courseMap","resetMap"):
                 return self._school.call(op,a)
             if op=="mapStop":
@@ -88,9 +121,9 @@ class Desktop(Studio):
             if op in ("mapPreview","mapReview"):
                 if self._sample:raise ValueError("示例窗口仅供离线体验。")
                 if op=="mapPreview":
-                    return self._review.preview(k,self._model,a.get("limit",1))
-                return self._review.run(k,a.get("consent"),a.get("index"),self._model,
-                                         lambda payload:app.infer(self._key,payload))
+                    result=self._review.preview(k,model,a.get("limit",1),version)
+                    return dict(result,providerLabel=route["providerLabel"])
+                return self._review.run(k,a.get("consent"),a.get("index"),model,send,version)
             if op=="sample":
                 if self._sample or time.monotonic()-self._sample_started<5:
                     raise ValueError("示例课正在运行或启动中。")
@@ -167,24 +200,36 @@ class Desktop(Studio):
             if op in ("stepPreview","stepCoach"):
                 def current():return self._school.call("get",dict(k=k))["rooms"][k]
                 if op=="stepPreview":
-                    return self._coach.preview(k,current(),self._model)
-                return self._coach.suggest(k,current,self._model,a.get("consent"),
-                                           lambda payload:app.infer(self._key,payload))
+                    return dict(self._coach.preview(k,current(),model,version), **route)
+                return self._coach.suggest(k,current,model,a.get("consent"),send,version)
             if op in ("ai","preview"):
                 s=self._school.call("get",a)
                 room=s["rooms"][k]
                 ref=room["next"]
                 if not ref or ref["doc"]!=a["doc"] or ref["page"]!=a["page"]:raise ValueError("当前页已变化，请重新确认")
                 doc=self._library.get(ref["doc"])
-                lines=self._school.pages(ref["doc"])[ref["page"]-1]
+                from school import apply_pages
+                wiki={}
+                if room.get("outline",{}).get("mode")=="wiki":
+                    wiki=self._school.call("courseMap",dict(k=k))["graph"]
+                lines=apply_pages(self._school.pages(ref["doc"]),ref["doc"],wiki)[ref["page"]-1]
                 if not lines:raise ValueError("当前页缺少可核对的正文。")
                 ctx=teaching.model_context(room,doc,ref,lines,a["question"])
+                def on_page(r):
+                    return r["doc"]==ref["doc"] and r["page"]==ref["page"]
+                if wiki:
+                    ctx["本页学习目标"]=[dict(知识点=n["label"],目标=n["goal"]) for n in wiki["nodes"]
+                                      if any(on_page(r) for r in n["refs"])][:8]
+                    if any(on_page(r) for r in wiki.get("corrections",[])):
+                        ctx["正文说明"]="含用户确认的转写，符号仍需对照原件。"
+
                 body=json.dumps(ctx,ensure_ascii=False)
-                stamp=hashlib.sha256((k+body+self._model).encode()).hexdigest()
-                if op=="preview":return dict(consent=stamp,context=ctx)
+                stamp=hashlib.sha256((k+body+model+version).encode()).hexdigest()
+                if op=="preview":return dict(consent=stamp,context=ctx,**route)
                 if a.get("consent")!=stamp:raise ValueError("学习上下文已更新，请重新预览后确认。")
-                if not self._model:raise ValueError("未启用 DeepSeek，仍可使用本地讲解和练习。")
-                a["reply"]=app.infer(self._key,dict(model=self._model,stream=False,temperature=.25,max_tokens=1400,
+                if not model:raise ValueError("请先在模型设置中启用服务。")
+                a["providerLabel"]=route["providerLabel"]
+                a["reply"]=send(dict(model=model,stream=False,temperature=.25,max_tokens=1400,
                     thinking={"type":"disabled"},messages=[dict(role="system",content=teaching.PROMPT),
                     dict(role="user",content=body)]))
                 op="answerAI"
@@ -225,7 +270,9 @@ class Desktop(Studio):
                     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as reg:
                         state["startup"]=winreg.QueryValueEx(reg,"MentorTeachers")[0]=='"'+sys.executable+'" --tray'
                 except OSError:state["startup"]=False
-            state.update(watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),model=self._model)
+            status=self.model_status()
+            state.update(watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),
+                         model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"])
             return state
         except ValueError as exc:return {"error":str(exc) if type(exc)==ValueError else "请检查输入格式。"}
         except Exception:
@@ -237,6 +284,7 @@ class Desktop(Studio):
             return {"error":"示例窗口仅供离线体验。"}
         result=super().library(op,args)
         if op=="delete" and "error" not in result:
+            self._builder.forget(args.get("id"))
             self._school.call()
         return result
 
@@ -437,6 +485,12 @@ def verify(api):
 if __name__=="__main__" and len(sys.argv)>1 and sys.argv[1] in ("--check-import","--check-demo","--check-record","--check-courses"):
     from walkthrough import exercise
     exercise(Desktop,sys.argv[1].split("-")[-1])
+elif __name__=="__main__" and "--check-builder" in sys.argv:
+    from smoke_builder import main
+    main()
+elif __name__=="__main__" and "--check-workspace" in sys.argv:
+    from smoke_workspace import check_workspace
+    check_workspace(Desktop)
 elif __name__=="__main__" and "--check-device" in sys.argv:
     from verify_device import check_devices
     check_devices(Desktop)

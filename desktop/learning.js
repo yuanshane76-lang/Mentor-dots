@@ -90,12 +90,13 @@ function agenda(){
  dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page}))).join('')||'暂时没有待学任务。')
 }
 async function askAI(){
+ if(!S.model)return modelSettings()
  let r=c.next;if(!r)return
  let question=c.messages.slice().reverse().find(m=>m.mine)?.text||''
  let roomId=k
  let p=await rpc('preview',{...r,question})
  if(k!==roomId)return
- dialog('本次发送给 DeepSeek 的内容',`<small>只发送以下内容，按 API 用量计费。不会发送窗口画面或完整聊天历史。</small>
+ dialog('本次发送给 '+p.providerLabel+' 的内容',`<small>${esc(p.model)} · 只发送以下内容，按 API 用量计费。不会发送窗口画面或完整聊天历史。</small>
  ${Object.entries(p.context).map(([label,value])=>`<div><b>${esc(label)}</b><div class="sub" style="overflow-wrap:anywhere;white-space:pre-wrap">${esc(typeof value=='string'?value||'空':JSON.stringify(value,null,1))}</div></div>`).join('')}
  <button id="consent" class="p">确认发送</button>`)
  $('consent').onclick=async function(){this.disabled=true;busy=true;try{await run('ai',{...r,k:roomId,question,consent:p.consent})}finally{this.disabled=false;busy=false;status()}}

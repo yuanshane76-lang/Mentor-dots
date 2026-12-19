@@ -81,7 +81,7 @@ def detach(c, removed_ids):
             msg["action"] = ""
         # Old explanations did not carry a page ID. Keep them readable,
         # but stop including them in the next model context after deletion.
-        if msg.get("reason", "").startswith(("DeepSeek", "沿课件")):
+        if msg.get("reason", "").startswith(("DeepSeek","阿里云百炼", "沿课件")):
             msg["detached"] = True
 
 def initialize(c,k):
@@ -638,7 +638,7 @@ def model_context(room,doc,ref,source,question):
     return dict(目标=" · ".join(x for x in [room["profile"]["goal"],room["scope"],doc.get("custom") or GOALS.get(doc["goal"],"逐点学习")] if x),
         画像=room["profile"],当前小点=focus,页码=ref["page"],原文=" ".join(source)[:5600],问题=question[:800],
         诊断建议=[s["focus"] for s in room["skills"] if s["focus"]],最近作答=recent,待复测=[r["concept"] for r in room["reviews"]][:5],
-        上次讲解=next((m["text"][:350] for m in reversed(room["messages"]) if not m["mine"] and not m.get("detached") and m["reason"].startswith(("DeepSeek","沿课件"))),""))
+        上次讲解=next((m["text"][:350] for m in reversed(room["messages"]) if not m["mine"] and not m.get("detached") and m["reason"].startswith(("DeepSeek","阿里云百炼","沿课件"))),""))
 
 PROMPT="""你是学生本学科的导师。按目标、基础、表达偏好和待复测点决定深度，不重复询问已知信息。
 只讲当前一个小点。学生说卡住时，定位原句，核查最小前置条件，给一个让学生自己完成的追问后停止。

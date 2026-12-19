@@ -3,9 +3,9 @@
 let syllabusView,reviewTicket
 function outlineEntry(tiny){
  const o=c.outline
- const text=o?`${o.topics} 个知识点 · ${o.shared} 个跨材料 · ${o.links} 条先修关系`:'按原页整理中英文术语与先修关系'
- if(tiny)return `<small>${esc(text)} · 课件中可查看</small>${S.model&&!S.sample&&o?.topics>o?.checked?'<label><input type="checkbox" id="previewMap"> 保存后预览 AI 校订，另行确认才会发给 DeepSeek</label>':''}`
- return `<button class="outlineEntry" onclick="courseMap()">${ico('BookMarked',20)}<span><b>课程知识体系</b><small>${esc(text)}</small></span>${ico('ChevronRight',16)}</button>`
+ const text=o?`${o.mode==='wiki'?'课程 Wiki':o.mode?'本地候选':'旧索引 · 打开后更新'} · ${o.topics} 项 · ${o.shared} 个跨材料 · ${o.links} 条学习顺序`:'按原页整理中英文术语与先修关系'
+ if(tiny)return `<small>${esc(text)} · 课件中可查看</small>${!S.sample&&c.ids.length&&!c.archive?'<label><input type="checkbox" id="previewMap"> 保存后进入 AI 备课，确认才发送</label>':''}`
+ return `<button class="outlineEntry" onclick="courseMap()">${ico('BookMarked',20)}<span><b>知识网络与学习计划</b><small>${esc(text)}</small></span>${ico('ChevronRight',16)}</button>`
 }
 function handoffs(p,open=false){
  if(!p.team)return ''
@@ -24,47 +24,49 @@ async function courseMap(reset=false){
  if(owner==='home')return
  const data=await rpc(reset?'resetMap':'courseMap',{revision:syllabusView?.revision})
  if(owner!==k)return
- const {graph:g,files}=data
+ const {graph:g,files}=data,wiki=g.mode==='wiki'
  const byId=new Map(files.map((d,i)=>[d.id,{...d,n:i+1}]))
  const warnings=[...g.warnings,...files.flatMap(d=>d.warnings.map(w=>d.name+' · '+w))]
+ if(g.pendingDocs?.length)warnings.unshift('有 '+g.pendingDocs.length+' 份新增材料尚未纳入已确认的 Wiki，请重新备课。')
  const nodes=g.nodes.map((n,i)=>({...n,i,shared:new Set(n.refs.map(r=>r.doc)).size,
-   terms:[n.label,...n.aliases,...n.refs.flatMap(r=>[r.quote,r.context||''])].join(' ').normalize('NFKC').toLowerCase()}))
+   terms:[n.label,n.chapter,n.summary,n.goal,...n.aliases,...n.refs.flatMap(r=>[r.quote,r.context||''])].join(' ').normalize('NFKC').toLowerCase()}))
  syllabusView={...data,owner,byId,nodes,topics:new Map(nodes.map(n=>[n.id,n])),limit:40}
  const reviewed=nodes.filter(n=>n.note).length
  const shared=nodes.filter(n=>n.shared>1).length
  const pages=files.reduce((s,d)=>s+d.pages,0)
- const ai=S.model&&!data.archive&&!S.sample&&nodes.length>reviewed
+ const ai=!wiki&&S.model&&!data.archive&&!S.sample&&nodes.length>reviewed
  const title=esc(c.name)
- dialog('课程知识体系',`<div class="syllabus">
- <div class="syllabusTop"><div><strong>${title}</strong><small>${files.length} 份材料　${pages} 页　·　${nodes.length} 个知识点　${shared} 个跨材料　${g.edges.length} 条先修关系</small></div>
- <div class="mapButtons">${ai?btn('预览 AI 校订','mapPreview(1)','','p'):''}${g.audits?.length||reviewed?btn('重建','resetMap()','','pill'):''}</div></div>
+ dialog(wiki?'课程 Wiki · 知识网络':'课程知识体系',`<div class="syllabus">
+ <div class="syllabusTop"><div><strong>${title}</strong><small>${files.length} 份材料　${pages} 页　·　${nodes.length} ${wiki?'个知识点':'条本地候选'}　${shared} 个跨材料　${g.edges.length} 条学习顺序</small></div>
+ <div class="mapButtons">${nodes.length?btn('全课网络','showNetwork()','','pill'):''}${wiki&&!data.archive?btn('编辑','openBuilder(true)','','pill'):''}${!S.sample&&!data.archive&&files.length?btn(wiki?'重新备课':'AI 备课','openBuilder()','','p'):''}</div></div>
+ ${routeHead(syllabusView)}
  ${warnings.length?`<details class="mapNotice"><summary>${warnings.length} 条需核对的解析或术语提示</summary>${warnings.map(w=>`<small>${esc(w)}</small>`).join('')}</details>`:''}
  <div class="mapFilters"><input id="topicSearch" type="search" placeholder="查术语、英文别名或原句" aria-label="查知识点" oninput="filterTopics()">
  <select id="mapFile" aria-label="筛选课件" onchange="filterTopics()"><option value="">全部课件</option>${files.map((d,i)=>`<option value="${d.id}">${i+1} · ${esc(d.name)}</option>`).join('')}</select>
- <select id="mapType" aria-label="筛选关联" onchange="filterTopics()"><option value="">全部知识点</option><option value="shared">跨材料</option><option value="link">有先修关系</option><option value="ai">有 AI 短释</option></select></div>
+ <select id="mapType" aria-label="筛选关联" onchange="filterTopics()"><option value="">全部知识点</option><option value="shared">跨材料</option><option value="link">有先修关系</option><option value="ai">有概念解释</option><option value="due">到期复测</option><option value="learn">待验证</option></select></div>
  <div class="mapGrid"><div id="topicList" aria-label="知识点目录"></div><article id="topicDetail" aria-live="polite"></article></div>
- <small>${reviewed||S.model&&!S.sample?'AI 短释 '+reviewed+' / '+nodes.length:'本地整理 · 未调用云模型'}　·　按首次出现排序。只有课件明确说明的先修关系才会列出，阅读不计掌握。</small>
+ <div class="prepFoot"><small>${wiki?('已确认 · '+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${wiki||g.audits?.length||reviewed?btn('恢复本地索引','resetMap()','','pill'):''}</div>
  ${g.audits?.length?`<details class="exchange"><summary>AI 校订记录 · 最近 ${g.audits.length} 批</summary>${g.audits.map((a,i)=>`<small>第 ${i+1} 批 · 学科老师提出 ${a.proposed} 条，教研复核否决 ${a.vetoed} 条，本地校验拒绝 ${a.rejected} 条。保留短释 ${a.noted} 条、合并 ${a.merged} 组、加入先修 ${a.added} 条。</small>`).join('')}</details>`:''}
  </div>`)
  filterTopics()
 }
 function resetMap(){
- if(confirm('清除本课程的 AI 校订并从原页重建？原课件、学习进度和课表不变。'))return courseMap(true)
+ if(confirm('这会清除已确认的 Wiki、转写和学习顺序，并从原页重建。确定继续？原课件、学习进度和课表不变。'))return courseMap(true)
 }
 function filterTopics(more=false){
  const v=syllabusView,query=$('topicSearch').value.trim().normalize('NFKC').toLowerCase(),file=$('mapFile').value,type=$('mapType').value
  const linked=new Set(v.graph.edges.flatMap(e=>[e.before,e.after]))
  v.limit=more?v.limit+40:40
  const rows=v.nodes.filter(n=>(!file||n.refs.some(r=>r.doc===file))&&n.terms.includes(query)
-   &&(!type||(type==='shared'?n.shared>1:type==='link'?linked.has(n.id):n.note)))
+   &&(!type||(type==='shared'?n.shared>1:type==='link'?linked.has(n.id):type==='due'?v.network.points[n.id]?.reviewDue:type==='learn'?!v.network.points[n.id]?.verified:n.note||n.summary)))
  v.rows=rows
  const menu=$('topicList'),top=more?menu.scrollTop:0
  let prev=''
  menu.innerHTML=rows.slice(0,v.limit).map(n=>{
   const f=v.byId.get(file||n.refs[0].doc)
-  const heading=prev===f.id?'':`<small class="mapHeading">${String(f.n).padStart(2,'0')}　${esc(f.name)}</small>`
-  prev=f.id
-  return heading+`<button id="topic-${n.i}" class="topicRow" onclick="topicDetail(${n.i})"><span>${esc(n.label)}${n.aliases.length?`<small>${esc(n.aliases.join(' / '))}</small>`:''}</span>${n.shared>1?`<em>${n.shared} 份</em>`:''}</button>`
+  const heading=prev===(n.chapter||f.id)?'':`<small class="mapHeading">${String(f.n).padStart(2,'0')}　${esc(n.chapter||f.name)}</small>`
+  prev=n.chapter||f.id
+  return heading+`<button id="topic-${n.i}" class="topicRow" onclick="topicDetail(${n.i})"><span>${esc(n.label)}${v.network.points[n.id]?.verified?'<small>已独立验证</small>':''}${n.aliases.length?`<small>${esc(n.aliases.join(' / '))}</small>`:''}</span>${n.shared>1?`<em>${n.shared} 份</em>`:''}</button>`
  }).join('')+(rows.length>v.limit?btn('再显示 40 项 · 共 '+rows.length+' 项','filterTopics(true)','','pill'):'')
  menu.scrollTop=top
  if(rows.length)topicDetail(more&&rows.includes(v.selected)?v.selected.i:rows[0].i)
@@ -89,14 +91,16 @@ function topicDetail(i,count=12){
  const top=count>12?el.scrollTop:0
  el.innerHTML=`<small>知识点　/　${n.shared} 份材料　·　${n.refs.length} 处原页</small><h2>${esc(n.label)}</h2>
  ${n.aliases.length?`<p class="altNames">${esc(n.aliases.join('　/　'))}</p>`:''}
+ ${topicNetwork(v,n,edges)}
+ ${n.summary?`<div class="mapNote"><b>${esc(n.goal)}</b><p>${esc(n.summary)}</p><small>${n.edited?'已手动编辑':'经确认的备课稿'} · ${esc(n.chapter)}</small></div>`:''}
  ${n.note?`<div class="mapNote">${esc(n.note.summary)}<small>AI 短释 · 待核对　依据「${esc(n.note.quote)}」</small></div>`:''}
  ${edges.map(e=>{
   const pre=e.after===n.id,t=v.topics.get(pre?e.before:e.after)
-  return `<div class="edge">${pre?'先学':'后续'}　${btn(t.label,'jumpTopic('+t.i+')','ArrowRight','pill')}<small>${esc(e.reason)} · ${esc(v.byId.get(e.doc)?.name)} 第 ${e.page} 页</small></div>`
+  return `<div class="edge">${pre?'先学':'后续'}　${btn(t.label,'jumpTopic('+t.i+')','ArrowRight','pill')}<small>${esc(e.reason)} · ${e.suggested?(e.manual?'自行指定':'已采纳的教学建议'):esc(v.byId.get(e.doc)?.name)+' 第 '+e.page+' 页'}</small></div>`
  }).join('')}
  ${refs.slice(0,count).map(r=>{
    const d=v.byId.get(r.doc),due=c.reviews?.some(q=>q.doc===r.doc&&q.page===r.page)
-   const attrs=[d.ocr.includes(r.page)?'OCR，请核对':'',due?'本页有待复测题':'',d.paused?'已暂停':'',d.excluded?'不纳入排课':''].filter(Boolean)
+   const attrs=[r.corrected?"已确认校读稿":d.ocr.includes(r.page)?'OCR，请核对':'',due?'本页有待复测题':'',d.paused?'已暂停':'',d.excluded?'不纳入排课':''].filter(Boolean)
    return `<section class="mapSource"><b>${esc(d.name)}　·　第 ${r.page} 页</b>${attrs.length?`<small>${attrs.join(' · ')}</small>`:''}
     <p>${esc(r.quote)}</p>${r.context?`<small>${esc(r.context)}</small>`:''}
     ${btn('打开原页',`run('visit',{doc:'${r.doc}',page:${r.page}})`,'BookOpen','pill')}
@@ -104,10 +108,10 @@ function topicDetail(i,count=12){
  }).join('')}${refs.length>count?btn('查看更多出处','topicDetail('+i+','+(count+20)+')','','pill'):''}`
  el.scrollTop=top
 }
-async function teachPoint(doc,page,line){
+async function teachPoint(doc,page,line,topic=syllabusView.selected.id){
  const v=syllabusView
  if(k!==v.owner)return info('学科已切换，请重新打开。')
- return run('teachPoint',{doc,page,line,revision:v.revision})
+ return run('teachPoint',{doc,page,line,topic,revision:v.revision})
 }
 async function mapPreview(limit){
  const v=syllabusView
@@ -116,7 +120,7 @@ async function mapPreview(limit){
  if(v!==syllabusView||!$('modal').open||v.owner!==k)return
  reviewTicket={...p,owner:v.owner}
  const count=p.groups.reduce((sum,g)=>sum+g.length,0)
- dialog('预览 AI 校订',`<div class="mapConsent"><b>${esc(p.model)} · ${count} 个知识点</b>
+ dialog('预览 AI 校订',`<div class="mapConsent"><b>${esc(p.providerLabel)} · ${esc(p.model)} · ${count} 个知识点</b>
  <p>先请学科老师提取术语、先修关系与中文短释，再由同一模型在独立对话中核对。最后在本机检查引用。不会修改课表或掌握记录。</p>
  <label>本次校订范围<select onchange="mapPreview(+this.value)">${[[1,'下一批'],[4,'最多四批'],[0,'全部未补充短释的知识点']].map(([id,s])=>`<option value="${id}" ${limit===id?'selected':''}>${s}</option>`).join('')}</select></label>
  <p>共 ${p.groups.length} 批，最多 ${p.maxCalls} 次按量计费请求。发送下列编号、术语、别名和原文片段，复核时还会发送第一轮建议。请检查摘录是否包含私人内容。</p>

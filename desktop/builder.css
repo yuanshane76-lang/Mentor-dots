@@ -1,0 +1,102 @@
+#modal:has(.builder){width:min(850px,95%);padding:22px 26px}
+.builder,.fileChecks,.prepareScope,.draftLinks,.draftCites,.draftFields,.draftLayout,.proofGrid,#draftReader,.proofGrid>div{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.builder{gap:17px;font-size:14px;overflow-wrap:anywhere}
+.builder :is(summary,button),.routeHead button{cursor:pointer}
+.builder :is(p,small),.pathState small{margin:0;line-height:1.55}
+.builder :is(input,select,textarea){min-width:0;width:100%;font:inherit;color:inherit}
+.builder :is(select,input,textarea):not([type=checkbox]){padding:8px 10px;border:1px solid var(--line);background:white;border-radius:8px}
+.builder input[type=checkbox]{width:16px;flex:none}
+.builder textarea{resize:vertical}
+.builder progress{width:100%;accent-color:#235044}
+.builder button:disabled{opacity:.45;cursor:default}
+.builder pre{font-family:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;max-height:24dvh;overflow:auto;word-break:break-word}
+.prepHead,.prepFoot,.routeHead,.addLink,.pathNodes,.flagButton{display:flex;align-items:center;gap:10px;justify-content:space-between;min-width:0}
+.prepHead>span,.routeHead,.pathState{background:#f3f6f4;color:#294b40;border-radius:10px;padding:12px 14px}
+.prepHead>span{font-size:12px;white-space:nowrap;padding:6px 10px}
+.routeHead{font-size:14px;flex-wrap:wrap}
+.routeHead>div:first-child{flex:1;min-width:min(230px,100%)}
+.prepFoot small,.prepHead>div{flex:1}
+.prepFoot button,.fileCheck button{white-space:nowrap}
+.mapButtons,.prepFoot{flex-wrap:wrap}
+.fileChecks{border-top:1px solid var(--line);gap:0;max-height:24dvh;overflow:auto}
+.fileCheck{display:grid;gap:10px;align-items:center;grid-template-columns:minmax(0,1fr) 156px auto;padding:10px 0;border-bottom:1px solid var(--line)}
+.flagButton{justify-content:flex-start;padding-top:6px}
+.flagButton small{flex:1}
+.prepareScope,.draftLinks{background:var(--bar);padding:14px 16px;border-radius:12px;gap:6px}
+.prepareScope summary,.proofGrid summary{font-size:13px}
+.prepExcerpts,#courseEdges{max-height:21dvh;overflow:auto}
+.prepExcerpts details{padding:5px 0}
+.proofGrid{grid-template-columns:1.2fr 1fr;align-items:start}
+.proofGrid img{display:block;width:100%;max-height:54dvh;object-fit:contain;background:var(--bar)}
+.draftLayout{grid-template-columns:minmax(150px,29%) minmax(0,1fr);border:1px solid var(--line);border-radius:12px;height:clamp(290px,46dvh,490px);gap:0;overflow:hidden}
+#draftKeys,#draftReader{min-width:0;overflow:auto;padding:14px;overscroll-behavior:contain}
+#draftKeys{background:var(--bar);padding:8px}
+#draftReader{align-content:start;gap:8px}
+#draftReader label,.builder label{font-size:13px}
+.draftFields{grid-template-columns:1fr 1fr}
+.draftCites{gap:3px}
+.draftLinks[open] summary{margin-bottom:6px}
+#modal .draftLinks label{display:flex;gap:6px;align-items:flex-start}
+#modal .draftLinks label input{margin-top:2px}
+#modal .builder:has(#applyWiki) .prepFoot{position:sticky;bottom:0;background:white;padding:10px 0;border-top:1px solid var(--line)}
+#courseEdges>*{padding:5px 0;font-size:13px}
+.addLink{margin-top:8px}
+.addLink button{flex:none}
+.pathState{margin-top:10px;font-size:13px;padding:8px 10px}
+.pathNodes{margin-top:8px;justify-content:flex-start;flex-wrap:wrap}
+.pathNodes div{display:flex;flex-wrap:wrap;gap:3px}
+.pathNodes b{max-width:45%;overflow-wrap:anywhere}
+@media(max-width:640px){
+ #modal:has(.builder){padding:14px}
+ .builder{gap:10px}
+ .fileCheck{grid-template-columns:1fr auto}
+ .fileCheck>div{grid-column:1/-1}
+ .draftLayout,.proofGrid{grid-template-columns:minmax(0,1fr)}
+ .draftLayout{grid-template-rows:26% minmax(0,1fr);height:51dvh}
+ .prepFoot small{order:-1;flex:0 0 100%}
+ .prepFoot button,.mapButtons button{white-space:normal}
+ .prepHead{flex-wrap:wrap}
+ .flagButton{display:block}
+ .routeHead,.mapButtons{gap:5px}
+ .addLink{flex-wrap:wrap}
+ .addLink select{max-width:44%}
+}
+
+
+.networkCanvas{display:grid;grid-template-columns:27% minmax(0,1fr);height:clamp(330px,62dvh,590px);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14px}
+.networkCanvas .nodeBrowser{min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 8px;border-right:1px solid var(--line);background:var(--bar)}
+.networkCanvas .nodeBrowser,#nodeTree,.netCenter{min-height:0;overflow:auto;overscroll-behavior:contain}
+#nodeTree{flex:1}
+#nodeTree section>small{padding:10px 9px 4px;font-weight:600}
+#nodeTree i{display:inline-block;background:#bec4c4;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:middle}
+#nodeTree i[data-status=pass]{background:#5085ad}
+#nodeTree i[data-status=done]{background:#31836b}
+#nodeTree i[data-status=due]{background:#a87827}
+#nodePath{display:grid;grid-template-columns:1fr 1fr 1fr;min-height:190px;gap:24px;align-items:center;padding:24px 18px 30px;background:radial-gradient(#e2e6e4 .7px,transparent .8px) 0 0/12px 12px}
+.netColumn{display:grid;gap:12px;text-align:center;min-width:0}
+.netColumn b,.netColumn button{width:100%;min-width:0;display:block;position:relative;border:1px solid #c9d1cf;border-radius:10px;padding:13px 8px;background:#fff;font-size:13.5px;white-space:normal;overflow-wrap:anywhere}
+.netColumn b{color:white;background:#244b40;border-color:#244b40}
+.netColumn button:hover{border-color:#244b40}
+#nodePath .netColumn b small{color:#cddfd9}
+.netLink:after,.netLink:before{content:'';position:absolute;top:50%;width:24px;border-top:1px solid #8a9a94}
+.netLink.up:after,.netLink.up:before{left:100%}
+.netLink.down:after,.netLink.down:before{right:100%}
+.netLink.advised:after{border-top-style:dashed}
+.netLink:before{width:6px;height:6px;border-right:1px solid #8a9a94;transform:translateY(-42%) rotate(45deg)}
+.netLink.up:before{margin-left:16px}
+#nodeProof{padding:20px 22px; border-top:1px solid var(--line)}
+#nodeProof p{margin:7px 0}
+.netSources{max-height:90px;overflow:auto;margin:10px 0}
+.netPeers{border-top:1px solid var(--line);padding-top:10px;margin-top:17px}
+.netPeers button{margin:6px 6px 0 0;white-space:normal}
+#modal .builder label{margin:0}
+#modal .draftFields input,#modal .builder textarea{min-height:0}
+#modal .builder textarea[rows="2"]{height:57px}
+@media(max-width:680px){
+ .networkCanvas{grid-template-columns:1fr;grid-template-rows:32% minmax(0,1fr)}
+ #nodePath{gap:12px;padding:12px 6px}
+ .netColumn button,.netColumn b{padding:9px 4px;font-size:12px}
+ .netLink:after{width:12px}
+ .netLink.up:before{margin-left:4px}
+ .networkCanvas .nodeBrowser{padding:6px}
+}

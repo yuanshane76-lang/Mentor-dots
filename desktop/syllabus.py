@@ -28,7 +28,7 @@ def store(db,key,room,ids,graph):
     stamp=secrets.token_hex(16)
     db.execute("INSERT OR REPLACE INTO course_maps VALUES(?,?,?)",
                (key,stamp,json.dumps(graph,ensure_ascii=False,separators=(",",":"))))
-    room["outline"]=dict(revision=stamp,docs=ids,schema=SCHEMA,topics=len(graph["nodes"]),
+    room["outline"]=dict(revision=stamp,docs=ids,schema=SCHEMA,mode=graph.get("mode","local"),topics=len(graph["nodes"]),
                          links=len(graph["edges"]),checked=len(graph.get("checked",[])),
                          shared=sum(len({r["doc"] for r in n["refs"]})>1 for n in graph["nodes"]))
     return stamp
@@ -36,7 +36,17 @@ def store(db,key,room,ids,graph):
 
 def rebuild(db,key,room,docs,load,append=False):
     ids=membership(room,docs)
-    # Use only the local graph for scheduling. Never schedule from a generated summary.
+    old=room.get("outline",{})
+    if append and old.get("mode")=="wiki" and ids[:len(old["docs"])]==old["docs"]:
+        row=db.execute("SELECT body FROM course_maps WHERE course=? AND revision=?",
+                       (key,old["revision"])).fetchone()
+        if row:
+            # Adding files never replaces a signed-off Wiki with a local index.
+            prev=json.loads(row[0])
+            prev["pendingDocs"]=prev.get("pendingDocs",[])+ids[len(old["docs"]):]
+            store(db,key,room,ids,prev)
+            return prev
+    # Local assumptions can only affect a future scheduling proposal.
     fingerprints={}
     def sources():
         for i in ids:
@@ -82,7 +92,10 @@ def read(db,key,room,docs,load):
     row=db.execute("SELECT body FROM course_maps WHERE course=? AND revision=?",
                    (key,old.get("revision"))).fetchone()
     if row and old.get("docs")==membership(room,docs) and old.get("schema")==SCHEMA:
-        return json.loads(row[0])
+        graph=json.loads(row[0])
+        # Only upgrade a legacy, unreviewed cache. Preserve human/AI annotations.
+        if "mode" in old or graph.get("checked") or graph.get("audits") or any(n.get("note") for n in graph["nodes"]):
+            return graph
     return rebuild(db,key,room,docs,load)
 
 
@@ -164,18 +177,19 @@ class Review:
         self.tickets={}
         self.running=set()
 
-    def preview(self,k,model,limit):
-        check(model,"未配置 DeepSeek，仍可使用本地知识体系。")
+    def preview(self,k,model,limit,version=None):
+        check(model,"未配置在线模型，仍可使用本地知识体系。")
         check(type(limit)==int and limit in (1,4,0),"请选择校订范围。")
         view=self.school.call("courseMap",dict(k=k))
         check(not view["archive"],"请先恢复课程。")
+        check(view["graph"].get("mode")!="wiki","请在课程 Wiki 中修改已确认的内容。")
         rows=batches(view["graph"])
         check(rows,"已完成全部可用知识点的校订，或尚无可用正文。")
         selected=rows[:limit] if limit else rows
         ticket=secrets.token_hex(20)
         with self.lock:
             check(k not in self.running,"本课程正在校订，请稍候。")
-            self.tickets[k]=dict(token=ticket,model=model,rev=view["revision"],at=time.monotonic(),
+            self.tickets[k]=dict(token=ticket,model=model,version=version,rev=view["revision"],at=time.monotonic(),
                                  hashes=[digest(x) for x in selected],index=0)
         return dict(consent=ticket,model=model,groups=selected,remaining=len(rows),maxCalls=len(selected)*2)
 
@@ -187,10 +201,10 @@ class Review:
             if self.tickets.get(k,{}).get("token")==token:self.tickets.pop(k)
         return {"stopped":True}
 
-    def run(self,k,token,index,model,infer):
+    def run(self,k,token,index,model,infer,version=None):
         with self.lock:
             t=self.tickets.get(k)
-            check(t and k not in self.running and t["token"]==token and t["model"]==model
+            check(t and k not in self.running and t["token"]==token and t["model"]==model and t["version"]==version
                   and type(index)==int and index==t["index"] and time.monotonic()-t["at"]<300,
                   "校订授权已使用、已过期或有另一窗口正在处理，请重新预览。")
             self.running.add(k)

@@ -12,6 +12,7 @@ from materials import check
 import teaching as tutor
 import faculty
 import syllabus
+import study_route
 from availability import parse as parse_message
 
 def token():
@@ -51,6 +52,14 @@ def fingerprint(s,docs):
     data=[s["version"],[(k,c["exam"],c["due"],c["archive"],c["scope"],c.get("excluded",[]),c.get("combine",False),[(m.get("evidence"),m.get("due")) for m in c.get("learning",{}).get("state",{}).get("concepts",{}).values() if m.get("evidence")],[(i,docs[i]["version"]) for i in c["ids"] if i in docs]) for k,c in s["rooms"].items()]]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
+def apply_pages(pages,doc,graph):
+    for row in graph.get("corrections",[]):
+        if row["doc"]==doc:
+            i=row["page"]-1
+            lines=row["text"].splitlines()
+            pages[i]=pages[i]+lines if row["append"] else lines
+    return pages
+
 def tasks(c,docs):
     return [dict(t,doc=i,index=n) for i in c["ids"] if i in docs and not docs[i]["paused"]
             for n,t in enumerate(docs[i]["tasks"]) if not t["done"]]
@@ -71,7 +80,7 @@ def settings(base,args):
         check(0<=int(m)<=1440,"请检查例外时段。")
     return b
 
-def schedule(s,docs,opts,now,today=None,reverse=False,slots=()):
+def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None):
     # One shared daily capacity. Each exception replaces that day's free block.
     blocks={line.split()[0]:line.split()[1:] for line in opts["exceptions"].splitlines() if line.strip()}
     days=[]
@@ -103,19 +112,24 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=()):
             order={**order,"repeated":[[r for r in group if docs[r[0]]["goal"]=="points"]
                                        for group in order.get("repeated",[])]}
         bids.append(faculty.bid(k,deadline(c),todo,review,order,c.get("combine",False)))
-        materials[k]={t["uid"]:t for t in review+todo}
+        lessons = review+todo
+        if wiki and c.get("outline",{}).get("mode")=="wiki":
+            graph=wiki(k,c)
+            if graph:
+                lessons=study_route.annotate(lessons,graph)
+        materials[k]={t["uid"]:t for t in lessons}
     return faculty.publish(bids,materials,days,reverse)
 
 def valid_proposal(p,s,docs,now):
     return (p and p['basis']==fingerprint(s,docs) and p["at"][:10]==clock(now)[:10]
             and (not p["plan"] or p["plan"][0]["start"]>=clock(now)))
 
-def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None):
+def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None,wiki=None):
     remembered=s.get("approvedSlots",{})
     if (not slots and today is None and remembered.get("day")==clock(now)[:10] and
             not any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip())):
         slots=remembered["slots"]
-    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots)
+    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots,wiki)
     for report in team["reports"]:
         report["today"]=sum(t["minutes"] for t in plan if t["k"]==report["k"] and t["start"][:10]==clock(now)[:10])
     if alternative:
@@ -133,7 +147,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         due=f"，{limit[5:10]} 截止" if limit!="9999" else ""
         reasons.append(f"先用 {first['minutes']} 分钟学{owner['name']}{due}。{reason}。")
     if any(report["promoted"] for report in team["reports"]):
-        reasons.append("已按课件注明的先修关系调整学习顺序。")
+        reasons.append("已按课件或已确认知识网络中的先修关系调整学习顺序。")
     if team["mode"]=="review":
         reasons.append("各科核对过截止时间，提前复测不会增加任何一科的缺口。")
     elif team["mode"]=="protected":
@@ -158,7 +172,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         ("有 "+str(sum(gaps.values()))+" 分钟未排入，请检查截止时间和空档。" if gaps else "请核对课表，确认后才会生效。"),action="review")
     return p
 
-def conversation(s,docs,now,k,text,load):
+def conversation(s,docs,now,k,text,load,wiki=None):
     c=s["rooms"][k]
     # Keep each teacher's unfinished clarification private and short-lived.
     pending=s.setdefault("clarifications",{})
@@ -194,7 +208,7 @@ def conversation(s,docs,now,k,text,load):
             say(c,"请先创建一门课，再安排复习时间。",action="create")
             return k
         propose(s,docs,now,(p or {}).get("opts",s["settings"]),minutes,
-                slots=intent.get("slots") or (),source=source)
+                slots=intent.get("slots") or (),source=source,wiki=wiki)
         if intent.get("handoff") and k!="home":
             tutor.handle(c,docs,load,current_page(c,docs),"chat",{"text":"看不懂"},now)
             say(c,"班主任已拟好草案。先接着做这道题，稍后从学习计划查看。",action="review")
@@ -364,6 +378,27 @@ class School:
                 s["proposal"]=None
                 say(rooms["home"],"原提案的时间或学习进度已变化，已作废。请重新生成。",action="draft")
             p=s["proposal"]
+            def graph_for(key, room):
+                # Reading a portrait must never trigger OCR, AI, or rebuild a course.
+                outline = room.get("outline") or {}
+                record=db.execute("SELECT body FROM course_maps WHERE course=? AND revision=?",
+                                  (key,outline.get("revision"))).fetchone()
+                if record:
+                    try:
+                        return json.loads(record[0])
+                    except (ValueError, TypeError):
+                        return None
+            def course_pages(doc):
+                pages=self.pages(doc)
+                for owner,room in rooms.items():
+                    if doc in room["ids"] and room.get("outline",{}).get("mode")=="wiki":
+                        graph=graph_for(owner,room)
+                        if graph:apply_pages(pages,doc,graph)
+                        break
+                return pages
+            if op=="portrait":
+                from portrait import build_portrait
+                return build_portrait(s,docs,now,graph_for)
             if op=="tick":
                 result=tick(s,docs,now,a.get("focused"))
             elif op=="enroll":
@@ -396,8 +431,9 @@ class School:
                 if op=="resetMap":
                     check(a.get("revision")==c.get("outline",{}).get("revision"),"知识体系已更新，请重新打开。")
                     graph=syllabus.rebuild(db,k,c,docs,self.pages)
+                    s["proposal"]=None
                 else:graph=syllabus.read(db,k,c,docs,self.pages)
-                result=dict(graph=graph,revision=c["outline"]["revision"],archive=c["archive"],
+                result=dict(graph=graph,network=study_route.network(graph,c,docs,now),revision=c["outline"]["revision"],archive=c["archive"],
                             files=[dict(id=i,name=docs[i]["name"],pages=docs[i]["count"],
                                 ocr=docs[i].get("ocrPages",[]),missing=docs[i].get("unreadablePages",[]),
                                 warnings=docs[i].get("parseWarnings",[]),paused=docs[i]["paused"],
@@ -409,13 +445,17 @@ class School:
                 check(doc in c["ids"] and doc in docs and not docs[doc]["paused"]
                       and type(page)==int and type(line)==int,"课件不可用，请检查材料或恢复计划。")
                 index=syllabus.read(db,k,c,docs,self.pages)
-                check(any((r["doc"],r["page"],r["line"])==(doc,page,line)
-                          for n in index["nodes"] for r in n["refs"]),"请从课程知识体系选择原文。")
-                pages=self.pages(doc)
+                node=next((n for n in index["nodes"] if n["id"]==a.get("topic",n["id"]) and any(
+                    (r["doc"],r["page"],r["line"])==(doc,page,line) for r in n["refs"])),None)
+                check(node,"请从课程知识体系选择原文。")
+                pages=apply_pages(self.pages(doc),doc,index)
                 match=next((t for t in docs[doc]["tasks"] if t["page"]==page and not t["done"]),None)
                 ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
                 c["learning"]["position"]=dict(**ref,i=line)
                 tutor.teach(c,ref,pages,docs,now,"ask")
+                if index.get("mode")=="wiki":
+                    say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
+                        reason="已确认的备课内容 · 请结合原页核对")
             elif op=="identity":
                 set_identity(c,a,c["avatar"])
             elif op=="course":
@@ -477,7 +517,7 @@ class School:
                 opts={i:a[i] for i in ("minutes","start","exceptions") if i in a}
                 today=a.get("today")
                 check(today is None or 0<=today<=1440,"请输入有效分钟数")
-                propose(s,docs,now,settings(s["settings"],opts),today)
+                propose(s,docs,now,settings(s["settings"],opts),today,wiki=graph_for)
                 k="home"
             elif op=="restoreProposal":
                 check(p and a["id"]==p["id"] and valid_proposal(p.get("previous"),s,docs,now),"上份草案已失效。")
@@ -508,7 +548,7 @@ class School:
                                                   clock(now),s["settings"]["enabled"],say)
                     s["coordination"]=dict(version=s["version"],root=p["id"],receipts=receipts)
                 elif op=="reject":say(rooms["home"],"保留原课表，不做调整。")
-                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p)
+                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,wiki=graph_for)
             elif op=="chat":
                 q=a["text"].strip()[:800];check(q,"请先输入消息")
                 if "draftVersion" in a:
@@ -516,9 +556,9 @@ class School:
                 say(c,q,True)
                 if c.get("draft","").strip()==q:
                     c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
-                k=conversation(s,docs,now,k,q,self.pages)
+                k=conversation(s,docs,now,k,q,course_pages,graph_for)
             elif op=="answerAI":
-                say(c,a["reply"][:4500],reason="DeepSeek · 依据已确认的课件摘录")
+                say(c,a["reply"][:4500],reason=a.get("providerLabel","AI")+" · 依据已确认的课件摘录")
             elif op in ("select","visit","follow"):
                 doc=a["doc"];page=int(a["page"])
                 check(doc in c["ids"] and doc in docs and 0<page<=docs[doc]["count"],"未关联此页")
@@ -537,7 +577,7 @@ class School:
                 tutor.lab_result(c,a["ref"],a["row"],now)
             elif op in tutor.OPS:
                 check(k!="home","请选择一位学科老师。")
-                tutor.handle(c,docs,self.pages,current_page(c,docs),op,a,now)
+                tutor.handle(c,docs,course_pages,current_page(c,docs),op,a,now)
             else:check(op=="get","未知操作")
             if s["proposal"] and s["proposal"]["basis"]!=fingerprint(s,docs):
                 s["proposal"]=None

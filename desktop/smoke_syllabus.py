@@ -37,7 +37,7 @@ def exercise(out):
                           ("Sample space","样本取值的全集。")])
             t.js("enroll(false,[new File([Uint8Array.from(atob('"+base64.b64encode(payload).decode()+"'),x=>x.charCodeAt(0))],'统计.pptx')]);void upload(false)")
             t.wait("!busy&&!!$('previewMap')")
-            t.js("$('previewMap').checked=true;document.querySelector('#form .p').click()")
+            t.js("void saveCourse(true).then(()=>mapPreview(1))")
             t.wait("!!$('mapRun')")
             assert not roles
             t.shot("preview-simulated")

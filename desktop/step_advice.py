@@ -25,21 +25,21 @@ class Coaching:
         self.lock=threading.Lock()
         self.pending={}
 
-    def preview(self,k,room,model):
+    def preview(self,k,room,model,version=None):
         state,body=context(room)
         token=secrets.token_hex(18)
         with self.lock:
-            self.pending[k]=(state,body,model,token,time.monotonic()+90)
+            self.pending[k]=(state,body,model,token,version,time.monotonic()+90)
         return dict(consent=token,context=body)
 
-    def suggest(self,k,read_room,model,token,infer):
+    def suggest(self,k,read_room,model,token,infer,version=None):
         state,body=context(read_room())
         with self.lock:
             previous=self.pending.get(k)
-            check(previous and previous[:4]==(state,body,model,token) and previous[4]>time.monotonic(),
+            check(previous and previous[:5]==(state,body,model,token,version) and previous[5]>time.monotonic(),
                   "请重新预览当前题目和步骤后再授权。")
             del self.pending[k]
-        check(model,"本机未启用 DeepSeek，请继续本地练习。")
+        check(model,"本机未启用云模型，请继续本地练习。")
         payload=dict(model=model,stream=False,temperature=0,max_tokens=160,
                      response_format={"type":"json_object"},thinking={"type":"disabled"},
                      messages=[dict(role="system",content=SYSTEM),
@@ -56,4 +56,4 @@ class Coaching:
             return dict(question=QUESTIONS["unknown"],quote="",source="暂时无法获取建议，继续本地练习")
         check(context(read_room())==(state,body),"题目或步骤已经变化，本次建议已丢弃。")
         return dict(question=QUESTIONS[kind],quote=quote,
-                    source="没有足够依据，先听听你的想法" if kind=="unknown" else "DeepSeek 建议，尚未确认")
+                    source="没有足够依据，先听听你的想法" if kind=="unknown" else "模型建议，尚未确认")

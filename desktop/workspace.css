@@ -1,0 +1,96 @@
+.accountRow{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line);padding-top:5px;margin-top:6px}
+.accountRow .me{margin:0;padding:0 8px;gap:10px;height:44px;width:auto;border:0;border-radius:9px;white-space:nowrap}
+.accountRow .me .pic{margin:0}
+.modelLink{margin-left:auto;padding:8px;color:#585c60;font-size:13px;white-space:nowrap}
+.cloudState,.securityCopy,.modelActions,.modelTabs,.secretLine,.folioTools{display:flex!important;align-items:center;gap:9px}
+.cloudState{font-size:13px;padding:2px 0 4px;color:#494d51;flex-wrap:wrap}
+.cloudState .link{margin-left:auto}
+.securityCopy{align-items:flex-start;padding:5px 0}
+.securityCopy svg{margin-top:2px}
+.modelActions{justify-content:flex-end}
+.modelTabs{padding:3px;background:#f2f3f4;border-radius:11px;gap:3px}
+.modelTabs button{flex:1;padding:8px;font-size:14px}
+.modelTabs [aria-pressed=true]{background:white;box-shadow:0 1px 4px #16191d12;font-weight:600}
+.secretLine{position:relative;margin:5px 0}
+#form #providerKey{padding-right:40px}
+#peekSecret{position:absolute;right:3px}
+#form #providerModel,#form #customModel{margin-top:5px}
+.quietLink{color:#565d64;padding:3px 5px;font-size:12.5px;text-decoration:underline;text-underline-offset:3px}
+#modelResult{font-size:13px;color:#206546;text-align:right}
+#modelResult:empty{display:none}
+#probeModel:disabled{opacity:.5}
+#modal:has(.folio){padding:0;width:min(1000px,94vw);height:min(790px,92vh);max-height:96vh;overflow:hidden;border-radius:16px}
+#modal:has(.folio)>.spread{height:58px;border-bottom:1px solid var(--line);padding:0 16px 0 24px}
+#modal:has(.folio) #title{font-size:16px}
+#modal:has(.folio) #form{margin:0;height:calc(100% - 58px);display:block}
+#modal:has(.folio) #err:not(:empty){position:absolute;bottom:0;left:0;right:0;margin:0;padding:9px 14px;background:#fff4eb}
+.folio{display:grid;grid-template-columns:200px minmax(0,1fr);height:100%;color:#26292c;font-size:14px}
+#folioNav{display:flex;flex-direction:column;overflow:auto;border-right:1px solid var(--line);background:#f8f9f9;padding:18px 12px;gap:3px}
+#folioNav button{flex:none;font-size:13.5px;justify-content:flex-start;padding:10px;text-align:left;gap:9px}
+#folioNav [aria-current=true]{background:#e9ebec;font-weight:600}
+#folioNav small{padding:15px 10px 4px}
+#folioNav em{margin-left:auto;font-size:11px;white-space:nowrap;color:#955122;font-style:normal}
+#folioPage{overflow:auto;scrollbar-gutter:stable;padding:24px clamp(18px,3vw,45px) 46px}
+#folioPage h1{font-size:24px;letter-spacing:-.5px;margin:0}
+#folioPage h3{font-size:15px;font-weight:600;margin:0 0 9px}
+#folioPage p{margin:5px 0;line-height:1.75}
+#folioPage h1+.row{flex:none}
+#folioPage .pill{flex:none}
+.noNotes{margin:14% auto;max-width:385px}
+.noNotes h2{font-size:20px;margin:16px 0 5px}
+.noNotes p{color:#65696d;padding-bottom:14px}
+.figures{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;border-bottom:1px solid var(--line);padding:20px 0}
+.figures b{font-size:25px;letter-spacing:-.6px}
+.figures span,.courseLine span,.folioSection dd span{color:var(--mute)}
+.folioSection{padding:19px 0 12px;border-bottom:1px solid var(--line)}
+.folioSection dl{display:grid;grid-template-columns:82px minmax(0,1fr);gap:7px;margin:0 0 5px}
+.folioSection dt{color:#666b71}
+.folioSection dd{margin:0;white-space:pre-wrap}
+.folioSection .spread h3{margin:0!important}
+.courseLine{width:100%;display:grid;grid-template-columns:1.22fr 1fr minmax(65px,auto) 15px;gap:16px;padding:13px 4px;text-align:left;border-bottom:1px solid #eceeef;border-radius:0;font-size:14px}
+.courseLine div{min-width:0}
+.courseLine div:nth-last-child(2){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.courseLine small{margin-top:4px}
+.coverage{display:flex;height:7px;border-radius:6px;overflow:hidden;background:#eaedef}
+.coverage i{display:block;background:#24554b}
+.coverage i+i{background:#75a999}
+.folioLegend{margin:10px 0 0}
+.folioAdvice{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:6px 0}
+.folioAdvice p{color:#5b6064;font-size:13px}
+.folioTools{margin:12px 0}
+#form .folioTools select{width:145px}
+.pointEntry{border-bottom:1px solid #edeef0}
+.pointEntry summary{display:grid;grid-template-columns:1fr auto auto 16px;align-items:center;gap:12px;cursor:pointer;padding:11px 0}
+.pointEntry summary:hover{background:#fafafa}
+.pointEntry summary b{font-size:12px;color:#555a61;font-weight:500}
+.pointEntry summary b.verified{color:#216651}
+.pointEntry[open] summary svg{transform:rotate(180deg)}
+.pointBody{padding:12px 16px;background:#f7f8f8;border-radius:9px;margin-bottom:10px;font-size:13px}
+.folioItem{margin:10px 0;border-left:2px solid #abb8b3;padding-left:12px}
+.folioItem p{white-space:pre-wrap}
+.folioRef{display:flex;max-width:100%;text-align:left;overflow-wrap:anywhere;margin:0 0 6px}
+.folioExplain{font-size:13px;color:#686c71;margin-top:15px}
+.folioExplain summary{cursor:pointer}
+#folioMore{margin-top:10px}
+@media(max-width:820px){
+ .folio{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ #folioNav{border:0;flex-direction:row;padding:8px;align-items:center}
+ #folioNav button{padding:7px;max-width:175px}
+ #folioNav small{display:none!important}
+ #folioPage{padding:18px}
+}
+@media(max-width:560px){
+ .figures{grid-template-columns:1fr 1fr}
+ .courseLine{grid-template-columns:1fr auto 14px;gap:7px}
+ .courseLine div:nth-child(2){display:none}
+ .pointEntry summary{gap:7px;font-size:13px}
+ .folioAdvice{align-items:flex-start;flex-direction:column;gap:4px}
+ .folioSection .spread{flex-wrap:wrap}
+ #folioPage h1{font-size:20px}
+}
+.modelLink i{width:6px;height:6px;background:#397462;border-radius:50%}
+.observation{display:flex;gap:14px;line-height:1.8;margin:5px 0}
+.observation span{color:#666b71}
+.observation button{display:inline;text-decoration:underline;text-decoration-color:#c7cecb;text-underline-offset:4px;text-align:left;overflow-wrap:anywhere}
+.observation+p{font-size:13px;color:#535960;padding-top:7px}
+@media(max-width:560px){.observation{display:block}}
