@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; connect-src 'none'; form-action 'none'">
+<title>Mentor-dots 课堂试用</title>
+<style>
+:root{color-scheme:light;--fg:#1d2227;--quiet:#59616b;--rule:#dfe3e6;--brand:#005e61}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6f7;color:var(--fg);font:15px/1.7 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main,header,footer{width:min(750px,100% - 36px);margin:auto}
+header,footer,.row,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:32px 0 24px}
+header strong{display:flex;align-items:center;gap:10px;font-size:18px;letter-spacing:-.3px}
+svg{width:28px;height:26px}
+footer{padding:18px 0 30px}
+main{padding:36px 42px 32px;background:white;border:1px solid var(--rule);border-radius:18px;box-shadow:0 4px 14px #202b3504}
+h1:focus{outline:0}
+h1{font-size:26px;letter-spacing:-.5px;line-height:1.35;margin:6px 0 16px}
+h2{font-size:17px;line-height:1.6;margin:0 0 8px}
+p{margin:9px 0}
+small,.muted,footer,header span{font-size:13px;color:var(--quiet)}
+.kicker{font-size:13px;font-weight:600;color:var(--brand);letter-spacing:.07em}
+.lead{font-size:18px;line-height:1.75}
+.card{border:1px solid var(--rule);border-radius:12px;padding:18px;margin:14px 0}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pair .card{background:#f7f9fa;border:0;margin:12px 0}
+.pair p{font-size:14px;color:var(--quiet)}
+.row{justify-content:start;margin-top:20px}
+.bar{border-top:1px solid var(--rule);padding-top:18px;margin-top:24px}
+button,input,select,textarea{font:inherit;color:inherit;padding:9px 14px;border:1px solid #ced5d9;border-radius:8px;background:white}
+button{cursor:pointer;font-size:14px;font-weight:600}
+button:hover{background:#eff2f4}
+button.primary{border-color:transparent;color:#fff;background:var(--fg)}
+button.primary:hover{background:#37414b}
+button.link{font-size:13px;padding:5px 0;background:none;color:var(--brand);border:0}
+button.delete{color:#984031}
+input,textarea{display:block;width:100%;margin:6px 0 14px}
+select{padding:6px 10px}
+input[type=checkbox]{display:inline-block;width:17px;height:17px;margin:0 7px 0 0;vertical-align:middle;accent-color:var(--brand)}
+label{display:block;margin:14px 0}
+textarea{resize:vertical}
+button:focus-visible,input:focus,select:focus,textarea:focus{outline:3px solid #45abae55;outline-offset:3px}
+summary{cursor:pointer;color:var(--brand);font-size:14px}
+#alert{color:#8a3616;line-height:1.5;margin-top:12px}
+#alert:empty{display:none}
+.done{color:var(--brand);font-weight:600}
+time{font-variant-numeric:tabular-nums}
+@media(max-width:560px){main{padding:23px 20px}header{padding:18px 0}h1{font-size:22px}.pair{grid-template-columns:1fr;gap:0}.pair .card{margin:5px 0}.row{align-items:stretch;flex-direction:column}}
+</style>
+</head>
+<body>
+<header><strong><svg viewBox="0 0 44 40" aria-hidden="true"><path fill="#121314" fill-rule="evenodd" d="M1 30 6 12C8.5 2.5 18 .8 23 9.5 29-1 39 3 40 13L43 30Q44 36 38 36H6Q-.5 36 1 30Z M14 22.5a2.9 2.9 0 0 0 5.8 0v-6.2a2.9 2.9 0 0 0-5.8 0ZM26 22.5a2.9 2.9 0 0 0 5.8 0v-6.2a2.9 2.9 0 0 0-5.8 0Z"/></svg>Mentor-dots</strong><span>课堂试用　仅存于本机</span></header>
+<main><div id="screen"></div><div id="alert" role="alert"></div></main>
+<footer><span id="status"></span><span id="local"></span></footer>
+<noscript>请使用支持 JavaScript 的浏览器打开此文件。</noscript>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const uid=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('')
+const hour=3600000, now=()=>Date.now(), stamp=t=>new Date(t).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
+const problem={
+ A:{name:'选课',q:'32 人中 17 人选了统计学，3 人同时选了统计学和编程。随机抽一人，已知选了统计学，求也选了编程的概率。',wrong:'3/32',set:'选了统计学',n:17,x:3,whole:32,review:'96 笔交易中 16 笔触发提示，其中 5 笔复核异常。随机查看一笔已触发提示的交易，结果异常的概率是多少？'},
+ B:{name:'借阅',q:'48 位读者中 21 位借过期刊，8 位同时借过期刊和小说。从借过期刊的读者中随机选一人，求也借过小说的概率。',wrong:'8/48',set:'借过期刊',n:21,x:8,whole:48,review:'120 份报告中 25 份进入复查，其中 6 份需要修订。在进入复查的报告中随机选一份，需要修订的概率是多少？'}
+}
+const reminders=['80 张票据里有 12 张被标记，其中 3 张需要补充信息。在被标记的票据里随机选一张，需要补充信息的概率是多少？','96 位同学里有 20 位加入读书会，其中 6 位在本周发言。随机选一位读书会成员，本周发言的概率是多少？']
+const key='mentor-dots-local-pilot-v1'
+let state,mode='learning',shown='',storageOk=true,alarm
+try {
+ const test=key+'-probe'
+ localStorage.setItem(test,'1');localStorage.removeItem(test)
+ state=JSON.parse(localStorage.getItem(key))
+} catch(e){storageOk=false}
+function warn(s){$('alert').textContent=s}
+function render(phase,title,body,token){
+ shown=token||phase
+ $('screen').innerHTML='<div class="kicker">'+phase+'</div><h1 tabindex="-1">'+title+'</h1>'+body
+ $('status').textContent=state?'匿名编号 '+state.id:'无需账户，无需模型密钥'
+ $('local').innerHTML=state?'<button class="link" onclick="download()">导出本地记录</button>　　 <button class="link delete" onclick="erase()">退出并删除</button>':'无数据上传'
+ document.querySelector('h1').focus({preventScroll:true})
+ warn('');window.scrollTo(0,0)
+}
+function save(draw=true){
+ try {
+   const current=JSON.parse(localStorage.getItem(key))
+   if((current?.id&&state.id!==current.id)||(current?.version||0)!==(state.version||0))throw Error()
+   state.version=(state.version||0)+1
+   localStorage.setItem(key,JSON.stringify(state))
+ } catch(e){
+   storageOk=false
+   render('记录未保存','请回到原来的窗口','<p>同一试用可能在另一个窗口中被修改，或者浏览器禁止了本机存储。请关闭其他副本，再刷新页面。请勿在其他窗口重复作答。</p>')
+   $('local').innerHTML=''
+   return
+ }
+ if(draw)view()
+}
+function download(data=state){
+ const href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+ const a=document.createElement('a');a.href=href
+ a.download='mentor-trial-'+data.id+'-'+data.version+'.json';a.click()
+ setTimeout(()=>URL.revokeObjectURL(href),5000)
+}
+function erase(){
+ if(!confirm('退出后，本次试用在本浏览器中的记录将删除。另存的 JSON 请自行删除。若已分享，请把匿名编号 '+state.id+' 告知研究者以撤回数据。继续退出吗？'))return
+ const previous=state.id
+ if(alarm)alarm.close()
+ localStorage.removeItem(key);state=null
+ view();$('alert').textContent='已清除本地试用。撤回时请提供匿名编号 '+previous+'。'
+}
+const consent='<label><input type="checkbox" id="agree">我已了解数据用途，自愿参加，可以随时退出。</label>'
+function start(){
+ const training=mode==='learning'
+ const title=training?'隔一天，换一道题试试':'预约提醒会帮你回来吗？'
+ const info=training?'<p>今天核对两道题，约 5 分钟。明天在同一台电脑用同一浏览器重开此文件，独立做两道新题。请在订正后的 24 至 72 小时内回来。</p>':'<p>请单独安排两次练习，每次开放 30 分钟。一次只留待办，一次尝试按约定提醒。请保持此页面开启。休眠、权限和静默设置可能阻止提醒。</p>'
+ render(training?'学习试用':'提醒试用',title,info+
+   (training?'<div class="pair"><div class="card"><h2>今天</h2><p>判断示例中的错误，体验两种讲解方式。</p></div><div class="card"><h2>明天</h2><p>独立给出答案和理由，完成后再核对。</p></div></div>':'')+
+   '<p class="muted">这是一项独立的离线练习。只在本浏览器存储随机编号、分组、时间、作答和简短理由，提醒试用另记通知及打扰情况。不要输入姓名、学校或任何私密信息。不会读取正式课程，也不会自动上传。</p>'+
+   '<details><summary>谁能看到我的记录？</summary><p class="muted">共用电脑的其他使用者可能看到本地记录。请使用自己的常用浏览器，保持文件路径不变。可随时关闭页面或删除。导出后由你决定是否将 JSON 交给主持人，用于分析体验和学习表现。自由文本可能被识别，请先检查。已分享的数据请通过编号申请撤回。无成绩、报酬或学业影响。</p></details>'+
+   '<label>主持人给出的方案　<select id="arm"><option value="">请选择</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label>'+
+   consent+'<div class="bar"><button class="primary" onclick="begin()">同意并开始</button><button class="link" onclick="toggleMode()">'+(training?'参加独立提醒试用':'参加学习试用')+'</button></div>')
+}
+function toggleMode(){mode=mode==='learning'?'reminder':'learning';view()}
+function begin(){
+ if(!$('agree').checked||!$('arm').value)return warn('请先选择方案、阅读说明并勾选自愿参加。暂不参加可直接关闭。')
+ state={schema:'md-pilot-1',id:uid(),arm:Number($('arm').value),mode,start:now(),version:0,rounds:[]}
+ save()
+}
+function choose(){
+ const order=state.arm<=2?['A','B']:['B','A']
+ return order.map((key,i)=>({key,method:i===(state.arm%2)?'guided':'direct'}))
+}
+function explanation(p){
+ return '这里已知“'+p.set+'”，只有 '+p.n+' 人符合条件。其中同时符合两个条件的有 '+p.x+' 人，所以答案是 '+p.x+'/'+p.n+'。'
+}
+function task(round,target){
+ const i=state.rounds.length,p=problem[target.key]
+ const intro='<p class="lead">'+p.q+'</p><p class="card">同学写下了 <b>'+p.wrong+'</b>。这一步忽略了什么？</p>'
+ if(!round){
+  render('订正 '+(i+1)+' / 2',p.name+'记录',intro+'<p>先独立想一想。接下来会提供讲解或请你试着订正。</p><button class="primary" onclick="newRound()">开始订正</button>')
+  return
+ }
+ const steps=round.steps
+ if(round.method==='guided'&&steps.length<2){
+  render('订正 '+i+' / 2',p.name+'记录',intro+(steps.length?'<p>符合已知条件的有 '+p.n+' 人。继续看这部分人。</p>':'')+
+   '<label for="count">'+(steps.length?'在这部分人中，同时符合两个条件的有几人？':'先缩小范围。题目允许从哪几人中抽取？请填人数。')+'</label><input id="count" autocomplete="off" inputmode="numeric" maxlength="4">'+
+   '<button class="primary" onclick="advance()">提交这一步</button>')
+ }else{
+  const status=round.method==='guided'?'你写下的人数依次是 '+steps.join('、')+'。':''
+  render('订正 '+i+' / 2',p.name+'记录',intro+'<p>'+status+explanation(p)+'</p><div class="bar"><button class="primary" onclick="markDone()">完成本题</button></div>')
+ }
+}
+function newRound(){state.rounds.push({...choose()[state.rounds.length],steps:[],entered:now()});save()}
+function advance(){
+ const v=$('count').value.trim()
+ if(!/^\d{1,4}$/.test(v))return warn('请填写人数。')
+ state.rounds.at(-1).steps.push(Number(v));save()
+}
+function markDone(){state.rounds.at(-1).done=now();save()}
+function anchor(){
+ state.anchor=now()
+ for(const x of state.rounds)x.blind=uid()
+ save()
+}
+function schedule() {
+ const t=state.anchor
+ render('今天已完成','明天从这里继续',
+   '<p>用同一个浏览器，在原位置打开这份文件。请在以下时间独立完成两道题。</p><div class="card"><b>'+stamp(t+24*hour)+' 至 '+stamp(t+72*hour)+'</b><p class="muted">按本机时钟计算，本页不会在后台通知你。</p></div>'+
+   '<p>现在请导出登记记录，交给主持人保存。这样即使没有回来，也能如实统计本次试用。</p><div class="bar"><button class="primary" onclick="download()">导出登记记录</button><span class="muted">导出后可以关闭窗口</span></div>','waiting')
+}
+function answerInput(){
+ return '<label>请独立填写答案<input id="answer" maxlength="30" autocomplete="off" placeholder="分数、小数或百分数"></label><button class="primary" onclick="lockAnswer()">提交首答</button><p class="muted">提交后不能修改。请勿查询笔记、模型或其他资料。</p>'
+}
+function lockAnswer(){
+ const x=activeRound(),v=$('answer').value.trim().replace(/\s/g,'').replace('％','%')
+ if(!/^(?:\d+\/[1-9]\d*|(?:\d+(?:\.\d+)?|\.\d+)%?)$/.test(v))return warn('请按数字、百分数或分数的格式填写。')
+ if(!x||x.answer||now()>x.end)return warn('本轮已结束，请刷新。')
+ x.answer=v;x.answered=now()
+ if(state.mode==='reminder')x.sent=x.answered
+ save()
+}
+function activeRound(){return state.rounds.find(x=>x.open&&!x.sent&&now()<=x.end)}
+function complete(){
+ const x=activeRound(),text=$('why').value.trim()
+ if(!text)return warn('请用一句话说明理由。若没有思路，可如实写“不确定”。')
+ if(!$('alone').value)return warn('请选择是否获得过帮助。')
+ if(!x||x.sent||now()>x.end)return warn('复测时间已结束，请刷新。')
+ x.reason=text;x.alone=$('alone').value==='yes';x.sent=now();save()
+}
+function study(){
+ const pending=state.rounds.find(r=>!r.done)
+ if(pending||state.rounds.length<2)return task(pending,pending||choose()[state.rounds.length])
+ if(!state.anchor){
+  render('把两道题放在一起看','核对后，约好明天再试',
+   state.rounds.map(x=>'<div class="card"><h2>'+problem[x.key].name+'</h2><p>'+explanation(problem[x.key])+'</p></div>').join('')+
+   '<button class="primary" onclick="anchor()">完成订正，开始计时</button>')
+  return
+ }
+ const t=now(),end=state.anchor+72*hour
+ if(t<state.anchor+24*hour)return schedule()
+ const x=state.rounds.find(v=>!v.sent)
+ if(!x||t>end)return finish()
+ if(!x.open){
+  render('独立复测','准备好了吗？','<p>还有 '+state.rounds.filter(r=>!r.sent).length+' 道新题。请先提交第一反应，再说明理由。两题结束前不会公布结果。</p>'+
+   '<p class="muted">开放至 '+stamp(end)+'</p><button class="primary" onclick="openRound()">开始下一题</button>')
+  return
+ }
+ render('独立复测 '+(state.rounds.indexOf(x)+1)+' / 2','换个情境，再判断一次','<p class="lead">'+problem[x.key].review+'</p>'+
+   (!x.answer?answerInput():'<p>首答已锁定　<b>'+esc(x.answer)+'</b></p><label>你是怎么想的？请勿填写个人信息<textarea id="why" rows="3" maxlength="120" autocomplete="off"></textarea></label>'+
+    '<label>这道题是否查过资料或获得提示？ <select id="alone"><option value="">请选择</option><option value="yes">独立完成</option><option value="no">获得过帮助</option></select></label>'+
+    '<button class="primary" onclick="complete()">确认理由</button>'))
+}
+function openRound(){
+ const current=state.rounds.find(x=>!x.sent)
+ const end=state.anchor+72*hour
+ if(!current||current.open||now()<state.anchor+24*hour||now()>end)return view()
+ current.open=now();current.end=end;save()
+}
+function finish(){
+ const count=state.rounds.filter(r=>r.sent).length
+ render('本次试用结束',count===2?'感谢你完成两道题':'复测时间已结束',
+   '<p>已完成 '+count+' 道题。请导出最终记录，按之前的约定交给主持人。核对后，可在页面下方删除本地副本。</p>'+
+   '<button class="primary" onclick="download()">导出最终记录</button>'+
+   (count===2&&state.mode==='learning'?'<details class="card"><summary>核对这两道题</summary><p>先看给定的范围。被提示的 16 笔中有 5 笔异常，概率为 5/16。复查的 25 份中有 6 份需修订，概率为 6/25。</p></details>':''))
+}
+function localInput(t){
+ const x=new Date(t)
+ return new Date(t-x.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+function reminder(){
+ if(!state.rounds.length){
+  render('安排两次练习','挑两个不互相影响的时段',
+    '<p>第一轮至少 5 分钟后开始。第二轮至少相隔一小时。两轮各有 30 分钟作答。浏览器需要保持运行，电脑不能休眠。请避开上课和休息时段。</p>'+
+    '<label>第一轮<input type="datetime-local" id="first" value="'+localInput(now()+21*60000)+'"></label>'+
+    '<label>第二轮<input type="datetime-local" id="second" value="'+localInput(now()+81*60000)+'"></label>'+
+    '<label><input type="checkbox" id="notify">我同意为预约轮申请一次浏览器通知，可随时关闭。</label>'+
+    '<button class="primary" id="setTime" onclick="book()">确认两个时段</button>')
+  return
+ }
+ const t=now()
+ const active=state.rounds.findIndex(x=>!x.sent&&x.due<=t&&t<=x.end)
+ const left=state.rounds.filter(x=>x.due>t).length
+ const rating=state.rounds.find(r=>r.method==='booked'&&(r.sent||t>r.end)&&!r.rating)
+ if(rating){
+   render('提醒体验','刚才的提醒怎么样？','<p>请按实际经历选择。系统确认已请求通知，也可能并未显示。</p>'+
+    '<label>提醒情况 <select id="rating"><option value="">请选择</option><option value="unseen">没看到</option><option value="helpful">看到了，有帮助</option><option value="neutral">看到了，没影响</option><option value="intrusive">被打扰了</option></select></label>'+
+    '<button onclick="rate()" class="primary">保存体验</button>','rating')
+   return
+ }
+ if(active<0&&!left)return finish()
+ const item=state.rounds[active]
+ if(item?.open){
+  render('单独练习','第 '+(active+1)+' 轮','<p class="lead">'+reminders[item.item]+'</p>'+answerInput(),'answer-'+active)
+  return
+ }
+ render('独立提醒对照','两次练习已安排',
+   state.rounds.map((r,i)=>'<div class="card"><h2>第 '+(i+1)+' 轮　'+(r.method==='booked'?'预约提醒':'仅待办')+'</h2><time>'+stamp(r.due)+' – '+stamp(r.end)+'</time>'+
+   (r.method==='booked'?'<p class="muted">通知权限　'+esc(r.permission)+'。关闭、暂停或休眠后不补发。</p>':'')+
+   '<br>'+(i===active?'<button class="primary" onclick="startReminder('+i+')">开始答题</button>':r.sent?'已提交':t>r.end?'已结束':'等待开始')+'</div>').join('')+
+   '<p>请先导出登记，保持此页面开启。时间到了可直接回到这里。</p><button onclick="download()">导出当前记录</button>','booked-'+active)
+}
+async function book(){
+ const dates=[$('first'),$('second')].map(x=>new Date(x.value).getTime())
+ if(!dates.every(Number.isFinite)||dates[0]<now()+5*60000||dates[1]-dates[0]<hour)return warn('第一轮请至少留出 5 分钟，两轮至少相隔一小时。')
+ let permission='未申请'
+ const sid=state.id
+ $('setTime').disabled=true
+ if($('notify').checked){
+  try{permission=await Notification.requestPermission()}catch(e){permission='不支持'}
+ }
+ if(state?.id!==sid||state.rounds.length)return
+ state.rounds=dates.map((due,i)=>({due,end:due+hour/2,method:i===state.arm%2?'booked':'todo',permission:i===state.arm%2?permission:'未申请',item:state.arm<=2?i:1-i}))
+ save()
+}
+function rate(){
+ if(!$('rating').value)return warn('请先选择一项。')
+ state.rounds.find(r=>r.method==='booked').rating=$('rating').value
+ save()
+}
+function startReminder(i){
+ const x=state.rounds[i]
+ if(!x.sent&&!x.open&&now()>=x.due&&now()<=x.end){x.open=now();save()}
+}
+function tick(){
+ if(!state||!storageOk)return
+ const t=now()
+ if(state.mode==='learning'){
+  if((shown==='waiting'&&t>=state.anchor+24*hour)||(state.anchor&&t>state.anchor+72*hour&&shown!=='本次试用结束'))view()
+  return
+ }
+ if(!state.rounds.length||shown==='本次试用结束'||shown==='rating')return
+ const idx=state.rounds.findIndex(x=>x.method==='booked')
+ const x=state.rounds[idx]
+ if(!x.checked&&t>=x.due){
+   x.checked=t
+   if(t-x.due>60000||x.sent||x.open){x.suppressed='late-or-started';save(false)}
+   else if(x.permission==='granted'&&window.Notification?.permission==='granted'){
+     x.requested=t;save(false)
+     if(!storageOk)return
+     try{
+       alarm=new Notification('Mentor-dots',{body:'预约的小测时间到了，可回到试用页面。',tag:state.id})
+       alarm.onshow=()=>{if(state?.rounds?.includes(x)){x.shown=now();save(false)}}
+       alarm.onclick=()=>{if(state?.rounds?.includes(x)){x.clicked=now();save(false);window.focus()}}
+       alarm.onerror=()=>{if(state?.rounds?.includes(x)){x.error=true;save(false)}}
+     }catch(e){x.error=true;save(false)}
+   }else{x.suppressed='permission';save(false)}
+ }
+ const active=state.rounds.findIndex(y=>!y.sent&&t>=y.due&&t<=y.end)
+ if(shown!==(active>=0&&state.rounds[active].open?'answer-':'booked-')+active||(!x.rating&&t>x.end))view()
+}
+function view(){
+ if(!storageOk)return render('无法保存','请用常规窗口打开','<p>本次练习需要本机存储。请检查浏览器是否禁止存储，关闭隐私浏览，再回到此文件。若这一浏览器不支持本地页面存储，请改用 Edge 常规窗口。</p>')
+ if(!state)return start()
+ if(state.mode==='learning')study()
+ else reminder()
+}
+window.addEventListener('storage',e=>{if(e.key===key||e.key===null)location.reload()})
+view()
+setInterval(tick,1200)
+</script>
+</body>
+</html>
