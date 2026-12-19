@@ -42,7 +42,15 @@ python -m venv .venv
 .\.venv\Scripts\python.exe desktop.py
 ```
 
-首次启动会打开「我的老师与课程」。运行期间请保留 PowerShell 窗口。下次只需在同一个 `desktop` 目录运行最后一行。想双击 EXE 启动，可以按[打包说明](desktop/README.md#打包与自检)自行构建。
+首次启动会打开「我的老师与课程」。从 PowerShell 运行时请保留该窗口。
+
+### 日常使用开发版
+
+安装一次依赖后，双击仓库根目录的 [dev.cmd](dev.cmd) 即可。它使用 `desktop\.venv` 中的 Python 直接运行当前工作树的 `desktop.py`，不需要打包，也不需要另开终端。开发版与发布版沿用同一份本机学习档案。
+
+如果托盘中已有实例，重复启动会唤回它。切换版本或更新代码后，请先在托盘右键「完全退出」，再双击 `dev.cmd` 加载新代码。修改源码后没有自动热更新。
+
+日常迭代通过 Git 提交记录版本。需要分发 EXE 时再按[打包说明](desktop/README.md#打包与自检)构建，产物放在 Git 已忽略的 `desktop/dist/` 中。
 
 ## 4. 用自己的课件试一次
 
