@@ -29,7 +29,7 @@
 .quickExisting{display:grid;gap:6px;max-height:140px;overflow:auto;font-size:13px}
 .quickActions{gap:10px;position:sticky;bottom:0;background:white;border-top:1px solid var(--line);padding:12px 0 4px}
 .quickRoute{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.quickRoute label{white-space:nowrap;flex:none}
+.quickRoute button{white-space:nowrap;flex:none}
 #quickSubmit{width:100%;padding:10px 12px}
 @media(max-height:650px){
  #quickImport{gap:10px}

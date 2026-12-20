@@ -179,6 +179,12 @@ async function workspaceFrame(){
  return libraryReady
 }
 
+function studyMaterial(doc){
+ const owner=materialOwner(doc)
+ if(owner)return selectRoom(owner).then(()=>readSource({doc,page:1}))
+ return enroll(false,[],doc)
+}
+
 async function showWorkspace(view){
  const ticket=++paneRevision
  $('modal').close()

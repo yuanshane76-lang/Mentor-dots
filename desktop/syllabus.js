@@ -3,8 +3,8 @@
 let syllabusView,reviewTicket
 function outlineEntry(tiny){
  const o=c.outline
- const text=o?`${o.mode==='wiki'?'课程 Wiki':o.mode?'本地候选':'旧索引 · 打开后更新'} · ${o.topics} 项 · ${o.shared} 个跨材料 · ${o.links} 条学习顺序`:'按原页整理中英文术语与先修关系'
- if(tiny)return `<small>${esc(text)} · 课件中可查看</small>${!S.sample&&c.ids.length&&!c.archive?'<label><input type="checkbox" id="previewMap"> 保存后进入 AI 备课，确认才发送</label>':''}`
+ const text=productionLearning()&&o?.mode!=='wiki'?'等待老师整理':o?`${o.mode==='wiki'?'课程 Wiki':o.mode?'本地候选':'旧索引 · 打开后更新'} · ${o.topics} 项 · ${o.shared} 个跨材料 · ${o.links} 条学习顺序`:'按原页整理中英文术语与先修关系'
+ if(tiny)return `<small>${esc(text)} · 课件中可查看</small>${!productionLearning()&&!S.sample&&c.ids.length&&!c.archive?'<label><input type="checkbox" id="previewMap"> 保存后进入 AI 备课，确认才发送</label>':''}`
  return `<button class="outlineEntry" onclick="courseMap()">${ico('BookMarked',20)}<span><b>知识网络与学习计划</b><small>${esc(text)}</small></span>${ico('ChevronRight',16)}</button>`
 }
 function handoffs(p,open=false){
@@ -25,6 +25,13 @@ async function courseMap(reset=false){
  const data=await rpc(reset?'resetMap':'courseMap',{revision:syllabusView?.revision})
  if(owner!==k)return
  const {graph:g,files}=data,wiki=g.mode==='wiki'
+ if(productionLearning()&&!wiki){
+  const phase=c.preparation?.phase
+  const action=phase==='running'?'老师正在备课，完成后会在对话中更新。':
+    ['failed','stopped'].includes(phase)?btn('返回老师对话',"$('modal').close()",'MessageCircle','p'):existingPlanAction()
+  dialog('知识网络',`<p>老师完成 AI 备课后，这里会显示知识点和学习顺序。</p>${action}`)
+  return
+ }
  const byId=new Map(files.map((d,i)=>[d.id,{...d,n:i+1}]))
  const warnings=[...g.warnings,...files.flatMap(d=>d.warnings.map(w=>d.name+' · '+w))]
  if(g.pendingDocs?.length)warnings.unshift('有 '+g.pendingDocs.length+' 份新增材料尚未纳入已确认的 Wiki，请重新备课。')
@@ -46,7 +53,7 @@ async function courseMap(reset=false){
  <select id="mapFile" aria-label="筛选课件" onchange="filterTopics()"><option value="">全部课件</option>${files.map((d,i)=>`<option value="${d.id}">${i+1} · ${esc(d.name)}</option>`).join('')}</select>
  <select id="mapType" aria-label="筛选关联" onchange="filterTopics()"><option value="">全部知识点</option><option value="shared">跨材料</option><option value="link">有先修关系</option><option value="ai">有概念解释</option><option value="due">到期复测</option><option value="learn">待验证</option></select></div>
  <div class="mapGrid"><div id="topicList" aria-label="知识点目录"></div><article id="topicDetail" aria-live="polite"></article></div>
- <div class="prepFoot"><small>${wiki?((g.automatic?'自动备课 · ':'已确认 · ')+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${wiki||g.audits?.length||reviewed?btn('恢复本地索引','resetMap()','','pill'):''}</div>
+ <div class="prepFoot"><small>${wiki?((g.automatic?'自动备课 · ':'已确认 · ')+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${!productionLearning()&&(wiki||g.audits?.length||reviewed)?btn('重建索引','resetMap()','','pill'):''}</div>
  ${g.audits?.length?`<details class="exchange"><summary>AI 校订记录 · 最近 ${g.audits.length} 批</summary>${g.audits.map((a,i)=>`<small>第 ${i+1} 批 · 学科老师提出 ${a.proposed} 条，教研复核否决 ${a.vetoed} 条，本地校验拒绝 ${a.rejected} 条。保留短释 ${a.noted} 条、合并 ${a.merged} 组、加入先修 ${a.added} 条。</small>`).join('')}</details>`:''}
  </div>`)
  filterTopics()
@@ -150,6 +157,6 @@ async function reviewMap(){
  }catch(e){
   if(p!==reviewTicket)return
   await cancelReview()
-  output.innerHTML=`<small>${esc(e.message)}</small>${btn('查看本地结果','courseMap()')}`
+  output.innerHTML=`<small>${esc(e.message)}</small>${btn('返回知识网络','courseMap()')}`
  }
 }

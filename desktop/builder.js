@@ -14,7 +14,7 @@ async function stopPrep(back=true){
 $('modal').addEventListener('close',()=>{if(!$('modal').open&&prep)void stopPrep(false)})
 async function openBuilder(edit=false){
  const v=syllabusView
- if(!v||v.owner!==k||prep)return
+ if(!v||v.owner!==k||prep||(!edit&&!ensureTeacherModel()))return
  const p=prep={owner:k,objective:v.graph.objective||[c.scope,c.profile?.goal,c.profile?.depth].filter(t=>t&&t!=='随材料').join(' · ').slice(0,500),index:0}
  prepDialog('课程备课','<small>正在本机检查原页和课件范围…</small>')
  try{
@@ -36,7 +36,7 @@ function prepHome(){
    <select id="readPage${i}" aria-label="选择核对页">${Array.from({length:f.pages},(_,ix)=>ix+1).sort((a,b)=>(ranks.get(a)??5)-(ranks.get(b)??5)).map(n=>`<option value="${n}">第 ${n} 页${fixed(f.id,n)?' · 已校读':ranks.get(n)===0?' · 优先核对':ranks.has(n)?' · 待核对':''}</option>`).join('')}</select>
    ${btn('核对原页','prepPage('+i+')','','pill')}</div>`
  }).join('')
- const route=p.model?`<b>${esc(p.provider)} · ${esc(p.model)}</b>`:'<b>本地模式</b>'
+ const route=p.model?`<b>${esc(p.provider)} · ${esc(p.model)}</b>`:'<b>需要连接模型</b>'
  prepDialog('AI 备课',`
   <div class="prepHead"><div><b>${esc(c.name)}</b><small>${p.files.length} 份课件　·　${p.files.reduce((n,f)=>n+f.pages,0)} 页　·　${p.groups.length} 批正文</small></div><span>01　原页核对</span></div>
   <section class="fileChecks">${cards}</section>
@@ -44,7 +44,7 @@ function prepHome(){
   <label>学习目标与基础　<small>可选，随正文发送</small><textarea id="prepGoal" rows="2" maxlength="500" placeholder="例如，有线代基础。期末要求能独立写出算法步骤，证明了解即可。" oninput="prep.objective=this.value">${esc(p.objective)}</textarea></label>
   <section class="prepareScope">${route}
   <p>按连续原页提取概念和学习目标，再跨讲合并、找出先修关系。每轮都由同一模型另开对话核对，最后在本机校验引文。</p>
-  ${p.model?`<small>最多 ${p.maxCalls} 次按量计费请求，不含手动重试和单页识图。发送下列正文、页码、目标与生成的候选及引用。正文可能含个人信息，不附带原文件、文件名和作答记录。</small>`:'<small>可先核对本机课件。请在模型设置中启用 DeepSeek 或百炼，再重新进入。</small>'}
+  ${p.model?`<small>最多 ${p.maxCalls} 次按量计费请求，不含手动重试和单页识图。发送下列正文、页码、目标与生成的候选及引用。正文可能含个人信息，不附带原文件、文件名和作答记录。</small>`:'<small>请在模型设置中连接 DeepSeek 或百炼，再重新进入备课。</small>'}
   <details><summary>逐批查看将发送的文字</summary><div class="prepExcerpts">${p.groups.map((g,i)=>`<details><summary>${i+1}　${esc(prepName(p,g.doc))} · 第 ${g.start}–${g.end} 页</summary><pre>${esc(g.rows.map(r=>'P'+r.page+'  '+r.text).join('\n'))}</pre></details>`).join('')}</div></details></section>
   <div class="prepFoot">${btn('返回知识网络','stopPrep()','','pill')}<button class="p" id="beginAuthor" onclick="authorRun()" ${!p.groups.length||!p.model?'disabled':''}>确认发送，生成草稿</button></div>
   <small>${p.groups.length?'草稿在本窗口内保留，关闭即放弃。本次确认只生成草稿，课表照旧。':'没有可用正文，请先核对原页并补充文字。'}</small>`)

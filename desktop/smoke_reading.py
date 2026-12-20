@@ -4,6 +4,7 @@ from datetime import datetime
 from functools import partial
 import json
 from pathlib import Path
+from threading import Event
 import sys
 import tempfile
 import time
@@ -133,6 +134,7 @@ def exercise(api, output):
         tour.shot("split-reader")
 
     js("closeLearningPane()")
+    api.require_ai=api._school.ai_only=True
     status=api.model_status()
     saved=api.desk("modelChange",dict(revision=status["revision"],changes=dict(
         provider="deepseek",apiKey="fixture-teaching",model="deepseek-flash",enabled=True)))
@@ -146,9 +148,28 @@ def exercise(api, output):
     packet=dict(reply=r"先看只做一步的例子。**第一步** \(x_1=0\) <script>bad()</script>",
                 actions={"show_steps":dict(title="试探点",steps=["先选左端","再比较右端"])},
                 tools=["show_steps"],usage=dict(input=100,output=20,calls=1))
-    with patch.object(api._bots.worker,"ask",return_value=packet) as explanation:
-        js("void run('lesson',{text:'看不懂'})")
+    finish_reply = Event()
+
+    def stream_reply(connection, context, *, current, progress, delta):
+        delta("先看只做一步", True)
+        if not finish_reply.wait(12):
+            raise AssertionError("App did not display the partial reply")
+        delta("的例子。", False)
+        return packet
+
+    with patch.object(api._bots.worker,"ask",side_effect=stream_reply) as explanation:
+        assert js("""{
+            $('msg').value = '没看懂，请换个例子';
+            markDraft();
+            void send();
+            document.querySelector('.liveTurn .mine')?.textContent === '没看懂，请换个例子'
+        }""")
+        try:
+            wait("pending==='chat' && document.querySelector('.liveReply')?.textContent==='先看只做一步'")
+        finally:
+            finish_reply.set()
         wait("!pending && c.messages.at(-1)?.botReply && !$('modal').open")
+        assert js("!document.querySelector('.liveTurn') && c.messages.filter(m=>m.mine&&m.text==='没看懂，请换个例子').length===1")
         assert explanation.call_count==1 and "先看只做一步的例子" in js("c.messages.at(-1).text")
         assert js("!!document.querySelector('.bodyText math') && !!document.querySelector('.bodyText strong') && !document.querySelector('.bodyText script')")
         assert js("document.querySelector('.stepFrame:not([hidden])').textContent")=="先选左端"
@@ -161,6 +182,17 @@ def exercise(api, output):
         js("void reviseNote(0,true)")
         wait("!!$('folioPage')&&!document.querySelector('.studyNote')")
         js("$('modal').close()")
+
+    with patch.object(api._bots.worker,"ask",side_effect=ValueError("测试调用中断")):
+        js("$('msg').value='刚输入的提问';markDraft();void send()")
+        wait("!busy && !pending && $('toast').textContent.includes('测试调用中断')")
+        assert js("$('msg').value==='刚输入的提问' && !document.querySelector('.liveTurn')")
+        assert js("!c.messages.some(m=>m.mine&&m.text==='刚输入的提问')")
+
+    js("void showWorkspace('library')")
+    wait("""paneView==='library' && $('libraryFrame').contentDocument
+          ?.querySelector('.planbuttons button')?.textContent==='打开课程课件'""")
+    assert js("!$('libraryFrame').contentDocument.querySelector('.planhero')")
 
 
 def main():
@@ -179,7 +211,7 @@ def main():
     with (tempfile.TemporaryDirectory() as home,
           patch.object(app,"ModelSettings",partial(ModelSettings,environ={})),
           patch("app.infer",side_effect=AssertionError("unexpected model request")) as infer):
-        api=Preview(Path(home))
+        api=Preview(Path(home),local_testing=True)
         api._school.simulated_time=datetime(2028,1,4,12)
         api.launch(lambda desktop: exercise(desktop,output))
         assert getattr(api,"passed",False),getattr(api,"failure","startup failed")

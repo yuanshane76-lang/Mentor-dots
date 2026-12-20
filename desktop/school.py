@@ -91,7 +91,7 @@ def settings(base,args):
         check(0<=int(m)<=1440,"请检查例外时段。")
     return b
 
-def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None):
+def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None,ai_only=False):
     # One shared daily capacity. Each exception replaces that day's free block.
     blocks={line.split()[0]:line.split()[1:] for line in opts["exceptions"].splitlines() if line.strip()}
     days=[]
@@ -116,31 +116,40 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None):
     bids=[]; materials={}
     for k,c in s["rooms"].items():
         if k=="home" or c["archive"]:continue
+        prep = c.get("preparation", {})
+        ready_graph = wiki(k,c) if wiki and c.get("outline",{}).get("mode") == "wiki" else None
+        requires_wiki = ai_only or prep.get("requireAI")
+        if requires_wiki and not ready_graph:
+            continue
+        pending_docs = set((ready_graph or {}).get("pendingDocs", []))
         review=tutor.plan_items(c,docs,now)
-        todo=[t for t in tasks(c,docs) if t["doc"] not in c.get("excluded",[])]
+        todo=[t for t in tasks(c,docs) if t["doc"] not in c.get("excluded",[]) and t["doc"] not in pending_docs]
         order=c.get("studyOrder",{})
         if c.get("combine"):
             order={**order,"repeated":[[r for r in group if docs[r[0]]["goal"]=="points"]
                                        for group in order.get("repeated",[])]}
-        bids.append(faculty.bid(k,deadline(c),todo,review,order,c.get("combine",False)))
         lessons = review+todo
-        if wiki and c.get("outline",{}).get("mode")=="wiki":
-            graph=wiki(k,c)
-            if graph:
-                lessons=study_route.annotate(lessons,graph)
+        if ready_graph:
+            lessons=study_route.annotate(lessons,ready_graph)
+        if requires_wiki:
+            todo = [task for task in lessons if not task.get("review") and task.get("topicIds")]
+            lessons = [task for task in lessons if task.get("review") or task.get("topicIds")]
+        bids.append(faculty.bid(k,deadline(c),todo,review,order,c.get("combine",False)))
         materials[k]={t["uid"]:t for t in lessons}
     return faculty.publish(bids,materials,days,reverse)
 
-def valid_proposal(p,s,docs,now):
-    return (p and p['basis']==fingerprint(s,docs) and p["at"][:10]==clock(now)[:10]
+def valid_proposal(p,s,docs,now,ai_only=False):
+    return (p and (not ai_only or all(
+                (s["rooms"].get(row["k"],{}).get("outline") or {}).get("mode")=="wiki"
+                for row in p.get("plan",[]))) and p['basis']==fingerprint(s,docs) and p["at"][:10]==clock(now)[:10]
             and (not p["plan"] or p["plan"][0]["start"]>=clock(now)))
 
-def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None,wiki=None):
+def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None,wiki=None,ai_only=False):
     remembered=s.get("approvedSlots",{})
     if (not slots and today is None and remembered.get("day")==clock(now)[:10] and
             not any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip())):
         slots=remembered["slots"]
-    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots,wiki)
+    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots,wiki,ai_only=ai_only)
     for report in team["reports"]:
         report["today"]=sum(t["minutes"] for t in plan if t["k"]==report["k"] and t["start"][:10]==clock(now)[:10])
     if alternative:
@@ -398,6 +407,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
             return
         s["botInbox"].remove(job)
         if not reply:
+            if agent.get("requireAI"):
+                return
             return notice(s,k,"offline-"+job["id"],job.get("hint","有待跟进的学习安排，请查看进度。"),
                           job.get("action",""),"本机提醒 · 老师暂时离线",now,agent["focused"])
         if reply=="NO_REPLY":
@@ -431,10 +442,12 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
         tutor.handle(c,docs,pages,ref,"quiz",{},now)
     decision=agent.get("availability",{})
     schedule=decision.get("kind")=="plan"
-    if home and decision.get("kind")!="clarify" and ("propose_plan" in effects or schedule) and len(s["rooms"])>1:
+    can_plan = not agent.get("requireAI") or any(
+        not room["archive"] and room.get("outline",{}).get("mode")=="wiki" for room in s["rooms"].values())
+    if home and can_plan and decision.get("kind")!="clarify" and ("propose_plan" in effects or schedule) and len(s["rooms"])>1:
         minutes=decision["minutes"] if schedule else effects["propose_plan"]["minutes"]
         propose(s,docs,now,s["settings"],None if minutes==-1 else minutes,
-                slots=decision.get("slots",()),wiki=graph_for)
+                slots=decision.get("slots",()),wiki=graph_for,ai_only=agent.get("requireAI",False))
         action="review"
     if not home and not job and ("contact_homeroom" in effects or schedule):
         reason=effects.get("contact_homeroom",{}).get("reason","调整学习时间")
@@ -485,7 +498,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
 
 
 class School:
-    def __init__(self,lib):
+    def __init__(self,lib,*,ai_only=False):
+        self.ai_only=ai_only
         self.simulated_time=None
         self._openings={}
         self.lib=lib
@@ -509,13 +523,14 @@ class School:
         from lesson_steps import preview
 
         prep=room.get("preparation")
-        if (not prep or prep["phase"]=="running" or room["archive"] or room["quiz"]
+        if (not prep or prep["phase"]=="running" or ((self.ai_only or prep.get("requireAI")) and prep["phase"]!="ready")
+                or room["archive"] or room["quiz"]
                 or (room["learning"].get("position") or {}).get("line")):
             self._openings.pop(key,None)
             return
         excluded=room.get("excluded",[])
         row=next((r for r in rows if r["k"]==key and r["doc"] not in excluded),None)
-        if row is None:
+        if row is None and not (self.ai_only or prep.get("requireAI")):
             row=next((r for r in tasks(room,docs) if r["doc"] not in excluded),None)
         if not row or row["doc"] not in room["ids"] or row["doc"] not in docs or docs[row["doc"]]["paused"]:
             self._openings.pop(key,None)
@@ -541,6 +556,11 @@ class School:
                              question=point["question"][:240])
                 # Preserve any OCR gaps on the path to the first usable line.
                 start.update(fromPage=row["page"],fromIndex=i)
+                if row.get("topicIds"):
+                    first_topic = next((n for n in (graph or {}).get("nodes",[])
+                                        if n["id"] == row["topicIds"][0]), None)
+                    if first_topic:
+                        start.update(title=first_topic["label"], goal=first_topic["goal"])
                 if docs[doc]["goal"] == "overview" and not row.get("topicIds"):
                     task = next((t for t in docs[doc]["tasks"] if t["uid"] == row["uid"]), None)
                     if task:
@@ -622,7 +642,7 @@ class School:
                     if (key!="home" and subject["ids"] and not subject["archive"]
                             and "studyOrder" not in subject and (op!="chat" or key==k or k=="home")):
                         syllabus.rebuild(db,key,subject,docs,self.pages)
-            if p and not valid_proposal(p,s,docs,now):
+            if p and not valid_proposal(p,s,docs,now,ai_only=self.ai_only):
                 s["proposal"]=None
                 say(rooms["home"],"原提案的时间或学习进度已变化，已作废。请重新生成。",action="draft")
             p=s["proposal"]
@@ -655,13 +675,13 @@ class School:
                 # The coordinator proposes a plan. Never approve one, replace a user
                 # draft or resurrect a proposal the student has already declined.
                 pending=s["proposal"]
-                if (s["version"]==prep["version"] and
+                if ((phase == "ready" or not (self.ai_only or prep.get("requireAI"))) and s["version"]==prep["version"] and
                     (pending is None or pending.get("automatic")) and not prep.get("manualPlan")):
-                    proposal=propose(s,docs,now,s["settings"],source=k,wiki=graph_for)
+                    proposal=propose(s,docs,now,s["settings"],source=k,wiki=graph_for,ai_only=self.ai_only)
                     proposal["automatic"]=True
                     proposal.pop("previous",None)
                 text={"ready":"教学计划已制定","local":"已按课件制定学习计划",
-                      "failed":"已改用本地教学计划","stopped":"已停止在线备课"}[phase]
+                      "failed":"AI 备课未完成","stopped":"备课已停止"}[phase]
                 preparation.status_text(c,text)
                 if (phase=="ready" and a.get("invite") and not c["learning"]["position"] and not c["quiz"]
                         and not c["mute"] and s["settings"]["enabled"]):
@@ -716,7 +736,8 @@ class School:
                 prepared("stopped",preparation.STOPPED)
             elif op=="prepareExisting":
                 outline=c.get("outline",{})
-                check(k!="home" and c["ids"]==a.get("ids") and not c.get("preparation")
+                previous=c.get("preparation",{})
+                check(k!="home" and c["ids"]==a.get("ids") and previous.get("phase") in (None,"local")
                       and outline.get("revision")==a.get("revision")
                       and outline.get("mode")!="wiki" and not outline.get("checked"),
                       "课程已变化，请刷新后查看。")
@@ -727,7 +748,8 @@ class School:
                 prev=c.get("preparation",{})
                 check(prev.get("phase") in ("failed","stopped") and prev.get("id")==a.get("job")
                       and prev["revision"]==c.get("outline",{}).get("revision"),"请从当前课件重新发起备课。")
-                prepare_message(c,prev["added"],docs,s["version"],dict(notes=prev["notes"],cloud=True))
+                prepare_message(c,prev["added"],docs,s["version"],
+                                dict(notes=prev["notes"],cloud=True,requireAI=a.get("requireAI")))
             elif op=="enroll":
                 ids=list(dict.fromkeys(a["ids"]))
                 check(ids and all(i in docs for i in ids),"请先选择材料")
@@ -865,15 +887,18 @@ class School:
                 opts={i:a[i] for i in ("quiet","wake","enabled","alerts","limit","hotkey")}
                 s["settings"]=settings(s["settings"],opts)
             elif op=="draft":
+                if self.ai_only:
+                    check(any(not r["archive"] and r.get("outline",{}).get("mode")=="wiki" for r in rooms.values()),
+                          "完成至少一门课的 AI 备课后，就可以安排课表。")
                 s.pop("dialogue",None)
                 s.pop("clarifications",None)
                 opts={i:a[i] for i in ("minutes","start","exceptions") if i in a}
                 today=a.get("today")
                 check(today is None or 0<=today<=1440,"请输入有效分钟数")
-                propose(s,docs,now,settings(s["settings"],opts),today,wiki=graph_for)
+                propose(s,docs,now,settings(s["settings"],opts),today,wiki=graph_for,ai_only=self.ai_only)
                 k="home"
             elif op=="restoreProposal":
-                check(p and a["id"]==p["id"] and valid_proposal(p.get("previous"),s,docs,now),"上份草案已失效。")
+                check(p and a["id"]==p["id"] and valid_proposal(p.get("previous"),s,docs,now,ai_only=self.ai_only),"上份草案已失效。")
                 s["proposal"]=p["previous"]
                 s.pop("dialogue",None)
                 say(rooms["home"],"已恢复上份草案，已确认的课表没有变化。",action="review")
@@ -901,7 +926,7 @@ class School:
                                                   clock(now),s["settings"]["enabled"],say)
                     s["coordination"]=dict(version=s["version"],root=p["id"],receipts=receipts)
                 elif op=="reject":say(rooms["home"],"保留原课表，不做调整。")
-                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,wiki=graph_for)
+                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,wiki=graph_for,ai_only=self.ai_only)
             elif op=="chat":
                 q=a["text"].strip()[:800];check(q,"请先输入消息")
                 if "draftVersion" in a:
@@ -984,8 +1009,7 @@ class School:
                 ref=current_page(c,docs)
                 check(ref,"请先选择一页课件。")
                 lines,index=tutor.focus(c,ref,course_pages(ref["doc"]))
-                if agent["preview"] and (c["quiz"] or not lines or tutor.bank.detect(lines[index])!="recall"
-                        or (not c["learning"]["position"] and tutor.bank.detect(" ".join(lines))!="recall")):
+                if agent["preview"] and (c["quiz"] or not lines):
                     # A supported local exercise owns its answer key and grading lifecycle.
                     db.rollback()
                     return None

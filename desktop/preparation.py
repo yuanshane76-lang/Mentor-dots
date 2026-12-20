@@ -9,9 +9,9 @@ from materials import check
 from model_settings import ModelRequestError
 
 RUNNING = "正在制定教学计划"
-INTERRUPTED = "上次备课被中断，已按本地课件安排学习。"
-FAILED = "在线备课未完成，已按本地课件安排学习。"
-STOPPED = "已停止在线备课，保留本地学习计划。"
+INTERRUPTED = "上次备课被中断，可以用已导入的课件重新备课。"
+FAILED = "AI 备课未完成，请重试。"
+STOPPED = "备课已停止，可以用已导入的课件重新备课。"
 
 
 # Older automatic plans saved the ranges as warning text in the course Wiki.
@@ -69,6 +69,7 @@ def begin(room, added, docs, version, args):
     p=room["preparation"]=dict(
         id=uuid.uuid4().hex, phase="running", step=RUNNING, added=added, version=version,
         revision=room.get("outline",{}).get("revision"), cloud=args.get("cloud") is True,
+        requireAI=args.get("requireAI") is True,
         pages=sum(docs[i]["count"] for i in added),
         notes=[line[:280] for line in notes[:50] if isinstance(line,str)],
     )
@@ -175,7 +176,7 @@ class Teacher:
                 session.nodes.extend(rows)
                 check(len(session.nodes)<=author.MAX_NODES,"候选过多。")
             if not session.nodes:
-                update(phase="failed", reason="模型未提取到可核对的知识点，已保留本地计划。")
+                update(phase="failed", reason="模型未提取到可核对的知识点，请核对课件后重试。")
                 return
             stage="正在核对跨讲概念与先修顺序"
             graph=author.combine(session.nodes,route["model"],checked)
@@ -195,11 +196,11 @@ class Teacher:
         except Exception as exc:
             # Only known diagnostics can reach the conversation.
             if self.status()["revision"] != route["revision"]:
-                reason = "模型设置已变化，已保留本地计划。"
+                reason = "模型设置已变化，请确认当前模型后重试。"
             elif isinstance(exc, ModelRequestError):
-                reason = str(exc) + " 已保留本地计划。"
+                reason = str(exc)
             elif isinstance(exc, author.BatchOutputError):
-                reason = "模型返回的知识网络未通过核验，已保留本地计划。"
+                reason = "模型返回的知识网络未通过核验，请重试。"
             else:
                 reason = FAILED
             try:

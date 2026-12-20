@@ -1,13 +1,13 @@
 // Secrets enter the bridge only on save. Existing credentials never enter the DOM.
 let optionsEpoch=0
-async function modelSettings(){
+async function modelSettings(feedback=''){
  const n=++optionsEpoch
  const data=await rpc('modelOptions')
- if(n===optionsEpoch) drawModels(data, data.settings.provider)
+ if(n===optionsEpoch) drawModels(data, data.settings.provider, feedback)
 }
 function drawModels(data, name, feedback=''){
  const {settings:x,status:route}=data, provider=x.providers[name]
- const current=route.model?route.providerLabel+' · '+route.model:'离线学习'
+ const current=route.model?route.providerLabel+' · '+route.model:'未连接模型'
  const source=provider.source==='saved'?'已加密保存':provider.source==='env'?'来自环境变量':'未设置'
  const selected=route.model&&name===x.provider
  const env=name==='aliyun'?'DASHSCOPE_API_KEY':'DEEPSEEK_API_KEY / DSKEY'
@@ -17,7 +17,7 @@ function drawModels(data, name, feedback=''){
   return
  }
  dialog('模型设置',`<div class="cloudState">${ico(route.model?'Cpu':'CloudOff',16)}<span>AI 老师 · ${esc(current)}</span>
-  ${route.model?'<button class="link" id="offline">切换离线</button>':''}</div>
+  </div>
   <div class="modelTabs" aria-label="模型服务">${Object.entries(x.providers).map(([id,p])=>
    `<button aria-pressed="${id===name}" data-provider="${id}">${esc(p.label)}${p.configured?ico('Check',14):''}</button>`).join('')}</div>
   <div><div class="spread"><label for="providerKey">API Key · ${esc(source)}</label>
@@ -81,7 +81,6 @@ function drawModels(data, name, feedback=''){
   return submit({provider:name,apiKey:box.value.trim(),enabled:true,model},'AI 老师已启用。')
  }
  if($('probeModel'))$('probeModel').onclick=()=>submit(null)
- if($('offline'))$('offline').onclick=()=>{if(discard())submit({enabled:false},'已停用在线调用，保留已保存的密钥。')}
  if($('clearSecret'))$('clearSecret').onclick=()=>{
   if(confirm('清除本机保存的 '+provider.label+' 密钥并停用该服务？系统环境变量不会被删除。'))
    submit({provider:name,clearKey:true,enabled:false},'已清除该服务的密钥。')

@@ -38,7 +38,7 @@ let state,locked=false,timer
 // Both views share one WebView. A course experiment may be local-only even
 // when the main window has an active model for reading and planning.
 let modelInfo=null,modelRead=0
-const modelName=m=>m?.model?m.providerLabel+' · '+m.model:'本地离线'
+const modelName=m=>m?.model?m.providerLabel+' · '+m.model:'未连接模型'
 const modelSettingsLink=()=>window.pywebview?.api?.desk?'<button onclick="openModelSettings()">模型设置</button>':''
 async function openModelSettings(){
  if(!window.pywebview?.api?.desk)return toast('请在主窗口打开「模型设置」。')
@@ -52,12 +52,12 @@ async function openModelSettings(){
 function paintModel(){
  const lab=state?.localOnly?null:modelInfo
  const status=modelInfo?modelName(modelInfo):'模型配置暂不可用'
- const labName=state?.localOnly?'课程实验 · 本地离线':status
- for(const [id,text] of [['labModel',labName],['libMode','本地规划 · '+status]]){
+ const labName=state?.localOnly?'黄金分割实验':status
+ for(const [id,text] of [['labModel',labName],['libMode','课件 · '+status]]){
   if(el(id)){el(id).textContent=text;el(id).title=text}
  }
  if(el('modelFoot'))el('modelFoot').textContent=lab?.model?modelName(lab)+' · 按量计费':
-  modelInfo||state?.localOnly?'离线规则演示 · 未调用大模型':'模型配置暂不可用'
+  modelInfo||state?.localOnly?'黄金分割实验':'模型配置暂不可用'
  if(el('coachMode'))el('coachMode').textContent=modelInfo?.model?'未关联时，确认后由 '+status+' 讲解，按量计费。':'未关联时，请先在主窗口启用模型。'
  const approve=el('allowCloud')
  if(approve && el('modal').open && approve.dataset.revision!==modelInfo?.revision){
@@ -84,11 +84,11 @@ async function fillModels(info){
  if(!select||!apply)return
  const local=!!state?.localOnly
  el('modelRoute').textContent=local?'从学科进入的实验只在本机运行。材料讲解使用主窗口的模型设置。':
-  info?.model?'当前使用 '+modelName(info):'当前使用离线规则。'
+  info?.model?'当前使用 '+modelName(info):'未连接模型。'
  if(info&&select.dataset.revision===info.revision)return
  delete select.dataset.revision
  apply.disabled=select.disabled=true
- select.replaceChildren(new Option('离线规则',''))
+ select.replaceChildren(new Option('选择模型',''))
  if(local||!info){
   el('avail').textContent=local?'本次实验不发送题目或作答。':'读取配置失败，请重新打开设置。'
   return
@@ -114,7 +114,7 @@ async function authorizeModel(title,detail,count,accept,lab=false){
  if(el('modal').open)return
  if(!info.model){
   if(lab)return info
-  dialog(title,'<p>当前为离线模式。请在主窗口的「模型设置」中启用模型后重试。</p>'+modelSettingsLink())
+  dialog(title,'<p>请在「模型设置」中连接模型后重试。</p>'+modelSettingsLink())
   return
  }
  dialog(title,`<strong id="modelRecipient">${safe(modelName(info))}</strong><p>${safe(detail)}</p>
@@ -200,13 +200,13 @@ function lesson(i){dialog(['单峰函数','','Fibonacci 搜索法','牛顿法'][
 async function show(k){
  if(k=='settings'){
  dialog('本地设置',`<p id="modelRoute">读取模型配置…</p><small>选区间最多请求 3 次，换题或追问各 1 次。每次发送前请核对服务商、模型和发送范围。数值由本地复算。</small>
- <select id="models" disabled aria-label="模型"><option value="">离线规则</option></select><div id="avail"></div>
+ <select id="models" disabled aria-label="模型"><option value="">选择模型</option></select><div id="avail"></div>
  <p>数据位置　%LOCALAPPDATA%&#92;MentorStudio</p><div class="spread">${modelSettingsLink()}<button class="primary" id="applyModel" disabled onclick="el('modal').close();act('model',el('models').value)">保存设置</button></div>`)
  await refreshModel()
  return
  }
  if(k=='principle')return dialog('为什么能缩小区间？',`<p>我们要找单峰函数的谷底。设 λ 在左，μ 在右。如果左点更高，谷底就不可能在 λ 左边，否则两点之间应当上升。反过来也成立。</p><p>取 r = (√5 − 1) / 2 ≈ 0.618。左点为 b − r(b−a)，右点为 a + r(b−a)。因为 r² = 1 − r，缩短区间后一个旧点会落在新的分割位置。</p><p>每轮只需新计算一个点。内部用完整精度，图中最多显示四位小数。</p><button class="primary" onclick="el('modal').close()">回到实验</button>`)
- if(k=='all')return dialog('协作记录','<p>以下为实际任务和结果。未接入模型时由本地规则完成。</p><div class="timeline">'+timeline(100)+'</div>')
+ if(k=='all')return dialog('协作记录','<p>以下为实验任务和核对结果。</p><div class="timeline">'+timeline(100)+'</div>')
  if(k[0]=='p'){let i=+k[1];return dialog(roles[i],`<div class="person">${avatar(i)}<div><b>${names[i]}</b><p>${jobs[i]}</p></div></div><h3>近期产出</h3>`+(state.logs.filter(x=>x[1]==i).slice(0,6).map(x=>'<div class="record">'+safe(x[2])+'<br><small>'+safe(x[3])+'</small></div>').join('')||'<p>尚未收到任务。</p>'))}
  let rev=k=='review',rows=state.records.filter(q=>!rev||['open','shown','assisted'].includes(q.status))
  dialog(rev?'复习清单':'学习记录',`<p>${state.bookmark?'已收藏黄金分割法 · ':''}共 ${rows.length} 条 · 答错、查看解答和辅助完成均不会计为独立通过。</p>${rev?'<button class="primary" onclick="el(\'modal\').close();act(\'new\')">换一道同类题验证</button>':''}`+rows.map(q=>`<div class="record"><span class="pill">${statuses[q.status]}</span> <small>作答 ${q.tries} 次 · 失误 ${q.errors} 次 · 提示 L${q.hints}</small><p>${safe(q.text)}</p></div>`).join(''))

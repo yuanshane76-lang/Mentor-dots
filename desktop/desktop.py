@@ -23,12 +23,17 @@ import win32con
 def spawn(fn,*args):
     threading.Thread(target=fn,args=args,daemon=True).start()
 
+AI_ACTIONS = INTERACTIVE | {"reviewPoint", "draft", "other", "enroll", "prepareExisting",
+                            "retryPreparation", "buildStart", "buildRun", "mapPreview", "mapReview"}
+
+
 class Desktop(Studio):
-    def __init__(self,home=HOME,enable=True):
+    def __init__(self, home=HOME, enable=True, *, local_testing=False):
         super().__init__(home,enable)
         from step_advice import Coaching
         self._coach=Coaching()
-        self._school=School(self._library)
+        self.require_ai = enable and not local_testing
+        self._school=School(self._library, ai_only=self.require_ai)
         self._bots=BotManager(self)
         from course_builder import CourseBuilder
         self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
@@ -89,20 +94,28 @@ class Desktop(Studio):
             if self._resetting and op != "resetLocalData":
                 raise ValueError("正在重置本地数据。")
             k=a.get("k","home")
-            if op=="teacherActivity":return dict(self._bots.activity)
+            if op == "teacherActivity":
+                return self._bots.activity_for(k, a.get("clientTurn"))
             if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
             if op.startswith("_") or op in ("lessonModel","finishPiLesson"):
                 raise ValueError("内部操作")
-            quick=(op=="enroll" and a.get("quick") is True) or op in ("retryPreparation","prepareExisting")
+            quick = (op == "enroll" and a.get("quick") is True) or op in ("retryPreparation", "prepareExisting")
+            if self.require_ai and op in AI_ACTIONS and not self.model_status()["model"]:
+                raise ValueError("请先在模型设置中连接 DeepSeek 或阿里云百炼。")
+            if self.require_ai and op == "enroll" and not quick:
+                raise ValueError("请从上传课件开始 AI 备课。")
             if quick:
-                route=self.model_status()
-                online=(not self._sample and bool(route["model"]) and
-                        route["revision"]==a.get("modelRevision"))
-                if op=="retryPreparation" and not online:
-                    raise ValueError("模型设置已变化，请检查当前服务。")
-                request=a.get("cloud") is True or op=="retryPreparation"
-                a=dict(a,cloud=request and online,localReason=(
-                    "模型配置已变更，本次仅在本机处理。" if request and not online else ""))
+                route = self.model_status()
+                matched = (not self._sample and route["model"] and route["revision"] == a.get("modelRevision"))
+                requested = a.get("cloud") is True or op == "retryPreparation"
+                if self.require_ai:
+                    if not matched or a.get("cloud") is False:
+                        raise ValueError("请核对当前的模型设置后重新提交。")
+                    a = dict(a, cloud=True, requireAI=True)
+                else:
+                    if op == "retryPreparation" and not matched:
+                        raise ValueError("模型设置已变化，请检查当前服务。")
+                    a = dict(a, cloud=bool(requested and matched))
             if op=="openModels":
                 spawn(self._open,"main",None,"modelSettings")
                 return {}
@@ -206,6 +219,8 @@ class Desktop(Studio):
                 if hasattr(self,"_windows"):spawn(self._open,"main",owner)
                 return {"assigned":True}
             if op=="lab":
+                if self.require_ai:
+                    raise ValueError("请在老师对话中生成本课练习。")
                 r=self._school.call("get",a)["rooms"][k]
                 ref=r["next"]
                 if not ref or k=="home":raise ValueError("请先选定相关课程和页面。")
@@ -293,6 +308,7 @@ class Desktop(Studio):
             self._cfg=state["settings"]
             state["sample"]=self._sample
             state["canResetLocalData"] = self._can_reset and not self._sample
+            state["requiresAI"] = self.require_ai
             if getattr(sys,"frozen",False) and not self._sample:
                 import winreg
                 try:

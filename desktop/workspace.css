@@ -4,7 +4,6 @@
 .modelLink{margin-left:auto;padding:8px;color:#585c60;font-size:13px;white-space:nowrap}
 .cloudState,.securityCopy,.modelActions,.modelTabs,.secretLine,.folioTools{display:flex!important;align-items:center;gap:9px}
 .cloudState{font-size:13px;padding:2px 0 4px;color:#494d51;flex-wrap:wrap}
-.cloudState .link{margin-left:auto}
 .resetOptions{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 .resetOptions button{color:#9a362e}
 .resetConfirm{color:white;background:#a63630;padding:8px 14px;border:1px solid transparent}

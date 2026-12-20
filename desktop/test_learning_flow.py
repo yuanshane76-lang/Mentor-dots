@@ -34,7 +34,7 @@ class LearningFlow(unittest.TestCase):
         self.infer.assert_not_called()
 
     def reopen(self, days=0):
-        self.api = Desktop(self.home)
+        self.api = Desktop(self.home,local_testing=True)
         self.api._school.simulated_time = datetime(2028, 1, 4, 12) + timedelta(days=days)
 
     def enroll(self, name, lectures):

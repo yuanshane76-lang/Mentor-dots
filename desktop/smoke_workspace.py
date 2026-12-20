@@ -29,8 +29,7 @@ def exercise(api, folder):
         wait("$('modelResult').textContent.includes('连接正常')")
     js("window.confirm=()=>true;document.querySelector('[data-provider=deepseek]').click(); $('clearSecret').click()")
     wait("!$('clearSecret') && S.providerLabel==='阿里云百炼'")
-    js("$('offline').click()")
-    wait("!$('offline') && !S.model")
+    assert js("!$('offline') && !!S.model")
     js("$('modal').close()")
     wait("!$('modal').open")
     js("document.querySelector('[onclick=\"openPortrait()\" ]').click()")
@@ -72,7 +71,7 @@ def exercise(api, folder):
     js("void folioEdit()")
     wait("!!$('stylePref')")
     assert js("$('stylePref').value")=="先画图，再推公式"
-    print("Settings, offline switch, empty state, two courses, evidence, transfer & profile: OK")
+    print("Model settings, empty state, two courses, evidence, transfer & profile: OK")
 
 
 def check_workspace(Desktop, output=None):

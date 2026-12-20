@@ -1,6 +1,7 @@
 """Desktop orchestration. No provider wait while a school transaction is open."""
 from collections import defaultdict
 from datetime import datetime
+import re
 import threading
 
 from pi_worker import PiWorker
@@ -16,6 +17,17 @@ class BotManager:
         self.lanes = defaultdict(threading.Lock)
         self.limit = threading.BoundedSemaphore(3)
         self.activity = {}
+        self.streams = {}
+
+    def activity_for(self, room, turn):
+        key = self._stream_key(room, turn)
+        return {"status": self.activity.get(room, ""), "text": self.streams.get(key, "")}
+
+    @staticmethod
+    def _stream_key(room, turn):
+        if isinstance(turn, str) and re.fullmatch(r"[a-f0-9]{32}", turn):
+            return room, turn
+        return None
 
     def close(self):
         self.worker.close()
@@ -44,7 +56,8 @@ class BotManager:
                     raise ValueError("老师设置已更改，请刷新。")
                 connection = app._connection
             now = school.simulated_time or datetime.now()
-            turn = dict(op=op, preview=True, question=str(args.get("text",args.get("typed","")))[:800])
+            turn = dict(op=op, preview=True, requireAI=app.require_ai,
+                        question=str(args.get("text",args.get("typed","")))[:800])
             if op=="quiz" and args.get("topic"):
                 return school.call(op, args, now)
             context = school.call(op, args, now, agent=turn)
@@ -52,13 +65,21 @@ class BotManager:
                 return None
             if context is None:
                 return school.call(op, args, now)
+            stream = self._stream_key(k, args.get("clientTurn"))
+
+            def on_text(text, replace):
+                if stream is not None:
+                    previous = "" if replace else self.streams.get(stream, "")
+                    self.streams[stream] = (previous + text)[:4200]
+
             try:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("老师设置已更改，请刷新。")
                 self.activity[k] = "正在核对各科进度" if k=="home" else "正在结合课件和学习记录备课"
                 packet = self.worker.ask(connection, context,
                                          current=lambda: app._version == revision and not app._quitting,
-                                         progress=lambda label: self._stage(k, label.split(":")[0] if label.startswith("load_skill:") else label))
+                                         progress=lambda label: self._stage(k, label.split(":")[0] if label.startswith("load_skill:") else label),
+                                         **({"delta": on_text} if stream is not None else {}))
                 turn.update(tools=packet.get("tools",[]),usage=packet.get("usage",{}))
                 effects = validate(packet, context["actions"])
                 reply = packet["reply"].strip()[:4200]
@@ -67,11 +88,12 @@ class BotManager:
                 turn.update(reply=reply, effects=effects)
             except ValueError as exc:
                 # Keep the original anchor/draft if a lesson could not start. Never fake a reply.
-                if op not in ("_deliver", "answer", "hint", "reveal") and not turn.get("graded"):
+                if op not in ("_deliver", "answer") and not (op == "chat" and turn.get("graded")):
                     raise
                 turn.update(reply="", effects={}, failure=str(exc))
             finally:
                 self.activity.pop(k,None)
+                self.streams.pop(stream, None)
             with app._lock:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("老师设置已更改，本次回复未写入。")
@@ -81,6 +103,8 @@ class BotManager:
     def tick(self, focused=False):
         app = self.app
         if not app.model_status()["teachers"] or app._sample:
+            if app.require_ai:
+                return None
             return app._school.call("tick", {"focused":focused})
         job = app._school.call("_dispatch", {"focused":focused})
         if job:

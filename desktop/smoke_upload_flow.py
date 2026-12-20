@@ -37,18 +37,20 @@ def exercise(api, output, report, started, resume):
     # Select a malformed file, then reorder the retained selection using real controls.
     js("enroll(false,[bad])")
     wait("$('modal').open && !!$('quickSubmit')")
-    assert js("$('quickLocal').checked && $('quickLocal').disabled && !$('quickExam').required")
-    assert js("document.activeElement === $('quickSubmit')")
+    assert js("!$('quickLocal') && ! $('quickModel').hidden && $('quickSubmit').disabled && !$('quickExam').required")
+    assert js("document.activeElement === $('file')")
     report["noKey"] = js("$('quickNotice').textContent")
     # Simulate the settings changing in the other window while the picker
     # is open. The obsolete consent should not read or send any file.
     js("$('quickImport').setRoute({model:'example-only',providerLabel:'模拟',modelRevision:'stale'})")
-    assert js("!$('quickLocal').checked && $('quickNotice').textContent.includes('按量计费')")
+    assert js("!$('quickLocal') && $('quickNotice').textContent.includes('按量计费')")
     js("$('quickSubmit').click()")
     wait("!busy && $('err').textContent.includes('模型设置已变化')")
-    assert js("$('quickLocal').disabled && $('quickLocal').checked")
+    assert js("!$('quickLocal') && !$('quickModel').hidden && $('quickSubmit').disabled")
     assert not report["attempts"]
-    js("$('quickSubmit').click()")
+    # Exercise the parser controls in a fixture without making a model request.
+    api.require_ai=api._school.ai_only=False
+    js("S.requiresAI=false; $('quickImport').setRoute(S); $('quickSubmit').click()")
     wait("!busy && !pending && $('modal').open && !!$('err').textContent")
     report["errorOverflow"] = js("$('modal').scrollWidth-$('modal').clientWidth")
     assert report["errorOverflow"] <= 1

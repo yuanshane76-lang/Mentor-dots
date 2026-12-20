@@ -13,6 +13,9 @@ function gap(p){return Object.entries(p.gaps).map(([i,m])=>`<div class="note">${
 function review(){compareProposal()}
 function draft(){
  if(Object.keys(S.rooms).length==1)return enroll()
+ if(productionLearning()&&!Object.values(S.rooms).some(r=>!r.archive&&r.outline?.mode==='wiki')){
+  return dialog('安排时间','<p>完成至少一门课的 AI 备课后，就可以安排课表。</p>')
+ }
  let x=S.settings
  dialog('安排全科时间',`<p>只填写可用的时间段，所有学科共用。已过去的时段不再使用。临时指定今天的分钟数可从当前空闲时刻重新计算。</p><div class="grid">${field('每天从','start',x.start,'time')}${field('可用分钟','minutes',x.minutes,'number')}</div>${field('仅今天可用分钟（可留空）','today','','number')}<label>指定日期替换每日空档，每行一条<textarea id="exceptions" placeholder="2027-01-02 20:00 30">${esc(x.exceptions)}</textarea></label><small>日期、开始时间、分钟数用空格分开。0 分钟代表休息日。确认前原课表保持不变。</small>${btn('生成待确认方案',"run('draft',{start:$('start').value,minutes:+$('minutes').value,today:$('today').value===''?null:+$('today').value,exceptions:$('exceptions').value}).then(review)",'ListChecks','p')}`)
 }
@@ -47,10 +50,10 @@ async function deleteLocalData(){
  catch(e){button.disabled=false;button.textContent='删除并重新打开';info(e.message)}
 }
 function prefs(){
- let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'离线学习')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}
+ let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'未连接模型')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}
  ${S.canResetLocalData?`<div class="resetOptions">${btn('删除所有本地数据…','confirmLocalReset()','Trash2','outline')}</div>`:''}`)
 }
-function enroll(append=false,files=[]){
+function enroll(append=false,files=[],linkedDoc=''){
  if(busy||pending)return
  batch=[]
  const used=new Set(Object.values(S.rooms).flatMap(r=>r.ids))
@@ -58,7 +61,7 @@ function enroll(append=false,files=[]){
  const identity=append?'':`<label>课程名称<input id="subject" maxlength="40" placeholder="根据文件名自动填写" oninput="quickSummary()"></label>
   <label>老师称呼<input id="teacherName" maxlength="12" placeholder="自动分配"></label>
   ${avatarPicker(1+(Object.keys(S.rooms).length-1)%4)}`
- const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])"> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
+ const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])" ${i===linkedDoc?'checked':''}> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
  dialog(append?'追加到 '+c.name:'上传课件',`<div id="quickImport">
   <label class="quickDrop" for="file" ondragover="event.preventDefault()" ondrop="event.preventDefault();addFiles(event.dataTransfer.files)">
    ${ico('FolderOpen',25)}<b>拖入课件，或点击选择</b><small>同一门课可多选 PDF、PPTX，单份 ≤ 100 MB</small>
@@ -73,7 +76,7 @@ function enroll(append=false,files=[]){
    </div>
   </details>
   <div class="quickActions">
-   <div class="quickRoute"><small id="quickNotice" aria-live="polite"></small><label for="quickLocal"><input type="checkbox" id="quickLocal">仅本地</label></div>
+   <div class="quickRoute"><small id="quickNotice" aria-live="polite"></small><button class="pill" id="quickModel" onclick="modelSettings()" hidden>模型设置</button></div>
    <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定教学计划</button>
   </div>
   <div id="quickProgress" hidden tabindex="-1">
@@ -92,19 +95,16 @@ function enroll(append=false,files=[]){
   const {model,providerLabel}=current,online=!!model&&!current.sample
   form.online=online
   form.modelRevision=current.modelRevision
-  $('quickLocal').checked=!online
-  $('quickLocal').disabled=!online
-  $('quickLocal').onchange=()=>{
-   $('quickNotice').textContent=$('quickLocal').checked
-    ?(!online&&!current.sample?'未启用模型，仍可在本机备课。':(current.teachers?'本次备课在本机完成。后续提问时，AI 老师会使用相关课件摘录。':'仅在本机解析和排课。'))
-    :`将本次课件正文和页码发送给 ${providerLabel} · ${model}，按量计费。原件和图片留在本机。`
-  }
-  $('quickLocal').onchange()
+  $('quickModel').hidden=online||!productionLearning()
+  $('quickNotice').textContent=online
+    ?`将本次课件正文和页码发送给 ${providerLabel} · ${model}，按量计费。原件和图片留在本机。`
+    :productionLearning()?'连接模型后即可上传并备课。':''
+  quickSummary()
  }
  form.setRoute=setRoute
  setRoute(S)
  addFiles(files)
- $(batch.length?'quickSubmit':'file').focus({preventScroll:true})
+ $(batch.length&&!$('quickSubmit').disabled?'quickSubmit':'file').focus({preventScroll:true})
 }
 function courseNameFromFiles(names,rooms){
  if(!names.length)return ''
@@ -131,7 +131,7 @@ function courseNameFromFiles(names,rooms){
 function quickSummary(){
  const selected=document.querySelectorAll('#quickImport [name=existing]:checked').length
  $('quickSummary').textContent=[$('subject')?.value.trim(),selected?'已关联 '+selected+' 份':''].filter(Boolean).join(' · ')
- $('quickSubmit').disabled=!batch.length&&!selected
+ $('quickSubmit').disabled=(!batch.length&&!selected)||(productionLearning()&&!$('quickImport').online)
 }
 function addFiles(fs){
  if(busy||!$('quickImport'))return
@@ -178,7 +178,7 @@ async function upload(append){
   return info('请填写自定义学习目标，或选择自动。')
  }
  const args={k:owner,ids,nickname:$('teacherName')?.value.trim()||'',avatar:+($('avatarIndex')?.value||0),
-             quick:true,cloud:form.online&&!$('quickLocal').checked,modelRevision:form.modelRevision}
+             quick:true,cloud:form.online,modelRevision:form.modelRevision}
  if(date&&(!append||date!==exam.defaultValue))args.exam=date
  const progress=$('quickProgress'),stop=$('stopUpload')
  const elements=Array.from($('modal').querySelectorAll('button:enabled:not(#stopUpload),select:enabled,input:enabled'))
@@ -203,7 +203,7 @@ async function upload(append){
  try{
   if(!(await flushDraft()))return
   const current=await rpc('get')
-  if(args.cloud&&current.modelRevision!==args.modelRevision){
+  if((args.cloud&&current.modelRevision!==args.modelRevision)||(productionLearning()&&!current.model)){
    form.setRoute(current)
    return info('模型设置已变化，请核对下方说明后再提交。')
   }
@@ -282,7 +282,6 @@ async function upload(append){
   progress.hidden=true
   busy=false;status();elements.forEach(x=>x.disabled=false)
   if(form.isConnected&&$('modal').open){
-   $('quickLocal').disabled=!form.online
    addFiles([])
    retryFocus.focus({preventScroll:retryFocus===$('quickSubmit')})
   }

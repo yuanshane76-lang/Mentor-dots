@@ -22,7 +22,7 @@ class PreparationTests(unittest.TestCase):
         self.enterContext(patch.object(app,"ModelSettings",partial(ModelSettings,environ={"DSKEY":"fixture-auto-prep"})))
         self.net=self.enterContext(patch("socket.create_connection",side_effect=AssertionError("network disabled")))
         self.llm=self.enterContext(patch("app.infer",side_effect=lambda connection,payload:respond(payload)))
-        self.api=Desktop(self.tmp)
+        self.api=Desktop(self.tmp,local_testing=True)
         self.api._school.simulated_time=datetime(2028,1,4,12)
         self.docs=[self.add(name,slides) for name,slides in LESSONS]
         self.scheduled=[]
@@ -122,6 +122,33 @@ class PreparationTests(unittest.TestCase):
         self.call("retryPreparation",k=self.k,job=room["preparation"]["id"],modelRevision=state["modelRevision"])
         self.assertEqual(self.finish()["rooms"][self.k]["preparation"]["phase"],"ready")
 
+    def test_production_reopens_legacy_course_without_its_unconfirmed_local_plan(self):
+        room = self.enroll(cloud=False)
+        before = self.call(k=self.k)
+        self.assertEqual(room["preparation"]["phase"], "local")
+        self.assertTrue(before["proposal"]["plan"])
+        reopened = Desktop(self.tmp)
+        state = reopened.desk("get", dict(k=self.k))
+        self.assertIsNone(state["proposal"])
+        self.assertIsNone(state["rooms"][self.k]["opening"])
+        self.assertEqual(state["rooms"][self.k]["ids"], self.docs)
+
+    def test_production_rejects_local_enrollment_and_failed_preparation_has_no_plan(self):
+        self.api.require_ai = self.api._school.ai_only = True
+        route = self.api.model_status()
+        args = dict(name="概率", ids=self.docs, quick=True, modelRevision=route["revision"])
+        self.assertIn("error", self.api.desk("enroll", dict(args, cloud=False)))
+        self.assertIn("error", self.api.desk("enroll", dict(args, modelRevision="stale")))
+        self.assertEqual(list(self.call()["rooms"]), ["home"])
+        self.enroll()
+        self.llm.side_effect=ModelRequestError("连接模型服务失败或超时。")
+        state=self.finish()
+        room=state["rooms"][self.k]
+        self.assertEqual(room["preparation"]["phase"],"failed")
+        self.assertFalse(room["opening"])
+        self.assertIsNone(state["proposal"])
+        self.assertEqual(room["ids"],self.docs)
+
     def test_invalid_first_batch_keeps_later_grounded_material(self):
         self.enroll()
         def send(connection, payload):
@@ -171,7 +198,7 @@ class PreparationTests(unittest.TestCase):
 
     def test_reopen_does_not_replay_paid_work(self):
         self.enroll()
-        reopened=Desktop(self.tmp)
+        reopened=Desktop(self.tmp,local_testing=True)
         room=reopened.desk("get",{})["rooms"][self.k]
         self.assertEqual(room["preparation"]["phase"],"failed")
         self.finish()

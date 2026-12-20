@@ -58,6 +58,17 @@ async function run(input) {
     const trace=[];
     let calls=0;
     const timer=setTimeout(()=>agent.abort(),65000);
+    let nextTextIsNew = true;
+    const unsubscribe = agent.subscribe(event => {
+        if (event.type === "message_start" && event.message.role === "assistant") {
+            nextTextIsNew = true;
+        }
+        if (event.type !== "message_update" || event.assistantMessageEvent.type !== "text_delta") return;
+        const {delta} = event.assistantMessageEvent;
+        if (!delta) return;
+        process.stdout.write(JSON.stringify({id: input.id, delta, replace: nextTextIsNew}) + "\n");
+        nextTextIsNew = false;
+    });
     try {
         agent.streamFn=(selected,context,options)=>{
             if (++calls>4) throw Error("budget");
@@ -107,6 +118,7 @@ async function run(input) {
         return {reply,actions,calls,tools:trace,usage};
     } finally {
         clearTimeout(timer);
+        unsubscribe();
         // Drop closures over the API key and uncommitted tool results.
         agent.streamFn=streamSimple;
         agent.state.tools=[];

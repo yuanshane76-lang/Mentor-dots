@@ -70,16 +70,21 @@ body.embedded:not(.studying) header,body.embedded:not(.studying) #layout{margin-
 icons.ArrowDown='<path d="M12 5v14m7-7-7 7-7-7"/>'
 let docs=[],current=null,loadBusy=false,chosen=null,mode="auto",pageNo=1,taskIndex=0
 const titles={auto:"智能识别",overview:"论文速览",points:"逐点学习",exam:"考前自测",custom:"自定义目标"},brief={auto:"论文看主线，课件按页拆解。",overview:"问题、方法、证据和局限。公式只需理解用途。",points:"按页梳理定义、公式、图表和例题。",exam:"先独立回忆，再回看原页核对。",custom:"输入你的问题、重点或希望完成的任务。"}
+const aiLibrary=()=>window!==parent&&parent.productionLearning()
 const apiLib=async(op,args={})=>{let r=await window.pywebview.api.library(op,args);if(r.error)throw Error(r.error);return r.value}
 const dateN=(iso,n)=>{let d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 function closeLibrary(){document.body.classList.remove('studying');el('planNav')?.classList.remove('sel');el('courseHome')?.classList.add('sel');if(state)graph()}
 async function openLibrary(key=current?.id){
 document.body.classList.add('studying');el('courseHome')?.classList.remove('sel');el('planNav')?.classList.add('sel')
 void refreshModel()
+if(aiLibrary()){
+ el('materialFile').accept='.pdf,.pptx'
+ el('dropArea').querySelector('small').textContent='拖入 PDF · PPTX'
+}
 docs=await apiLib('list');current=docs.find(x=>x.id==key)||docs[0];drawDocs();drawPlan()
 }
 const pct=d=>Math.round(100*d.tasks.filter(t=>t.done).length/d.tasks.length)
-function drawDocs(){el('docs').innerHTML=docs.filter(d=>d.name.toLowerCase().includes(el('findDoc').value.toLowerCase())).map(d=>`<button class="doc ${d.id==current?.id?'current':''}" onclick="pickDoc('${d.id}')"><b>${safe(d.name)}</b><small>${titles[d.goal]} · ${d.paused?'已暂停':pct(d)+'%'} · ${d.count} 页</small><div class="track"><div style="width:${pct(d)}%"></div></div></button>`).join('')}
+function drawDocs(){el('docs').innerHTML=docs.filter(d=>d.name.toLowerCase().includes(el('findDoc').value.toLowerCase())).map(d=>`<button class="doc ${d.id==current?.id?'current':''}" onclick="pickDoc('${d.id}')"><b>${safe(d.name)}</b><small>${aiLibrary()?'':titles[d.goal]+' · '+(d.paused?'已暂停':pct(d)+'%')+' · '}${d.count} 页</small>${aiLibrary()?'':`<div class="track"><div style="width:${pct(d)}%"></div></div>`}</button>`).join('')}
 function pickDoc(id){current=docs.find(d=>d.id===id);drawDocs();drawPlan()}
 function matDialog(title,content){el('modal').classList.add('materialDialog');dialog(title,content+'<p id="libError" class="l-status" role="status"></p>')}
 el('modal').addEventListener('close',()=>{el('modal').classList.remove('materialDialog');if(el('tokenIn'))el('tokenIn').value=''})
@@ -93,6 +98,7 @@ window.addEventListener('drop',e=>{if(!document.body.classList.contains('studyin
 function chooseDoc(file){
 if(!file||loadBusy)return
 if(!/\.(pdf|pptx?)$/i.test(file.name)||file.size>104857600)return toast('请选择不超过 100 MB 的 PDF、PPT 或 PPTX。')
+if(aiLibrary())return parent.enroll(false,[file])
 chosen=file;settingsDoc(true)
 }
 function settingsDoc(add=false){
@@ -158,11 +164,23 @@ async function enhancePlan(){
 }
 function drawPlan(){
 let work=el('work'),d=current;work.scrollTop=0
+if(aiLibrary()){
+ if(!d){
+  work.innerHTML=`<div class="blank"><h1>还没有课件</h1><button class="primary" onclick="el('materialFile').click()">上传给 AI 老师</button></div>`
+  return
+ }
+ const owner=parent.materialOwner(d.id)
+ work.innerHTML=`<small>${d.count} 页</small><h1>${safe(d.name)}</h1>
+ ${(d.parseWarnings||[]).map(s=>`<p class="l-status">${safe(s)}</p>`).join("")}
+ <div class="planbuttons"><button class="primary" onclick="parent.studyMaterial(current.id)">${owner?'打开课程课件':'交给 AI 老师'}</button>
+ <button onclick="learnTask(null,1)">查看原页</button><button onclick="deletePlan()">移除材料</button></div>`
+ return
+}
 if(!d){work.innerHTML=`<div class="blank">${avatar(0)}<h1>从一份材料开始</h1><p>论文抓住研究主线，课件逐个知识点拆解。<br>导入后可以随时调整每天的学习量。</p><button class="primary" onclick="el('materialFile').click()">选择 PDF 或 PPT</button></div>`;return}
 let next=d.tasks.findIndex(t=>!t.done),days=0,used=0
 const day=d.tasks.map(t=>{if(used+t.minutes>d.minutes){days++;used=0}used+=t.minutes;return days})
 work.innerHTML=`<small>${d.deck?'演示课件':'论文'} · ${d.count} 页 · ${d.parser}解析</small><h1>${safe(d.name)}</h1>${(d.parseWarnings||[]).map(s=>`<p class="l-status">${safe(s)}</p>`).join("")}
-<section class="planhero"><div class="spread"><h2>${titles[d.goal]} · ${d.paused?'已暂停':next<0?'已完成':d.ai?'AI 细化':'本地计划'}</h2><b>${d.tasks.filter(t=>t.done).length} / ${d.tasks.length} 已完成</b></div>
+<section class="planhero"><div class="spread"><h2>${titles[d.goal]} · ${d.paused?'已暂停':next<0?'已完成':d.ai?'AI 细化':'材料任务'}</h2><b>${d.tasks.filter(t=>t.done).length} / ${d.tasks.length} 已完成</b></div>
 <p>${safe(d.custom||brief[d.goal])}</p><div class="track"><div style="width:${pct(d)}%"></div></div><div class="spread"><small>${safe(d.start)} 至 ${dateN(d.start,days)} · 每天 ${d.minutes} 分钟</small>
 ${next>=0&&!d.paused?`<button class="primary" onclick="learnTask(${next})">${next?'继续学习':'开始学习'} ${I('ArrowRight')}</button>`:''}</div></section>
 <div class="planbuttons"><button onclick="settingsDoc()">${label('SlidersHorizontal','调整目标')}</button><button onclick="enhancePlan()">${label('Sparkles','AI 细化')}</button>
@@ -175,18 +193,18 @@ ${btn('Pencil','editStep('+i+')','编辑任务')}${i?btn('ArrowUp',"updateDoc('u
 function deletePlan(){if(confirm("移除此材料的 Mentor-dots 副本、计划与学习进度？磁盘上的原文件不受影响。"))updateDoc('delete',{},false)}
 let navigation=0
 async function learnTask(i,n){
-const d=current,t=d.tasks[i],num=n||t.page, ticket=++navigation
+const d=current,t=i===null?null:d.tasks[i],num=n||t.page,ticket=++navigation
 try{
 if(window!==parent&&await parent.openMaterialPage(d.id,num,
-    !t.done&&!d.paused?{uid:t.uid,page:t.page}:null))return
+    t&&!t.done&&!d.paused?{uid:t.uid,page:t.page}:null))return
 const r=await apiLib('source',{id:d.id,page:num})
 if(current!==d||ticket!==navigation)return
 pageNo=num;taskIndex=i
-el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">‹ 学习计划</button><div class="row"><button ${num<=1?'disabled':''} onclick="learnTask(${i},${num-1})">上一页</button> ${num} / ${d.count} <button ${num>=d.count?'disabled':''} onclick="learnTask(${i},${num+1})">下一页</button></div></div>
-<h2>${num===t.page?safe(t.title):'第 '+num+' 页'}</h2><p>${num===t.page?safe(t.detail):'浏览原页，未切换当前学习任务。'}</p>
+el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">${aiLibrary()?'‹ 课件列表':'‹ 学习计划'}</button><div class="row"><button ${num<=1?'disabled':''} onclick="learnTask(${i},${num-1})">上一页</button> ${num} / ${d.count} <button ${num>=d.count?'disabled':''} onclick="learnTask(${i},${num+1})">下一页</button></div></div>
+<h2>${t&&num===t.page?safe(t.title):'第 '+num+' 页'}</h2>${t&&num===t.page?`<p>${safe(t.detail)}</p>`:''}
 ${r.ocr?'<small>本机 OCR 提取，请核对原件中的数字、公式和缩写。</small>':r.unreadable?'<small>本页没有识别到可靠正文，请核对原件。</small>':''}
 <section class="sheet">${r.image?`<img alt="PDF 第 ${num} 页" onclick="this.classList.toggle('zoom')" src="data:image/jpeg;base64,${r.image}">`:`<small>第 ${num} 张幻灯片 · 文字视图</small>${r.lines.map(x=>'<p>'+safe(x)+'</p>').join('')||'未提取到文字，请核对原件。'}`}</section>
-<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused||num!==t.page?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>
+${t?`<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused||num!==t.page?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>`:''}
 <div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。<span id="coachMode"></span></small><p id="coachA"></p></div>`
 paintModel()
 el('work').scrollTop=0

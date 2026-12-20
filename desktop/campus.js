@@ -18,6 +18,35 @@ function dialog(title,html){
  if(!$('modal').open)$('modal').showModal()
  $('modal').scrollTop=0
 }
+const teacherOperations=new Set(['chat','lesson','startPrepared','teachPoint','reflect','quiz','hint','answer','reveal'])
+const modelOperations=new Set([...teacherOperations,'reviewPoint','draft','other','enroll','prepareExisting','retryPreparation'])
+function productionLearning(){return !!S?.requiresAI}
+function ensureTeacherModel(){
+ if(!productionLearning()||lessonOnline())return true
+ void modelSettings('连接模型后即可使用 AI 老师。')
+ return false
+}
+function liveTurn(text=''){
+ const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('')
+ const node=document.createElement('div')
+ node.className='liveTurn'
+ node.innerHTML=(text?`<div class="mine">${esc(text)}</div>`:'')+
+  message('<div class="bodyText liveReply" hidden></div><small class="liveStatus" role="status">老师正在组织回复…</small>')
+ $('messages').append(node)
+ const stream=$('stream')
+ if(text)stream.scrollTop=stream.scrollHeight
+ return {id,node,reply:node.querySelector('.liveReply'),status:node.querySelector('.liveStatus')}
+}
+function showTeacherProgress(turn, snapshot){
+ if(!turn.node.isConnected||(!snapshot.text&&turn.reply.textContent))return
+ const text=snapshot.text||'', label=snapshot.status||'老师正在组织回复'
+ const box=$('stream'),atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<70
+ if(turn.reply.textContent!==text)turn.reply.textContent=text
+ turn.reply.hidden=!text
+ const status=text?'正在回复…':label+'…'
+ if(turn.status.textContent!==status)turn.status.textContent=status
+ if(atEnd)box.scrollTop=box.scrollHeight
+}
 const rpc=async(op,a={})=>{
  let r=await pywebview.api.desk(op,{k,...a})
  if(r.error)throw Error(r.error)
@@ -35,18 +64,27 @@ function status(){
  if($('modeStatus'))$('modeStatus').textContent=online?(k==='home'?'正在核对各科进度…':'老师正在组织讲解…'):pending?'处理中…':''
  resizeInput()
 }
-async function run(op,a={},close=true){
+async function run(op,a={},close=true,turn=null){
  if(pending)throw Error('上一项操作正在处理，请稍候。')
+ if(modelOperations.has(op)&&!ensureTeacherModel())return
  pending=op
  const n=++tag, notify=setTimeout(status,180)
- const activity=lessonOnline()&&['chat','lesson','startPrepared','teachPoint','reflect','quiz','hint','answer','reveal'].includes(op)?
-  setInterval(async()=>{
+ const streaming=lessonOnline()&&teacherOperations.has(op)
+ const room=k
+ let activity
+ if(streaming){
+  turn=turn||liveTurn()
+  a={...a,clientTurn:turn.id}
+  const poll=async()=>{
    if(n!==tag||!pending)return
    try{
-    const active=await rpc('teacherActivity')
-    if(n===tag&&pending&&active[k]&&$('modeStatus'))$('modeStatus').textContent=active[k]+'…'
+    const snapshot=await rpc('teacherActivity',{k:a.k||room,clientTurn:turn.id})
+    if(n===tag&&pending&&snapshot.text!==undefined)showTeacherProgress(turn,snapshot)
    }catch{}
-  },500):null
+   if(n===tag&&pending)activity=setTimeout(poll,110)
+  }
+  activity=setTimeout(poll,110)
+ }
  try{
   if(!await flushAnswer())return
   if(op==='answer'&&a.typed!=null&&answerEditor?.id===a.id)a.inputRevision=answerEditor.revision
@@ -68,8 +106,9 @@ async function run(op,a={},close=true){
   if(op==='lab')void showWorkspace('lab')
   if(op==='open'&&a.mode==='study')void showWorkspace('library')
   if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
+  return true
  }finally{
-  clearInterval(activity);clearTimeout(notify);pending='';status()
+  clearTimeout(activity);clearTimeout(notify);pending='';turn?.node.remove();status()
  }
 }
 async function selectRoom(id){
@@ -117,10 +156,22 @@ function stateOf(id){
  if(r.reviews.length)return r.reviews.length+' 项待复测'
  return r.ids.length+' 份材料 · '+(r.exam?r.exam.slice(5,10)+' 考试':'未设考试时间')
 }
+function visibleMessages(room){
+ if(!productionLearning())return room.messages
+ return room.messages.filter(m=>{
+  if(m.mine||m.botReply||(m.preparation&&m.preparation===room.preparation?.id))return true
+  return !m.reason?.startsWith('本机提示')&&!m.reason?.startsWith('本机提醒')&&
+         !(m.preparation&&['已改用本地教学计划','已按课件制定学习计划'].includes(m.text))&&
+         (m.action!=='review'||!!S.proposal)
+ })
+}
 function person(id){
- const r=S.rooms[id],last=r.messages.at(-1),{name,role}=identity(id),state=stateOf(id)
+ const r=S.rooms[id],last=visibleMessages(r).at(-1),{name,role}=identity(id),state=stateOf(id)
  const time=last?(last.at.startsWith(S.today)?last.at.slice(11,16):last.at.slice(5,10)):''
- const snippet=S.activity?.[id]?state:r.preparation?.phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:last?.text||state
+ const phase=r.preparation?.phase
+ const preparationLabel=last?.preparation&&last.preparation===r.preparation?.id&&productionLearning()
+   ?({failed:'AI 备课未完成',stopped:'备课已停止',local:'等待 AI 备课'}[phase]||last.text):last?.text
+ const snippet=S.activity?.[id]?state:phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:preparationLabel||state
  return `<button class="person ${r.preparation?.phase==='running'?'planning':''} ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc(name+' · '+role+' · '+state)}">
   ${av(id,49)}<span class="pinfo"><span class="pname"><b>${esc(name)}</b><span>${esc(role)}</span><time>${time}</time></span>
   <span class="subline"><span class="state">${esc(state)}</span><span class="snip">${esc(snippet)}</span></span></span></button>`
@@ -166,7 +217,7 @@ function planMenu(){
  dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'老师会结合本课画像和近期作答。':'离线学习 · 可在模型设置中配置老师。')+'</small>')
+ dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'老师会结合本课画像和近期作答。':'连接模型后即可使用 AI 老师。')+'</small>')
 }
 
 
@@ -191,9 +242,10 @@ function proposal(p){
 function thread(scroll){
  const home=k==='home',p=home&&S.proposal,q=c.quiz,first=home&&Object.keys(S.rooms).length===1
  let prev='',html=''
- for(const [i,m] of c.messages.entries()){
-  const action=m.practiceConcept?['再来一题','run("reviewPoint",{concept:'+JSON.stringify(m.practiceConcept)+'})']:jump(m.action)
-  const last=i===c.messages.length-1
+ const messages=visibleMessages(c)
+ for(const [i,m] of messages.entries()){
+  const action=m.action==='review'&&!S.proposal?undefined:m.practiceConcept?['再来一题','run("reviewPoint",{concept:'+JSON.stringify(m.practiceConcept)+'})']:jump(m.action)
+  const last=i===messages.length-1
   if(!prev||prev.slice(0,10)!==m.at.slice(0,10)||Date.parse(m.at)-Date.parse(prev)>1800000) html+=stampFor(m.at)
   prev=m.at
   if(m.preparation&&m.preparation===c.preparation?.id){
@@ -298,16 +350,24 @@ function chooseAvatar(i){
  document.querySelectorAll('.avatars button').forEach((b,j)=>{b.classList.toggle('on',i===j);b.setAttribute('aria-pressed',String(i===j))})
 }
 async function send(){
- const q=$('msg').value.trim()
+ const input=$('msg'),original=input.value,q=original.trim()
  if(!q||busy||pending)return
- busy=true;resizeInput()
+ if(!ensureTeacherModel())return
+ const turn=liveTurn(q)
+ busy=true;input.readOnly=true;resizeInput()
+ let committed=false
  try{
   if(!(await flushDraft()))return
-  $('msg').readOnly=true
+  input.value='';resizeInput()
   const readingPage=attachedPage?.room===k?attachedPage:null
-  await run('chat',{text:q,draftVersion:baseVersion,...(readingPage?{readingPage}:{})})
-  if(readingPage&&!$('msg').value.trim())clearAttachedPage()
- }finally{busy=false;$('msg').readOnly=false;status()}
+  committed=await run('chat',{text:q,draftVersion:baseVersion,...(readingPage?{readingPage}:{})},true,turn)
+  if(committed&&readingPage)clearAttachedPage()
+ }catch(error){info(error.message)}
+ finally{
+  if(!committed&&!input.value)input.value=original
+  turn.node.remove()
+  busy=false;input.readOnly=false;status()
+ }
 }
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();send()}}
 $('msg').oninput=markDraft

@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
-from threading import Thread, Barrier
+from threading import Thread, Barrier, Event
+import time
 from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest.mock import patch
@@ -33,7 +34,7 @@ class TutorAgentTest(unittest.TestCase):
             ("构造型搜索","从自由变量开始。每次只确定一项，再检查能否满足约束。")
         ])),True)
         self.doc = self.api._library.ingest("运筹学习题.pptx",dict(goal="points",minutes=30,start="2028-01-04"))
-        s=self.api.desk("enroll",dict(name="运筹学",ids=[self.doc["id"]],quick=True,cloud=False))
+        s=self.api._school.call("enroll",dict(name="运筹学",ids=[self.doc["id"]]))
         self.k=s["selected"]
         self.call("profile",background="没学过组合优化",style="先讲例子")
         self.revision=self.api.model_status()["revision"]
@@ -53,9 +54,10 @@ class TutorAgentTest(unittest.TestCase):
         with patch.object(self.api._bots.worker,"ask",side_effect=[
                 dict(reply="把答题卡先空着，再一格一格填。"),dict(reply="先看第一格，其他格还可调整。"),
                 ValueError("连接失败")]) as teacher:
-            first=self.call("lesson")
+            blocked=self.api.desk("lesson",dict(k=self.k))
+            self.assertIn("模型设置",blocked["error"])
             self.assertFalse(teacher.called)
-            self.assertIn("本机",first["messages"][-1]["reason"])
+            self.api._school.call("lesson",dict(k=self.k))
             self.enable()
             with patch("lesson_steps.explain",side_effect=AssertionError("online template")):
                 fixed=self.call("lesson",text="没看懂")
@@ -72,7 +74,7 @@ class TutorAgentTest(unittest.TestCase):
             self.assertIn("error",self.api.desk("lesson",dict(k=self.k,text="没看懂")))
             self.assertEqual(self.call("get")["position"],again["position"])
             self.enable(False)
-            self.call("lesson",text="没看懂")
+            self.assertIn("模型设置",self.api.desk("lesson",dict(k=self.k,text="没看懂"))["error"])
             self.assertEqual(teacher.call_count,3)
 
     def test_existing_enabled_model_ignores_obsolete_teacher_switch(self):
@@ -92,12 +94,12 @@ class TutorAgentTest(unittest.TestCase):
     def add_stats(self):
         self.api._library.chunk(base64.b64encode(deck([("条件概率","条件概率描述已知事件发生后的概率。")])),True)
         doc=self.api._library.ingest("统计.pptx",dict(goal="points",minutes=30,start="2028-01-04"))
-        return self.api.desk("enroll",dict(name="统计",ids=[doc["id"]],quick=True,cloud=False))["selected"]
+        return self.api._school.call("enroll",dict(name="统计",ids=[doc["id"]]))["selected"]
 
-    def reopen(self):
+    def reopen(self, *, local_testing=False):
         self.api._bots.close()
         now=self.api._school.simulated_time
-        self.api=Desktop(self.home)
+        self.api=Desktop(self.home, local_testing=local_testing)
         self.api._school.simulated_time=now
         self.addCleanup(self.api._bots.close)
 
@@ -116,7 +118,7 @@ class TutorAgentTest(unittest.TestCase):
             self.call("chat",text="今晚只有四十分钟")
             self.assertIn("从空格开始",str(agent.call_args.args[1]["history"]))
             self.assertNotIn("缩小样本",str(agent.call_args.args[1]))
-        self.reopen()
+        self.reopen(local_testing=True)
         self.assertTrue(self.api.model_status()["teachers"])
         with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="建议先学一门，看看草案。",
                           actions=dict(propose_plan=dict(minutes=40)))) as agent:
@@ -198,6 +200,7 @@ class TutorAgentTest(unittest.TestCase):
                 actions=dict(schedule_followup=dict(after_minutes=30,reason="未解卡点")))):
             self.call("chat",text="过半小时提醒我")
         self.reopen()
+        messages = self.call("get")["messages"]
         with patch.object(self.api._bots.worker,"ask",side_effect=ValueError("断网")) as worker:
             self.api._bots.tick()
             self.call("mute")
@@ -211,7 +214,7 @@ class TutorAgentTest(unittest.TestCase):
             self.api._school.simulated_time+=timedelta(minutes=6)
             self.api._bots.tick()
             self.assertEqual(worker.call_count,2)
-            self.assertIn("本机提醒",self.call("get")["messages"][-1]["reason"])
+            self.assertEqual(self.call("get")["messages"],messages)
 
     def test_notes_survive_six_turn_window_and_can_be_revised_or_forgotten(self):
         self.enable()
@@ -309,6 +312,7 @@ class TutorAgentTest(unittest.TestCase):
     def test_pi_tools_and_concurrent_teachers_over_openai_stream(self):
         requests=[]
         concurrent=Barrier(3)
+        release_first_reply=Event()
         revisions=[]
         class Provider(BaseHTTPRequestHandler):
             def log_message(self,*args):
@@ -342,6 +346,14 @@ class TutorAgentTest(unittest.TestCase):
                     reason="stop"
                 chunk={"id":"fixture","object":"chat.completion.chunk","created":1,"model":"deepseek-flash",
                        "choices":[{"index":0,"delta":delta,"finish_reason":reason}]}
+                if len(requests)==2:
+                    partial={"role":"assistant","content":"把空表格"}
+                    first={**chunk,"choices":[{"index":0,"delta":partial,"finish_reason":None}]}
+                    self.wfile.write(("data: "+json.dumps(first)+"\n\n").encode())
+                    self.wfile.flush()
+                    if not release_first_reply.wait(10):
+                        return
+                    chunk["choices"][0]["delta"]={"content":delta["content"].removeprefix("把空表格")}
                 self.wfile.write(("data: "+json.dumps(chunk)+"\n\ndata: [DONE]\n\n").encode())
         server=ThreadingHTTPServer(("127.0.0.1",0),Provider)
         self.addCleanup(server.server_close)
@@ -350,7 +362,23 @@ class TutorAgentTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.enable()
         self.api._connection=replace(self.api._connection,endpoint=f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
-        room=self.call("lesson")
+        turn="0"*32
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            request=pool.submit(self.call,"lesson",clientTurn=turn)
+            try:
+                deadline=time.monotonic()+8
+                activity={}
+                while time.monotonic()<deadline:
+                    activity=self.api.desk("teacherActivity",dict(k=self.k,clientTurn=turn))
+                    if activity.get("text"):
+                        break
+                    time.sleep(0.04)
+                self.assertEqual(activity.get("text"),"把空表格")
+                self.assertFalse(request.done())
+                self.assertFalse(self.api.desk("teacherActivity",dict(k=self.k,clientTurn="1"*32))["text"])
+            finally:
+                release_first_reply.set()
+            room=request.result(timeout=12)
         self.assertIn("把空表格一项一项填上",room["messages"][-1]["text"],room["messages"][-1])
         self.assertTrue(room["messages"][-1]["botReply"])
         self.assertEqual(len(requests),2)

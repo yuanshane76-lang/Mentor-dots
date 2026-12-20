@@ -36,7 +36,7 @@ def exercise(out):
             payload=deck([("条件概率（Conditional Probability）","先修知识：样本空间"),
                           ("Sample space","样本取值的全集。")])
             t.js("enroll(false,[new File([Uint8Array.from(atob('"+base64.b64encode(payload).decode()+"'),x=>x.charCodeAt(0))],'统计.pptx')])")
-            t.js("if(!$('quickLocal').checked)$('quickLocal').click();void upload(false)")
+            t.js("void upload(false)")
             t.wait("!busy&&!pending&&!$('modal').open&&c.preparation?.phase==='local'")
             t.js("void courseMap().then(()=>mapPreview(1))")
             t.wait("!!$('mapRun')")

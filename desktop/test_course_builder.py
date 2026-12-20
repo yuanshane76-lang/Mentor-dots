@@ -23,7 +23,7 @@ class CourseBuilderTests(unittest.TestCase):
         self.net = self.enterContext(patch("socket.create_connection", side_effect=AssertionError("no network")))
         self.upload = self.enterContext(patch("materials.cloud_parse", side_effect=AssertionError("no upload")))
         self.model = self.enterContext(patch.object(app, "infer", side_effect=self.reply))
-        self.api = Desktop(self.path)
+        self.api = Desktop(self.path,local_testing=True)
         self.k = seed(self.api)
 
     def tearDown(self):
@@ -151,7 +151,7 @@ class CourseBuilderTests(unittest.TestCase):
         self.assertNotEqual(applied["revision"], before["revision"])
         self.assertIn("error", self.call("buildApply", token=token))
         self.assertIn("error", self.call("buildEdit", revision=before["revision"]))
-        self.api = Desktop(self.path)
+        self.api = Desktop(self.path,local_testing=True)
         graph = self.ok("courseMap")["graph"]
         topic = graph["nodes"][0]
         self.assertEqual(topic["label"], edit["label"])
@@ -241,7 +241,7 @@ class CourseBuilderTests(unittest.TestCase):
         topic = next(n for n in draft["nodes"] if n["label"] == "总体方差")
         self.assertTrue(all(r["doc"] == doc and r["page"] == 4 and r["corrected"] for r in topic["refs"]))
         self.ok("buildApply", token=token, choices=[], edits={})
-        self.api = Desktop(self.path)
+        self.api = Desktop(self.path,local_testing=True)
         saved = self.ok("courseMap")["graph"]
         self.assertEqual(saved["corrections"], [dict(doc=doc, page=4, text=text, append=False)])
         self.assertEqual(self.api._library.source(doc, 4)["lines"], original)

@@ -29,7 +29,7 @@ def exercise(api, output, report, started, resume):
         entries.append("new File([Uint8Array.from(atob('" + data + "'),x=>x.charCodeAt(0))]," + name + ")")
     js("enroll(false,[" + ",".join(entries) + "])")
     wait("$('modal').open && !!$('quickExam') && !!$('quickSubmit') && !$('quickSubmit').disabled")
-    assert js("!!$('quickLocal') && !$('quickLocal').checked && !$('quickExam').required")
+    assert js("!$('quickLocal') && $('quickNotice').textContent.includes('按量计费') && !$('quickExam').required")
     exam = (api._school.simulated_time + timedelta(days=10)).strftime("%Y-%m-%dT09:00")
     js("$('quickExam').value=" + json.dumps(exam) + ";$('quickExam').dispatchEvent(new Event('change'))")
     assert js("$('modal').scrollWidth<=$('modal').clientWidth+1")
@@ -90,7 +90,7 @@ def exercise(api, output, report, started, resume):
     js("void selectRoom("+json.dumps(old)+")")
     wait("k==="+json.dumps(old)+" && !pending && !c.preparation")
     js("void courseMap()")
-    wait("!!$('topicDetail') && !!document.querySelector('button[onclick=\"prepareExisting()\"]')")
+    wait("!!document.querySelector('button[onclick=\"prepareExisting()\"]')")
     assert len(report["calls"]) == 6
     js("document.querySelector('button[onclick=\"prepareExisting()\"]').click()")
     wait("!pending && !$('modal').open && c.preparation?.phase==='ready' && !!$('quickSchedule')")

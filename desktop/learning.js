@@ -23,7 +23,6 @@ function questionCard(q){
  if(q.probe==='comparison')line+=opBtn('先单练负数比较，暂放原题','quiz',{topic:'negative'})
  const canDiscuss=q.topic==='conditional'&&!q.awaitingReason
  if(canDiscuss&&q.clarifying)helper+=`<div class="row thoughtOptions">${['抄错了','分母选错了','我算错了'].map(text=>opBtn(text,'chat',{text})).join('')}</div>`
- if(q.topic==='conditional'&&q.studentStep&&!q.clarifying&&!q.awaitingReason&&!lessonOnline()&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
  const source=S.docs[q.doc]
  const title=q.plots?(q.special?'专项 · ':'')+'看图判断':(q.label||q.concept)
  const choices=q.awaitingReason?
@@ -77,6 +76,10 @@ function mastery(){
  ${btn('查看作答明细','evidence()','History')}${opBtn('生成阶段复盘','reflect')}`)
 }
 function practice(){
+ if(productionLearning()){
+  if(!ensureTeacherModel())return
+  return dialog('小测',`<div class="quick">${opBtn('根据当前课件出题','quiz',{},'p')}${btn('待答与复习','mastery()','History')}</div>`)
+ }
  dialog('本次想练什么？',`<div class="card tone">${opBtn('按照当前课件出题','quiz',{},'p')}${opBtn('打开黄金分割交互实验','lab')}<small>交互实验需要对应课件页。其作答结果归入本科目的区间取舍，实验默认离线。</small></div><b>专项练习</b><div class="grid">${Object.entries({correlation:'相关系数 · 看图判断',negative:'负数比较',variance:'无偏样本方差',chain:'链式法则',conditional:'条件概率'}).map(([topic,label])=>opBtn(label,'quiz',{topic})).join('')}</div><small>专项练习单独计分。已经打开的练习会保留在待答列表。</small>${btn('待答与复习','mastery()','History')}`)
 }
 function learningPanel(){

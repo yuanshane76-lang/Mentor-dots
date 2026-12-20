@@ -196,6 +196,8 @@ header button.plain{padding:5px}
 #bar{padding:7px 16px;background:#f4f5f6;text-align:center;font-size:13px}
 #bar .pill{padding:4px 10px;font-size:12px}
 #modeStatus{color:#72767b;font-size:12px}
+.liveReply{white-space:pre-wrap;overflow-wrap:anywhere}
+.liveTurn .liveStatus{color:var(--mute)}
 .waiting .name .face,.waiting .person.active .face{animation:think .95s ease infinite}
 .waiting .name .pupils{transform:translate(-3px,-3px)}
 .waiting #messages button,.waiting #tools button{pointer-events:none}

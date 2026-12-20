@@ -21,6 +21,18 @@ function preparationCard(p){
   <div class="currentStep">${esc(p.step==='正在制定教学计划'?'正在整理课件':p.step)}</div>
   <div class="planFoot"><small>可以先去其他对话，完成后回来查看。</small>${btn('停止','stopTeachingPlan()','','pill')}</div>${skipped}
  </section>`
+ if(productionLearning()&&p.phase!=='ready'){
+  const retry=['failed','stopped'].includes(p.phase)
+  const reason=p.reason&&!/本地.{0,4}(计划|安排)|本机/.test(p.reason)?p.reason:'课件已保留，可以重新备课。'
+  const next=retry
+   ?(lessonOnline()?btn('重试备课','retryTeachingPlan()','RotateCcw','p'):btn('连接模型','modelSettings()','SlidersHorizontal','p'))
+   :existingPlanAction()
+  return `<section id="preparationCard" class="teachingPlan" aria-label="备课状态">
+   <div class="planHeading">${ico('BookMarked',20)}<strong>${p.phase==='failed'?'AI 备课未完成':p.phase==='stopped'?'备课已停止':'等待 AI 备课'}</strong></div>
+   <small>${esc(summary)}</small><small class="planFallback">${esc(reason)}</small>
+   <div class="quick">${next}${btn('查看课件','readerFile()','BookOpen','pill')}</div>
+   ${retry&&lessonOnline()?`<small>重试会把本次课件正文发送给 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>`:''}${skipped}</section>`
+ }
  const proposed=S.proposal,rows=(proposed?.plan||S.plan).filter(t=>t.k===k)
  const minutes=rows.reduce((total,t)=>total+t.minutes,0),days=new Set(rows.map(t=>t.start.slice(0,10)))
  const gap=proposed?.gaps?.[k]||0, first=rows[0]
@@ -32,31 +44,32 @@ function preparationCard(p){
  let opening='',primary=''
  if(start){
   const source=(S.docs[start.doc]?.name||'课件')+' · 第 '+start.page+' 页'
-  const reason=start.review?'根据上次作答，先用一道新题复测。':start.target?'从第一条可核对的正文开始。':
-   first?.goal||'按课件顺序，从这里开始。'
-  const question=start.review?start.concept:start.question
+  const reason=start.review?'根据上次作答，先用一道新题复测。':productionLearning()?start.goal||'':
+   start.target?'从第一条可核对的正文开始。':first?.goal||'按课件顺序，从这里开始。'
+  const question=start.review?start.concept:productionLearning()?start.title||'开始这一节':start.question
   opening=`<div class="firstClass"><small>${esc(source)}</small>
    <b>${esc(start.missing?'本段缺少可核对的正文，请先看原页。':question)}</b>
-   ${start.missing?'':`<p>${esc(reason)}</p><small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`}</div>`
+   ${start.missing?'':`${reason?`<p>${esc(reason)}</p>`:''}<small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`}</div>`
   primary=start.missing?btn('打开原页','readSource('+JSON.stringify({doc:start.doc,page:start.page})+')','BookOpen','p'):
     (start.review?opBtn:lessonButton)(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
  }
  const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('ListChecks',16)}查看课表</button>`:first?btn('查看课表','agenda()','ListChecks','pill'):btn('安排时间','draft()','ListChecks','pill')
  return `<section id="preparationCard" class="teachingPlan" aria-label="教学计划">
   <div class="planHeading">${ico('BookMarked',20)}<strong>${heading}</strong></div>
-  <small>${esc(meta.join('　·　'))}${p.phase==='local'?'　·　本地备课':''}</small>
+  <small>${esc(meta.join('　·　'))}</small>
   ${opening}
   ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可在班主任处调整空档。</p>`:''}
   ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
   ${preparationCoverage(p.coverage)}
-  <div class="quick">${primary}${schedule}${btn('知识网络','courseMap()','','pill')}</div>
+  <div class="quick">${primary}${productionLearning()&&!first&&!proposed?'':schedule}${btn('知识网络','courseMap()','','pill')}</div>
   ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认课表后，老师会按时间提醒。</small>`:''}
   ${canRetry?`<div class="planFoot"><small>重试将重新发送本次所选课件正文至 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>${btn('重试备课','retryTeachingPlan()','','pill')}</div>`:''}
   ${skipped}</section>`
 }
 function existingPlanAction(){
- const note=S.model?`将本课 ${c.ids.length} 份课件的正文发送给 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。`:'按现有课件在本机安排学习。'
- return `<div class="quick">${btn('自动制定教学计划','prepareExisting()','ListChecks','p')}</div><small>${note}</small>`
+ if(!lessonOnline()&&productionLearning())return btn('连接模型','modelSettings()','SlidersHorizontal','p')
+ const note=S.model?`将本课 ${c.ids.length} 份课件的正文发送给 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。`:''
+ return `<div class="quick">${btn('制定教学计划','prepareExisting()','ListChecks','p')}</div><small>${note}</small>`
 }
 function prepareExisting(){
  return run('prepareExisting',{ids:c.ids,revision:c.outline?.revision,cloud:!!S.model,modelRevision:S.modelRevision})

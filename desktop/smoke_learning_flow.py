@@ -59,7 +59,7 @@ def exercise(api, directory, report):
             files.append("new File([Uint8Array.from(atob('"+data+"'),x=>x.charCodeAt(0))],"+json.dumps(title+".pptx")+")")
         js("enroll(false,["+",".join(files)+"])")
         wait("!!$('quickSubmit') && !$('quickSubmit').disabled")
-        assert js("!$('quickExam').value && $('quickLocal').checked")
+        assert js("!$('quickExam').value && !$('quickLocal')")
         js("interrupted.length=0;$('quickSubmit').click()")
         wait(steady+" && k!=='home' && !!c.opening && !!$('preparationCard')")
         assert not js("interrupted")
@@ -235,7 +235,7 @@ def main():
               patch.object(app,"ModelSettings",partial(ModelSettings,environ={})),
               patch.object(app,"infer",side_effect=AssertionError("no model")) as infer,
               patch("socket.create_connection",side_effect=AssertionError("no network")) as net):
-            api=Isolated(Path(home))
+            api=Isolated(Path(home),local_testing=True)
             api._school.simulated_time=datetime(2028,1,4,12)
             api.launch(lambda desktop: exercise(desktop,output,report))
             if not getattr(api,"passed",False):raise RuntimeError(getattr(api,"failure","WebView2 failed"))
