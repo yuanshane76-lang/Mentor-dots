@@ -35,7 +35,7 @@ def exercise(api, folder):
     wait("!$('modal').open")
     js("document.querySelector('[onclick=\"openPortrait()\" ]').click()")
     wait("!!$('folioPage')")
-    assert js("!!document.querySelector('.noNotes')")
+    assert js("[...document.querySelectorAll('.noNotes button')].map(b=>b.textContent.trim())") == ["导入课件"]
     t.shot("empty")
     js("$('modal').close()")
     now=datetime.now().replace(hour=12,minute=0,second=0,microsecond=0)

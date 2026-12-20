@@ -70,7 +70,6 @@ function sampleBanner(){
  return `<div class="demo-bar"><strong>示例课</strong><span>${S.today.slice(5).replace('-',' 月 ')} 日 · 模拟时间</span>
   ${btn('模拟次日复测',"run('nextDay')",'History','pill')}${btn('退出示例',"rpc('quit')",'X','pill')}</div>`
 }
-function trySample(){return run('sample')}
 function nextAction(){
  const all=Object.entries(S.rooms).filter(([key,r])=>key!=='home'&&!r.archive)
  const todo=all.flatMap(([key,r])=>r.reviews.map(e=>({key,r,e})))

@@ -37,7 +37,6 @@ class Desktop(Studio):
         self._lab_lock=threading.RLock()
         self._last="home"
         self._sample=None
-        self._sample_started=0
         self._quitting=False
         self._shortcut="注册中"
         self._tray=None
@@ -140,13 +139,6 @@ class Desktop(Studio):
                     result=self._review.preview(k,model,a.get("limit",1),version)
                     return dict(result,providerLabel=route["providerLabel"])
                 return self._review.run(k,a.get("consent"),a.get("index"),model,send,version)
-            if op=="sample":
-                if self._sample or time.monotonic()-self._sample_started<5:
-                    raise ValueError("示例课正在运行或启动中。")
-                import sample_course
-                sample_course.launch_sample()
-                self._sample_started=time.monotonic()
-                op="get"
             if op=="nextDay":
                 if not self._sample:raise ValueError("只有示例课可模拟时间。")
                 from datetime import timedelta

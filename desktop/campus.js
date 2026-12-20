@@ -68,7 +68,6 @@ async function run(op,a={},close=true){
   if(op==='lab')void showWorkspace('lab')
   if(op==='open'&&a.mode==='study')void showWorkspace('library')
   if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
-  if(op==='sample')info('正在打开独立示例课…')
  }finally{
   clearInterval(activity);clearTimeout(notify);pending='';status()
  }
@@ -182,8 +181,7 @@ function welcome(){
   <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
   <h2>今天想从哪门课开始？</h2>
   <p>拖入同一门课的 PDF 或 PPTX，老师会整理知识点、安排学习计划。考试时间可以稍后再填。</p>
-  <div class="quick">${btn('导入课件','enroll()','Plus','p')}${btn('先试一道题','trySample()','Play','pill')}</div>
-  <small>示例课在独立窗口中运行，关闭即清除，不影响你的记录。</small>
+  <div class="quick">${btn('导入课件','enroll()','Plus','p')}</div>
   ${btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link')}</div>`
 }
 function proposal(p){

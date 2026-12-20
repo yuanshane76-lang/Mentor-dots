@@ -139,7 +139,7 @@ function folioPage(index){
  if(!data.courses.length){
   page.innerHTML=heading+`<div class="noNotes">${ico('NotebookPen',32)}<h2>从第一门课开始</h2>
    <p>导入 PDF 或 PPTX 后，在这里查看每门课的知识点。完成小测后，可以回看你的答案、提示和复测时间。</p>
-   ${btn('导入课件','enroll()','Plus','p')} ${btn('先试一道题',"run('sample')",'Play')}</div>`
+   ${btn('导入课件','enroll()','Plus','p')}</div>`
   return
  }
  page.innerHTML=heading+`<div class="figures">

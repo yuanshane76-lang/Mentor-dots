@@ -47,19 +47,3 @@ def begin(api):
     api._school.simulated_time = date
     api._last = populate(api, date)
     api._sample = api._last
-
-
-def launch_sample():
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-    env = os.environ.copy()
-    for key in ("DEEPSEEK_API_KEY", "DSKEY", "DASHSCOPE_API_KEY", "MINERU_API_KEY"):
-        env.pop(key, None)
-    # A PyInstaller child must not share the lifecycle of the parent unpack directory.
-    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    cmd = [sys.executable]
-    if not getattr(sys, "frozen", False):
-        cmd.append(str(Path(__file__).with_name("desktop.py")))
-    subprocess.Popen([*cmd, "--sample"], env=env, creationflags=subprocess.CREATE_NO_WINDOW)

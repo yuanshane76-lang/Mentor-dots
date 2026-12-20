@@ -2,7 +2,7 @@
 
 [返回项目首页](README.md) · [桌面端使用与打包](desktop/README.md) · [单独安装教学 Skill](SKILL.md#1-installation)
 
-如果已经收到 Windows 试用包，可直接运行 `Mentor-dots.exe`，也可用 `Mentor-dots.exe --sample` 启动隔离示例。正式档案请先参考[升级与回退](docs/upgrade.md)。下文说明源码启动。首次安装需要联网下载依赖，之后可以离线导入课件、做内置练习和安排复习。无需安装 Ollama，也无需先配置模型。
+如果已经收到 Windows 试用包，可直接运行 `Mentor-dots.exe`。正式档案请先参考[升级与回退](docs/upgrade.md)。下文说明源码启动。首次安装需要联网下载依赖，之后可以离线导入课件、做内置练习和安排复习。无需安装 Ollama，也无需先配置模型。
 
 ## 1. 准备环境
 
