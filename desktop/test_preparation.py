@@ -52,7 +52,6 @@ class PreparationTests(unittest.TestCase):
         return self.call(k=self.k)
 
     def test_first_invitation_uses_first_substantive_point_once(self):
-        self.call("modelChange",revision=self.api.model_status()["revision"],changes=dict(teachers=True))
         self.enroll()
         room=self.finish()["rooms"][self.k]
         self.assertTrue(room["opening"])
@@ -68,7 +67,6 @@ class PreparationTests(unittest.TestCase):
             self.assertTrue(current["opening"])
 
     def test_no_invite_after_person_started_first_lesson(self):
-        self.call("modelChange",revision=self.api.model_status()["revision"],changes=dict(teachers=True))
         self.enroll()
         room=self.finish()["rooms"][self.k]
         with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="来上课。")) as worker:
@@ -217,7 +215,8 @@ class PreparationTests(unittest.TestCase):
         state=self.finish()
         first=state["proposal"]["plan"][0]
         self.call("select",k=self.k,doc=self.docs[-1],page=2)
-        start=self.call("startPrepared",k=self.k,uid=first["uid"])
+        with patch.object(self.api._bots.worker, "ask", return_value=dict(reply="先读这一页的定义。")):
+            start=self.call("startPrepared",k=self.k,uid=first["uid"])
         pos=start["rooms"][self.k]["position"]
         self.assertEqual((pos["doc"],pos["page"]),(first["doc"],first["page"]))
         self.assertEqual(start["plan"],[])

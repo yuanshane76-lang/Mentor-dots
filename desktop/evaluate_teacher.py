@@ -20,7 +20,6 @@ def evaluate(connection, count, output):
             api = Desktop(Path(path), enable=False)
             api._connection = connection
             api._model = connection.model
-            api._teachers_enabled = True
             api._school.simulated_time = datetime(2028, 1, 4, 12)
             request = api._bots.worker.ask
 

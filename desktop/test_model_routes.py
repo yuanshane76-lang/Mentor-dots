@@ -91,7 +91,7 @@ class ModelRoutes(unittest.TestCase):
         args = self.course()
         k = args["k"]
         for text in ("1/2", "我除以了全班人数"):
-            self.api.desk("chat", dict(k=k, text=text))
+            self.api._school.call("chat", dict(k=k, text=text))
         # Generic page questions are blocked during a live quiz. Use the
         # separate operations research class for that preview.
         rooms = self.api.desk("get", {"k": k})["rooms"]

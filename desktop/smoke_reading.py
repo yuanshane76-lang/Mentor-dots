@@ -139,18 +139,15 @@ def exercise(api, output):
     assert saved["status"]["model"]=="deepseek-flash"
     js("void refresh()")
     wait("S.model==='deepseek-flash'&&!pending")
-    js("void run('lesson',{text:'看不懂'})")
-    wait("!pending&&!!document.querySelector('.stepActions')")
     js("void modelSettings()")
-    wait("!!$('teachersEnabled')")
-    js("$('teachersEnabled').checked=true;$('saveModel').click()")
-    wait("S.teachers && !$('saveModel').disabled")
+    wait("!!$('saveModel')")
+    assert js("S.teachers && !$('form').querySelector('input[type=checkbox]')")
     js("$('modal').close()")
     packet=dict(reply=r"先看只做一步的例子。**第一步** \(x_1=0\) <script>bad()</script>",
                 actions={"show_steps":dict(title="试探点",steps=["先选左端","再比较右端"])},
                 tools=["show_steps"],usage=dict(input=100,output=20,calls=1))
     with patch.object(api._bots.worker,"ask",return_value=packet) as explanation:
-        js("Array.from(document.querySelectorAll('.stepActions button')).find(b=>b.textContent==='没看懂').click()")
+        js("void run('lesson',{text:'看不懂'})")
         wait("!pending && c.messages.at(-1)?.botReply && !$('modal').open")
         assert explanation.call_count==1 and "先看只做一步的例子" in js("c.messages.at(-1).text")
         assert js("!!document.querySelector('.bodyText math') && !!document.querySelector('.bodyText strong') && !document.querySelector('.bodyText script')")

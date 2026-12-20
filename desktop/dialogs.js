@@ -82,7 +82,7 @@ function enroll(append=false,files=[]){
   $('quickLocal').disabled=!online
   $('quickLocal').onchange=()=>{
    $('quickNotice').textContent=$('quickLocal').checked
-    ?(!online&&!current.sample?'未启用模型，仍可在本机备课。':(current.teachers?'仅本地备课。后续辅导仍按老师设置发送摘录。':'仅在本机解析和排课。'))
+    ?(!online&&!current.sample?'未启用模型，仍可在本机备课。':(current.teachers?'本次备课在本机完成。后续提问时，AI 老师会使用相关课件摘录。':'仅在本机解析和排课。'))
     :`将本次课件正文和页码发送给 ${providerLabel} · ${model}，按量计费。原件和图片留在本机。`
   }
   $('quickLocal').onchange()

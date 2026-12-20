@@ -25,6 +25,7 @@ class TutorAgentTest(unittest.TestCase):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(app,"ModelSettings",partial(ModelSettings,environ={"DSKEY":"fixture-agent"})))
         self.api = Desktop(home)
+        self.assertTrue(self.api.model_status()["teachers"])
         self.home=home
         self.addCleanup(self.api._bots.close)
         self.api._school.simulated_time = datetime(2028,1,4,12)
@@ -44,10 +45,11 @@ class TutorAgentTest(unittest.TestCase):
 
     def enable(self, enabled=True):
         response=self.api.desk("modelChange",dict(revision=self.api.model_status()["revision"],
-                               changes=dict(teachers=enabled,enabled=True)))
+                               changes=dict(enabled=enabled)))
         self.assertEqual(response["status"]["teachers"],enabled)
 
     def test_setting_history_and_no_grade_from_explanation(self):
+        self.enable(False)
         with patch.object(self.api._bots.worker,"ask",side_effect=[
                 dict(reply="把答题卡先空着，再一格一格填。"),dict(reply="先看第一格，其他格还可调整。"),
                 ValueError("连接失败")]) as teacher:
@@ -72,6 +74,20 @@ class TutorAgentTest(unittest.TestCase):
             self.enable(False)
             self.call("lesson",text="没看懂")
             self.assertEqual(teacher.call_count,3)
+
+    def test_existing_enabled_model_ignores_obsolete_teacher_switch(self):
+        self.enable()
+        path = self.home / "model-settings.json"
+        saved = json.loads(path.read_text(encoding="utf8"))
+        saved["teachers"] = False
+        path.write_text(json.dumps(saved), encoding="utf8")
+        self.reopen()
+        self.assertTrue(self.api.model_status()["teachers"])
+        with patch.object(self.api._bots.worker, "ask", return_value=dict(reply="先用一个具体的例子。")) as teacher:
+            room = self.call("lesson")
+        teacher.assert_called_once()
+        self.assertTrue(room["messages"][-1]["botReply"])
+        self.assertNotIn("teachers", self.api.desk("modelOptions", {})["settings"])
 
     def add_stats(self):
         self.api._library.chunk(base64.b64encode(deck([("条件概率","条件概率描述已知事件发生后的概率。")])),True)

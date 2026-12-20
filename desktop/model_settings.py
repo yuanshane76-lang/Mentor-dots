@@ -128,6 +128,8 @@ class ModelSettings:
                 _model(record["model"])
                 if record["secret"] is not None and not isinstance(record["secret"], str):
                     raise ValueError()
+            # Earlier releases used this extra switch even when a model was enabled.
+            state.pop("teachers", None)
             return state, ""
         except FileNotFoundError:
             state = _defaults()
@@ -165,7 +167,7 @@ class ModelSettings:
                 providers[name] = dict(label=spec.label, model=record["model"], models=list(spec.models),
                                        configured=bool(key), source=source, error=warning)
             current = providers[selected]
-            return dict(teachers=data.get("teachers", False), enabled=data["enabled"], provider=selected, model=current["model"],
+            return dict(enabled=data["enabled"], provider=selected, model=current["model"],
                         configured=current["configured"], isolated=self._isolated,
                         error=error or current["error"], providers=providers)
 
@@ -194,9 +196,9 @@ class ModelSettings:
     def update(self, payload):
         if self._isolated:
             raise ValueError("示例窗口仅供离线体验，不能修改模型配置。")
-        fields = {"provider", "model", "enabled", "apiKey", "clearKey", "useEnv", "teachers"}
+        fields = {"provider", "model", "enabled", "apiKey", "clearKey", "useEnv"}
         if (not isinstance(payload, dict) or not payload or not payload.keys() <= fields
-                or any(type(payload[k]) is not bool for k in ("enabled", "clearKey", "useEnv", "teachers") if k in payload)):
+                or any(type(payload[k]) is not bool for k in ("enabled", "clearKey", "useEnv") if k in payload)):
             raise ValueError("模型设置格式不正确。")
         with _LOCK:
             data, error = self._read()
@@ -236,10 +238,6 @@ class ModelSettings:
             record["model"] = model
             # Forgetting an inactive account must not disable the selected service.
             if not clear or name == data["provider"]:
-                if name != data["provider"] or key or clear or restore or not payload.get("enabled", data["enabled"]):
-                    data["teachers"] = False
-                if "teachers" in payload:
-                    data["teachers"] = payload["teachers"] and not clear
                 data.update(provider=name, enabled=payload.get("enabled", data["enabled"]))
             self._write(data)
             return self.public()

@@ -62,6 +62,7 @@ class WikiPlan(unittest.TestCase):
         self.assertEqual(self.fx.model.call_count, 6)
 
     def test_renamed_topic_keeps_quiz_evidence_and_resolves_a_booked_retest(self):
+        self.call("modelChange", revision=self.fx.api.model_status()["revision"], changes=dict(enabled=False))
         edit = self.fx.start("buildEdit")
         change = dict(label="条件概率与样本限定", goal="说明为何以满足条件的总数为分母")
         self.call("buildApply", token=edit["token"], choices=[0], edits={self.topic: change})
