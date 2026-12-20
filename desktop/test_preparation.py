@@ -164,6 +164,62 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(room["preparation"]["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]]}])
         self.assertGreater(room["outline"]["topics"], 0)
 
+    def test_oversized_relation_list_does_not_discard_the_course(self):
+        self.enroll()
+
+        def reply(connection, payload):
+            data = json.loads(payload["messages"][-1]["content"])
+            if data["stage"] == "combine":
+                return json.dumps({"merges": [{"ids": [0, 0], "reason": "重复提案"}] * 39,
+                                   "edges": [], "suggestions": []})
+            return respond(payload)
+
+        self.llm.side_effect = reply
+        state = self.finish()
+        self.assertEqual(state["rooms"][self.k]["preparation"]["phase"], "ready")
+        self.assertTrue(state["proposal"]["plan"])
+
+    def test_invalid_relation_format_receives_validation_feedback(self):
+        self.enroll()
+        prompts = []
+
+        def reply(connection, payload):
+            data = json.loads(payload["messages"][-1]["content"])
+            if data["stage"] == "combine":
+                prompts.append(payload["messages"][0]["content"])
+                if len(prompts) == 1:
+                    return '{"merges":{}}'
+            return respond(payload)
+
+        self.llm.side_effect = reply
+        state = self.finish()
+        self.assertEqual(state["rooms"][self.k]["preparation"]["phase"], "ready")
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("merges 必须是 JSON 数组", prompts[1])
+
+    def test_retry_resumes_at_the_interrupted_relation_stage(self):
+        room = self.enroll()
+
+        def fail_on_relation(connection, payload):
+            data = json.loads(payload["messages"][-1]["content"])
+            if data["stage"] == "combine":
+                raise ModelRequestError("连接模型服务失败或超时。")
+            return respond(payload)
+
+        self.llm.side_effect = fail_on_relation
+        state = self.finish()
+        self.assertEqual(state["rooms"][self.k]["preparation"]["phase"], "failed")
+        self.api = Desktop(self.tmp, local_testing=True)
+        self.api._school.simulated_time = datetime(2028,1,4,12)
+        self.llm.reset_mock()
+        self.llm.side_effect = lambda connection,payload: respond(payload)
+        self.call("retryPreparation", k=self.k, job=room["preparation"]["id"],
+                  modelRevision=self.api.model_status()["revision"])
+        self.assertEqual(self.finish()["rooms"][self.k]["preparation"]["phase"], "ready")
+        stages = [json.loads(call.args[1]["messages"][-1]["content"])["stage"]
+                  for call in self.llm.call_args_list]
+        self.assertEqual(stages, ["combine", "combine_review"])
+
     def test_transport_failure_reports_safe_reason_and_stops(self):
         self.enroll()
         self.llm.side_effect = ModelRequestError("连接模型服务失败或超时。")

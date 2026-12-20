@@ -512,6 +512,7 @@ class School:
         with closing(sqlite3.connect(self.path)) as db,db:
             db.execute("CREATE TABLE IF NOT EXISTS course_maps(course TEXT PRIMARY KEY, revision TEXT, body TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS school(id INTEGER PRIMARY KEY, body TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS preparation_checkpoints(course TEXT PRIMARY KEY, body TEXT)")
             db.execute("INSERT OR IGNORE INTO school VALUES(1,?)",(json.dumps(initial()),))
 
     def pages(self,key):
@@ -591,13 +592,18 @@ class School:
                 return {}
             docs={p["id"]:p for p in self.lib.list()}
             rooms=s["rooms"];k=a.get("k","home")
+
+            def discard_preparation(course, room):
+                db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (course,))
+                preparation.discard(room)
+
             for index,(key,room_data) in enumerate(rooms.items()):
                 if key!="home":
                     ids=syllabus.membership(room_data,docs)
                     if ids!=room_data["ids"]:
                         # A deleted material must not silently rejoin a class if the
                         # same bytes are later imported under a different teacher.
-                        preparation.discard(room_data)
+                        discard_preparation(key, room_data)
                         tutor.detach(room_data,set(room_data["ids"])-set(ids))
                         room_data.pop("bot",None)
                         rooms["home"].pop("bot",None)
@@ -612,7 +618,7 @@ class School:
                         room_data.pop("studyOrder",None)
                 prep=room_data.get("preparation")
                 if prep and prep["revision"]!=room_data.get("outline",{}).get("revision"):
-                    preparation.discard(room_data)
+                    discard_preparation(key, room_data)
                 tutor.initialize(room_data,key)
                 room_data.setdefault("avatar",0 if key=="home" else 1+(index-1)%4)
             check(k in rooms,"找不到老师")
@@ -725,12 +731,20 @@ class School:
             elif op=="_prepare":
                 result=preparation.current(c,a.get("job"))
                 if result:
+                    if a.get("loadCheckpoint"):
+                        row = db.execute("SELECT body FROM preparation_checkpoints WHERE course=?", (k,)).fetchone()
+                        return json.loads(row[0]) if row else {}
+                    if "checkpoint" in a:
+                        db.execute("INSERT OR REPLACE INTO preparation_checkpoints VALUES(?,?)",
+                                   (k, json.dumps(a["checkpoint"], ensure_ascii=False)))
                     if a.get("phase"):
                         prepared(a["phase"],a.get("reason",""),a.get("graph"))
                         if a.get("unverified"):
                             c["preparation"]["unverified"] = a["unverified"]
-                    else:
-                        c["preparation"].update(step=a["step"],calls=a.get("calls",0))
+                        if a["phase"] == "ready":
+                            db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (k,))
+                    elif "step" in a:
+                        c["preparation"].update(step=a["step"],calls=a.get("calls",c["preparation"].get("calls",0)))
             elif op=="stopPreparation":
                 check(preparation.current(c,a.get("job")),"老师已完成备课或课件已经更新。")
                 prepared("stopped",preparation.STOPPED)
@@ -769,7 +783,7 @@ class School:
                     preparation.apply_exam(c,a)
                 c["ids"].extend(added)
                 if added:
-                    preparation.discard(c)
+                    discard_preparation(k, c)
                     if not quick:
                         todo=tasks(c,docs)
                         title=todo[0]["title"] if todo else "已有材料"
@@ -792,7 +806,7 @@ class School:
                 if op=="resetMap":
                     check(a.get("revision")==c.get("outline",{}).get("revision"),"知识体系已更新，请重新打开。")
                     graph=syllabus.rebuild(db,k,c,docs,self.pages)
-                    preparation.discard(c)
+                    discard_preparation(k, c)
                     s["proposal"]=None
                 else:graph=syllabus.read(db,k,c,docs,self.pages)
                 result=dict(graph=graph,network=study_route.network(graph,c,docs,now),revision=c["outline"]["revision"],archive=c["archive"],
@@ -833,7 +847,7 @@ class School:
                 check(k!="home" or op!="archive","班主任不可归档")
                 c[op]=not c[op]
                 if op=="archive":
-                    if c["archive"]:preparation.discard(c)
+                    if c["archive"]:discard_preparation(k, c)
                     s.get("clarifications",{}).pop(k,None)
                     if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
             elif op=="seen":
@@ -851,7 +865,7 @@ class School:
                 check(expected==c.get("draftVersion",0),"另一窗口已更新草稿。已保留本窗口内容，请核对后发送。")
                 c.update(draft=str(a["text"])[:800],draftVersion=expected+1)
             elif op=="clear":
-                preparation.discard(c)
+                discard_preparation(k, c)
                 c.pop("bot",None)
                 rooms["home"].pop("bot",None)
                 s["botInbox"]=[j for j in s.get("botInbox",[]) if k not in (j["from"],j["k"])]

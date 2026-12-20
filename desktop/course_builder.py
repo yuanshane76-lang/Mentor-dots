@@ -71,7 +71,7 @@ class Session:
             absent = [str(i) for i in range(1,len(pages)+1) if (doc,i) not in marks]
             if absent:
                 name = next(f["name"] for f in self.files if f["id"] == doc)
-                graph["warnings"].append(f"{name} · 未直接引用第 { '、'.join(absent) } 页，仍保留原页任务。")
+                graph["warnings"].append(f"{name} · 未直接引用第 { '、'.join(absent) } 页，仍可查看原文。")
         graph.update(mode="wiki", model=self.route["model"], objective=self.objective,
                      corrections=list(self.changes.values()), calls=self.calls)
         self.draft = graph

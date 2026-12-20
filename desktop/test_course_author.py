@@ -103,7 +103,8 @@ class AuthorTests(unittest.TestCase):
         self.assertEqual(graph["edges"][0]["ref"]["line"], 1)
         self.assertEqual(len(graph["suggestions"]), 1)
         self.assertNotIn("ref", graph["suggestions"][0])
-        self.assertEqual(len(mock.requests), author.combine_calls(len(nodes)))
+        self.assertEqual(len(mock.requests), 2)
+        self.assertLessEqual(len(mock.requests), author.combine_calls(len(nodes)))
         self.assertNotIn("private", str(mock.requests))
         self.assertTrue(graph["warnings"])
 
@@ -115,7 +116,7 @@ class AuthorTests(unittest.TestCase):
         groups = author.global_preview(nodes)
         self.assertEqual(len(groups), 2)
         self.assertTrue(all(len(g["catalog"]) == 27 for g in groups))
-        self.assertEqual(author.combine_calls(len(nodes)), 4)
+        self.assertEqual(author.combine_calls(len(nodes)), 8)
         reply = dict(merges=[dict(ids=[0,26], reason="同一线性代数定义的中英表达")])
         mock = Mock(combine=reply)
         graph = author.combine(nodes, "test", mock)
@@ -126,6 +127,20 @@ class AuthorTests(unittest.TestCase):
         self.assertEqual(veto["nodes"], nodes)
         self.assertEqual(author.combine_calls(0), 0)
         self.assertEqual(author.combine_calls(1), 0)
+
+    def test_relation_overflow_is_reviewed_in_multiple_bounded_groups(self):
+        names = [f"矩阵性质{i}" for i in range(8)]
+        nodes = extract([names], [topic(name, (i, name)) for i, name in enumerate(names)])
+        candidates = [{"before": i, "after": j, "reason": "需要先区分定义"}
+                      for i in range(8) for j in range(8) if i != j]
+        mock = Mock(combine={"suggestions": candidates})
+
+        author.combine(nodes, "test", mock)
+
+        reviewed = [r["candidates"] for r in mock.requests if r["stage"] == "combine_review"]
+        self.assertEqual([len(group) for group in reviewed], [24, 24, 8])
+        for group in reviewed:
+            self.assertEqual([item["index"] for item in group], list(range(len(group))))
 
     def test_objective_is_opt_in_bounded_and_never_a_quotation(self):
         group = groups([["随机试验中的每种结果"]])[0]

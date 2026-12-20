@@ -31,7 +31,7 @@ function preparationCard(p){
    <div class="planHeading">${ico('BookMarked',20)}<strong>${p.phase==='failed'?'AI 备课未完成':p.phase==='stopped'?'备课已停止':'等待 AI 备课'}</strong></div>
    <small>${esc(summary)}</small><small class="planFallback">${esc(reason)}</small>
    <div class="quick">${next}${btn('查看课件','readerFile()','BookOpen','pill')}</div>
-   ${retry&&lessonOnline()?`<small>重试会把本次课件正文发送给 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>`:''}${skipped}</section>`
+   ${retry&&lessonOnline()?`<small>重试会复用已有的核验结果，并向 ${esc(S.providerLabel)} · ${esc(S.model)} 发送剩余批次，按量计费。</small>`:''}${skipped}</section>`
  }
  const proposed=S.proposal,rows=(proposed?.plan||S.plan).filter(t=>t.k===k)
  const minutes=rows.reduce((total,t)=>total+t.minutes,0),days=new Set(rows.map(t=>t.start.slice(0,10)))

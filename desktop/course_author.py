@@ -19,6 +19,7 @@ MAX_PAGES = 8
 MAX_BATCHES = 256
 MAX_TOPICS = 16
 FOCUS = 24
+MAX_RELATIONS_PER_WINDOW = 3 * FOCUS
 MAX_PROMPT = 90000
 _UNSAFE = re.compile(r"https?://|file:/|[A-Za-z]:[\\/]|@[\w.-]+\.[a-z]{2,}|"
                      r"(?:api[_ -]?key|bearer|token)\s*[:= ]\s*\S{8,}|\bsk-[\w-]{10,}", re.I)
@@ -238,7 +239,8 @@ def extract(group, model, send, objective=""):
 def combine_calls(n):
     if type(n) is not int or not 0 <= n <= MAX_NODES:
         raise ValueError(f"课程知识点数量须在 0 到 {MAX_NODES} 之间，请分段构建。")
-    return 0 if n < 2 else 2 * ((n + FOCUS - 1) // FOCUS)
+    calls_per_window = 1 + MAX_RELATIONS_PER_WINDOW // FOCUS
+    return 0 if n < 2 else calls_per_window * ((n + FOCUS - 1) // FOCUS)
 
 
 def _topic(i, node):
@@ -295,19 +297,19 @@ def _proof(nodes, left, right, quote, focus):
     return None
 
 
-def _relations(nodes, batch, model, send):
+def relation_batch(nodes, batch, model, send):
     result = _ask(send, model, PLANNER, batch)
     focus = {t["id"] for t in batch["focus"]}
-    proposals, sources, rejected = [], {}, 0
+    proposals, sources, seen, rejected = [], {}, set(), 0
     if not any(k in result for k in ("merges", "edges", "suggestions")):
-        raise ValueError("模型没有返回课程关系，请重试。")
+        raise BatchOutputError("缺少 merges、edges 或 suggestions 数组。")
     for key, kind in (("merges", "merge"), ("edges", "edge"), ("suggestions", "suggestion")):
         items = result.get(key, [])
-        if not isinstance(items, list) or len(items) > FOCUS:
-            raise ValueError("课程关系格式异常，请重试。")
+        if not isinstance(items, list):
+            raise BatchOutputError(f"{key} 必须是 JSON 数组。")
         for item in items:
             rejected += 1
-            if not isinstance(item, dict) or len(proposals) >= FOCUS:
+            if not isinstance(item, dict) or len(proposals) >= MAX_RELATIONS_PER_WINDOW:
                 continue
             pair = item.get("ids") if kind == "merge" else [item.get("before"), item.get("after")]
             if not isinstance(pair, list) or len(pair) != 2 or not all(_index(i, len(nodes)) for i in pair):
@@ -316,6 +318,9 @@ def _relations(nodes, batch, model, send):
             reason = _text(item.get("reason"), 160)
             if a == b or not focus.intersection(pair) or not reason:
                 continue
+            identity = (kind, *sorted(pair)) if kind == "merge" else (kind, a, b, str(item.get("quote", "")))
+            if identity in seen:
+                continue
             prop = dict(type=kind, index=len(proposals), before=a, after=b, reason=reason)
             if kind == "edge":
                 source = _proof(nodes, a, b, item.get("quote"), focus)
@@ -323,16 +328,21 @@ def _relations(nodes, batch, model, send):
                     continue
                 prop["quote"] = source["quote"]
                 sources[prop["index"]] = source
+            seen.add(identity)
             proposals.append(prop)
             rejected -= 1
-    if not proposals:
-        return [], rejected
-    endpoints = sorted({item[k] for item in proposals for k in ("before", "after")})
-    topics = [_topic(i, nodes[i]) for i in endpoints]
-    accepted = _review(send, model, CHECK_PLAN, proposals, stage="combine_review", topics=topics)
-    for item in accepted:
-        if item["type"] == "edge":
-            item["ref"] = deepcopy(sources[item["index"]])
+    accepted = []
+    for offset in range(0, len(proposals), FOCUS):
+        # Review at most 24 together. Rebase each group's indexes so the
+        # reviewer never has to infer which global IDs are valid.
+        group = [dict(item, index=i) for i, item in enumerate(proposals[offset:offset + FOCUS])]
+        endpoints = sorted({item[k] for item in group for k in ("before", "after")})
+        topics = [_topic(i, nodes[i]) for i in endpoints]
+        rows = _review(send, model, CHECK_PLAN, group, stage="combine_review", topics=topics)
+        for item in rows:
+            if item["type"] == "edge":
+                item["ref"] = deepcopy(sources[offset + item["index"]])
+        accepted.extend(rows)
     return accepted, rejected + len(proposals) - len(accepted)
 
 
@@ -363,7 +373,7 @@ def _distinct(left, right, ambiguous):
     return False
 
 
-def _assemble(nodes, reviewed, rejected):
+def assemble(nodes, reviewed, rejected):
     parent = list(range(len(nodes)))
     copies = deepcopy(nodes)
 
@@ -422,7 +432,7 @@ def combine(nodes, model, send):
     """Pure all-or-nothing graph assembly; no calls after a failed review."""
     accepted, rejected = [], 0
     for batch in global_preview(nodes):
-        rows, dropped = _relations(nodes, batch, model, send)
+        rows, dropped = relation_batch(nodes, batch, model, send)
         accepted.extend(rows)
         rejected += dropped
-    return _assemble(nodes, accepted, rejected)
+    return assemble(nodes, accepted, rejected)

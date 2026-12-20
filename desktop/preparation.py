@@ -10,7 +10,6 @@ from model_settings import ModelRequestError
 
 RUNNING = "正在制定教学计划"
 INTERRUPTED = "上次备课被中断，可以用已导入的课件重新备课。"
-FAILED = "AI 备课未完成，请重试。"
 STOPPED = "备课已停止，可以用已导入的课件重新备课。"
 
 
@@ -129,11 +128,15 @@ class Teacher:
 
     def run(self, k, room, route):
         job=room["preparation"]
+        stage = "整理本次上传的课件"
+
         def update(**fields):
             if self.exiting():
                 raise Interrupted
-            if not self.school.call("_prepare",dict(k=k,job=job["id"],**fields)):
+            result = self.school.call("_prepare", dict(k=k, job=job["id"], **fields))
+            if result is False:
                 raise Interrupted
+            return result
 
         def check_route():
             if self.status()["revision"]!=route["revision"]:
@@ -150,36 +153,76 @@ class Teacher:
             send=self.sender(route["revision"])
             session=Session(k,job["revision"],route,docs,
                             [dict(id=i,name=plan["name"]) for i,(plan,_) in docs.items()])
-            total=len(groups)
-            count=0
-            rejected_batches = []
+            signature = [
+                1, job["revision"], route["providerLabel"], route["model"], bool(room.get("exam")),
+                [[doc, plan["version"]] for doc, (plan, _) in docs.items()],
+            ]
+            saved = update(loadCheckpoint=True)
+            if saved.get("signature") != signature:
+                saved = dict(signature=signature, extracted=0, nodes=[], unverified=[],
+                             related=0, relations=[], rejected=0, unreconciled=0, calls=0)
+            session.nodes = saved["nodes"]
+            rejected_batches = saved["unverified"]
+            count = saved["calls"]
+            total = len(groups)
 
             def checked(payload):
                 nonlocal count
-                # Validate before *each* send, including review and global integration.
-                count+=1
                 check_route()
-                update(step=stage,calls=count)
+                count += 1
+                update(step="正在" + stage,calls=count)
                 answer=send(payload)
                 check_route()
                 return answer
 
-            for i,group in enumerate(groups,1):
-                doc=group[0]["doc"]
-                stage=f"正在梳理知识点 · 第 {i}/{total} 批"
-                target=objective(docs[doc][0],bool(room.get("exam")))
+            def checkpoint(**fields):
+                saved.update(fields, calls=count)
+                update(checkpoint=saved)
+
+            for index in range(saved["extracted"], total):
+                group = groups[index]
+                doc = group[0]["doc"]
+                stage = f"梳理知识点 · 第 {index+1}/{total} 批"
+                target = objective(docs[doc][0], bool(room.get("exam")))
                 try:
                     rows = author.extract(group, route["model"], checked, target)
                 except author.BatchOutputError:
                     rejected_batches.append((doc, group[0]["page"], group[-1]["page"]))
-                    continue
-                session.nodes.extend(rows)
-                check(len(session.nodes)<=author.MAX_NODES,"候选过多。")
+                else:
+                    session.nodes.extend(rows)
+                    check(len(session.nodes) <= author.MAX_NODES, "候选过多。")
+                checkpoint(extracted=index+1)
+
             if not session.nodes:
+                # An explicit retry should let the model reconsider pages for
+                # which no usable knowledge could be extracted.
+                checkpoint(extracted=0, unverified=[])
                 update(phase="failed", reason="模型未提取到可核对的知识点，请核对课件后重试。")
                 return
-            stage="正在核对跨讲概念与先修顺序"
-            graph=author.combine(session.nodes,route["model"],checked)
+
+            batches = author.global_preview(session.nodes)
+            for index in range(saved["related"], len(batches)):
+                stage = f"核对知识点关联 · 第 {index+1}/{len(batches)} 组"
+                try:
+                    rows, rejected = author.relation_batch(session.nodes, batches[index], route["model"], checked)
+                except author.BatchOutputError as error:
+                    # Shape errors are correctable feedback. Reuse the same
+                    # course scope and never send the failed output back.
+                    def repair(payload):
+                        system, *messages = payload["messages"]
+                        prompt = system["content"] + "\\n重新核对输出。上次校验提示：" + str(error)
+                        return checked(dict(payload, messages=[dict(system, content=prompt), *messages]))
+
+                    try:
+                        rows, rejected = author.relation_batch(session.nodes, batches[index], route["model"], repair)
+                    except author.BatchOutputError:
+                        rows, rejected = [], 0
+                        saved["unreconciled"] += 1
+                saved["relations"].extend(rows)
+                checkpoint(related=index+1, rejected=saved["rejected"] + rejected)
+            graph = author.assemble(session.nodes, saved["relations"], saved["rejected"])
+            if saved["unreconciled"]:
+                graph["warnings"].append("部分知识点的关联未能核对，已保留通过核验的知识点。")
             for doc, start, end in rejected_batches:
                 pages = str(start) if start == end else f"{start}–{end}"
                 graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {pages} 页有部分内容未纳入知识网络。")
@@ -187,7 +230,8 @@ class Teacher:
             session.finish(graph)
             # Inferred order is advisory. Automatically use only evidenced prerequisites.
             wiki=edited(session.draft,{})
-            update(step="正在结合考试时间和空档排课" if room["exam"] else "正在按可用时间排课")
+            stage = "保存知识网络与课表草案"
+            update(step="正在" + stage,calls=count)
             check_route()
             update(phase="ready", graph=wiki, invite=bool(route.get("teachers")),
                    unverified=rejected_batches)
@@ -202,7 +246,7 @@ class Teacher:
             elif isinstance(exc, author.BatchOutputError):
                 reason = "模型返回的知识网络未通过核验，请重试。"
             else:
-                reason = FAILED
+                reason = f"{stage}时遇到问题，可以从已核验的进度重试。"
             try:
                 update(phase="failed", reason=reason)
             except Interrupted:
