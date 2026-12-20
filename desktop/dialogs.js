@@ -97,7 +97,7 @@ function enroll(append=false,files=[],linkedDoc=''){
   form.modelRevision=current.modelRevision
   $('quickModel').hidden=online||!productionLearning()
   $('quickNotice').textContent=online
-    ?`将本次课件正文和页码发送给 ${providerLabel} · ${model}，按量计费。原件和图片留在本机。`
+    ?`老师会用 ${providerLabel} · ${model} 处理所选课件正文和页码，并使用学习进度摘要制定计划，按量计费。原件和图片留在本机。`
     :productionLearning()?'连接模型后即可上传并备课。':''
   quickSummary()
  }

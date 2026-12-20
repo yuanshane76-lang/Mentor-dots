@@ -16,7 +16,7 @@ function preparationCard(p){
  const summary=[p.added.length+' 份课件',p.pages+' 页',c.exam?c.exam.slice(5,10)+' 考试':''].filter(Boolean).join('　·　')
  const skipped=p.notes.length?`<details class="prepSkipped"><summary>${p.notes.length} 份课件未加入</summary>${p.notes.map(t=>`<small>${esc(t)}</small>`).join('')}<small>成功的课件已保留。修复后只需追加未加入的文件。</small>${p.phase==='running'?'':btn('追加课件','enroll(true)','Plus','pill')}</details>`:''
  if(p.phase==='running')return `<section id="preparationCard" class="teachingPlan" role="status" aria-live="polite">
-  <div class="planHeading"><i class="planSpinner" aria-hidden="true"></i><strong>正在制定教学计划…</strong></div>
+  <div class="planHeading"><i class="planSpinner" aria-hidden="true"></i><strong>老师正在备课…</strong></div>
   <small>${esc(summary)}</small>
   <div class="currentStep">${esc(p.step==='正在制定教学计划'?'正在整理课件':p.step)}</div>
   <div class="planFoot"><small>可以先去其他对话，完成后回来查看。</small>${btn('停止','stopTeachingPlan()','','pill')}</div>${skipped}
@@ -57,6 +57,7 @@ function preparationCard(p){
  return `<section id="preparationCard" class="teachingPlan" aria-label="教学计划">
   <div class="planHeading">${ico('BookMarked',20)}<strong>${heading}</strong></div>
   <small>${esc(meta.join('　·　'))}</small>
+  ${p.summary?`<p class="bodyText">${lessonMarkup(p.summary)}</p>`:''}
   ${opening}
   ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可在班主任处调整空档。</p>`:''}
   ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}

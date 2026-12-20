@@ -670,11 +670,15 @@ class School:
                         if graph:apply_pages(pages,doc,graph)
                         break
                 return pages
+            def prepared_graph(generated):
+                graph=wiki_append.integrate(graph_for(k,c) or {},generated,c["preparation"]["added"])
+                graph["automatic"]=True
+                return graph
+
             def prepared(phase,reason="",generated=None):
                 prep=c["preparation"]
                 if generated is not None:
-                    graph=wiki_append.integrate(graph_for(k,c) or {},generated,prep["added"])
-                    graph["automatic"]=True
+                    graph=prepared_graph(generated)
                     c.setdefault("studyOrder",{})["before"]=study_route.order(graph)
                     prep["revision"]=syllabus.store(db,k,c,c["ids"],graph)
                 prep.update(phase=phase,step="",reason=reason)
@@ -731,6 +735,22 @@ class School:
             elif op=="_prepare":
                 result=preparation.current(c,a.get("job"))
                 if result:
+                    if a.get("preview") == "profile":
+                        graph = prepared_graph(a["graph"])
+                        profile = study_route.network(graph,c,docs,now)["summary"]
+                        return dict(知识点=profile["topics"], 已独立验证=profile["verified"],
+                                    尚待验证=profile["topics"]-profile["verified"], 到期复测=profile["reviewDue"])
+                    if a.get("preview") == "plan":
+                        prepared("ready", generated=a["graph"])
+                        proposal = s["proposal"]
+                        rows = [task for task in (proposal or {}).get("plan",[]) if task["k"]==k]
+                        draft = dict(状态="课表草案待学生确认" if rows else "知识网络已就绪，当前可用时段内没有新任务",
+                                     本科任务数=len(rows), 本科学习分钟=sum(task["minutes"] for task in rows),
+                                     第一项=rows[0].get("topicTitle",rows[0]["title"]) if rows else "")
+                        # The agent gets a preview. Persist only on final
+                        # publication, through the same guarded transaction.
+                        db.rollback()
+                        return draft
                     if a.get("loadCheckpoint"):
                         row = db.execute("SELECT body FROM preparation_checkpoints WHERE course=?", (k,)).fetchone()
                         return json.loads(row[0]) if row else {}
@@ -742,6 +762,8 @@ class School:
                         if a.get("unverified"):
                             c["preparation"]["unverified"] = a["unverified"]
                         if a["phase"] == "ready":
+                            if a.get("summary"):
+                                c["preparation"]["summary"] = a["summary"]
                             db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (k,))
                     elif "step" in a:
                         c["preparation"].update(step=a["step"],calls=a.get("calls",c["preparation"].get("calls",0)))

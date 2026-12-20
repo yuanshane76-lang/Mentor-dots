@@ -4,6 +4,38 @@ import { Agent } from "@mariozechner/pi-agent-core";
 import { streamSimple } from "@mariozechner/pi-ai";
 
 const pool = new Map();
+const running = new Map();
+const send = packet => process.stdout.write(JSON.stringify(packet)+"\n");
+
+function mcpClient(input, pending) {
+    let sequence = 0;
+    return (method, params, notification=false) => {
+        const request = {jsonrpc:"2.0", method, params};
+        if (notification) {
+            send({id:input.id,mcp:request});
+            return;
+        }
+        request.id = ++sequence;
+        return new Promise((resolve,reject) => {
+            pending.set(request.id, {resolve,reject});
+            send({id:input.id,mcp:request});
+        });
+    };
+}
+
+async function preparationTools(input, pending) {
+    const mcp = mcpClient(input, pending);
+    await mcp("initialize", {protocolVersion:"2025-11-25", capabilities:{}, clientInfo:{name:"Mentor-dots Pi",version:"1"}});
+    mcp("notifications/initialized", {}, true);
+    const {tools} = await mcp("tools/list", {});
+    return tools.map(tool => ({
+        name:tool.name, label:tool.title, description:tool.description, parameters:tool.inputSchema,
+        execute:async (_id,args) => {
+            const result = await mcp("tools/call", {name:tool.name,arguments:args});
+            return {content:result.content,details:{isError:!!result.isError}};
+        }
+    }));
+}
 function toolsFor(input, actions, trace) {
     const tools = [];
     function tool(name, description, fields, callback) {
@@ -45,11 +77,12 @@ async function run(input) {
         compat:{supportsDeveloperRole:false, supportsStore:false, supportsReasoningEffort:false,
             maxTokensField:"max_tokens", thinkingFormat:input.provider==="deepseek"?"deepseek":"qwen"}
     };
+    const isPreparation = input.kind === "preparation";
     const key=input.session;
-    let slot=pool.get(key);
+    let slot=isPreparation ? null : pool.get(key);
     if (!slot) {
         slot={agent:new Agent({sessionId:key,initialState:{model}})};
-        pool.set(key,slot);
+        if (!isPreparation) pool.set(key,slot);
     }
     if (slot.busy) throw Error("busy");
     slot.busy=true;
@@ -57,7 +90,15 @@ async function run(input) {
     const actions=Object.create(null);
     const trace=[];
     let calls=0;
-    const timer=setTimeout(()=>agent.abort(),65000);
+    const limit = isPreparation ? 24 : 4;
+    const pending = new Map();
+    const cancel = () => {
+        agent.abort();
+        for (const item of pending.values()) item.reject(Error("cancelled"));
+        pending.clear();
+    };
+    running.set(input.id,{pending,cancel});
+    const timer=setTimeout(cancel,isPreparation ? 30*60*1000 : 65000);
     let nextTextIsNew = true;
     const unsubscribe = agent.subscribe(event => {
         if (event.type === "message_start" && event.message.role === "assistant") {
@@ -71,11 +112,12 @@ async function run(input) {
     });
     try {
         agent.streamFn=(selected,context,options)=>{
-            if (++calls>4) throw Error("budget");
-            return streamSimple(selected,calls===4?{...context,tools:[]}:context,
+            if (++calls>limit) throw Error("budget");
+            return streamSimple(selected,calls===limit?{...context,tools:[]}:context,
                 {...options,apiKey:input.key,maxTokens:1500});
         };
-        Object.assign(agent.state,{model,systemPrompt:input.prompt,tools:toolsFor(input,actions,trace),
+        const tools = isPreparation ? await preparationTools(input,pending) : toolsFor(input,actions,trace);
+        Object.assign(agent.state,{model,systemPrompt:input.prompt,tools,
             messages:input.history.flatMap(({question,reply})=>[
                 {role:"user",content:question,timestamp:Date.now()},
                 {role:"assistant",content:[{type:"text",text:reply}],api:model.api,provider:model.provider,
@@ -102,7 +144,7 @@ async function run(input) {
             return "";
         }
         const fix=revision(reply);
-        if(fix && calls<4){
+        if(fix && calls<limit){
             agent.state.tools=[];
             await agent.prompt("仅重写上一条回复。"+fix+" 不重复执行任何工具。");
             reply=answer();
@@ -118,6 +160,8 @@ async function run(input) {
         return {reply,actions,calls,tools:trace,usage};
     } finally {
         clearTimeout(timer);
+        running.delete(input.id);
+        pending.clear();
         unsubscribe();
         // Drop closures over the API key and uncommitted tool results.
         agent.streamFn=streamSimple;
@@ -136,6 +180,21 @@ lines.on("line",async line=>{
     try {
         const data=JSON.parse(line);
         id=data.id;
+        if (data.cancel) {
+            running.get(id)?.cancel();
+            return;
+        }
+        if (data.mcpResult) {
+            const response=data.mcpResult;
+            const pending=running.get(id)?.pending;
+            const item=pending?.get(response.id);
+            if(item) {
+                pending.delete(response.id);
+                if (response.error) item.reject(Error(response.error.message));
+                else item.resolve(response.result);
+            }
+            return;
+        }
         const result=await run(data);
         process.stdout.write(JSON.stringify({id,...result})+"\n");
     } catch (error) {

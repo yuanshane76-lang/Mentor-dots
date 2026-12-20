@@ -66,6 +66,7 @@ def exercise(api, output, report, started, resume):
     wait("!busy && !pending && !$('modal').open && c.preparation?.phase==='ready'"
          " && c.outline?.mode==='wiki' && !!S.proposal && !!$('quickSchedule')?.offsetHeight")
     assert js("k") == course
+    assert "把第一项学习任务" in js("$('preparationCard').innerText")
     assert js("S.plan.length===0 && S.proposal.plan.some(t=>t.k===k && t.topicTitle && t.goal)")
     assert not js("qaInterruptions")
     tour.shot("ready")
@@ -143,6 +144,16 @@ def main():
               patch("materials.cloud_parse", side_effect=deny_network),
               patch("socket.create_connection", side_effect=deny_network)):
             api = Preview(Path(home))
+
+            def mock_planner(route, context, mcp):
+                mcp({"jsonrpc":"2.0","id":0,"method":"initialize","params":{}})
+                actions = ["review_materials","build_knowledge_graph","build_learning_profile","draft_learning_plan"]
+                for index,name in enumerate(actions,1):
+                    response = mcp({"jsonrpc":"2.0","id":index,"method":"tools/call","params":{"name":name}})
+                    assert not response["result"].get("isError"),response
+                return {"reply":"我已经把第一项学习任务整理好了。"}
+
+            api._teacher.planner = mock_planner
             api._school.simulated_time = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
             api.launch(lambda desktop: exercise(desktop, output, report, started, resume))
             if not getattr(api,"passed",False):

@@ -55,7 +55,8 @@ class Desktop(Studio):
         self._grants={}
         self._grants_lock=threading.Lock()
         from preparation import Teacher
-        self._teacher=Teacher(self._school,self.model_status,self._sender,lambda:self._quitting)
+        self._teacher=Teacher(self._school,self.model_status,self._sender,lambda:self._quitting,
+                              planner=self._run_preparation_agent if self.require_ai else None)
         restored=self._school.call()
         self._teacher.recover(restored)
         self._cfg=restored["settings"]
@@ -70,6 +71,17 @@ class Desktop(Studio):
             if op in ("choose","show") and row["done"]:
                 self._school.call("labResult",dict(k=k,ref=ref,row=row))
             return dict(row,localOnly=True)
+
+    def _run_preparation_agent(self, route, context, mcp):
+        def current():
+            return self._version == route["revision"] and not self._quitting and not self._resetting
+
+        with self._bots.limit:
+            with self._lock:
+                if not current() or self._connection is None:
+                    raise ValueError("模型设置已变化，请重新备课。")
+                connection = self._connection
+            return self._bots.worker.ask(connection, context, current=current, mcp=mcp)
 
     def workspace_page(self):
         return page().replace('<body class="hideTeam">','<body class="hideTeam embedded">',1).replace(
