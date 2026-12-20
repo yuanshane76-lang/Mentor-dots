@@ -23,7 +23,8 @@ for f in Path('.venv/Lib/site-packages/winrt').rglob('*.pywinrt'):
 a.datas += [('learning.js','learning.js','DATA'),('campus.html','campus.html','DATA'),('Mentor-dots.ico','Mentor-dots.ico','DATA')]
 for asset in ("reading.js","reading.css","quick_import.css","preparation.css","preparation.js","builder.css","builder.js","workspace.css","workspace.js","syllabus.js","syllabus.css","pedagogy.css","return.js","return.css","identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
     a.datas.append((asset,asset,"DATA"))
-for skill in ('course-ppt-tutor','student-memory','concept-check'):
+for skill in ('course-ppt-tutor','student-memory','concept-check','deep-inquiry','conversation-reflection',
+              'learning-guardian','learning-goal-manager','multi-domain-dashboard','progress-tracker'):
     a.datas.append((f'mentor-skills/{skill}/SKILL.md',f'../skills/{skill}/SKILL.md','DATA'))
 a.datas.append(('tutor-agent/lesson.mjs','tutor-agent/lesson.mjs','DATA'))
 # A packaged build can include the pinned Pi modules after running npm ci.

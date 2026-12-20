@@ -12,6 +12,7 @@ from pathlib import Path
 import webview
 from app import Studio,HOME,ROOT,page
 from school import School
+from bot_manager import BotManager, INTERACTIVE
 from follow import Watch,choices
 import win32gui
 import win32con
@@ -25,6 +26,7 @@ class Desktop(Studio):
         from step_advice import Coaching
         self._coach=Coaching()
         self._school=School(self._library)
+        self._bots=BotManager(self)
         from course_builder import CourseBuilder
         self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
         from syllabus import Review
@@ -78,52 +80,12 @@ class Desktop(Studio):
         if not session:return None
         return dict(k=session["k"],title=session["row"][2],doc=session["doc"],status=self._watch.status,paused=self._watch.paused)
 
-    def _explain_lesson(self, page_state, route):
-        import tutor_agent
-        from school import apply_pages
-
-        turn=page_state.pop("lessonTurn")
-        k=page_state["selected"]
-        room=page_state["rooms"][k]
-        details=dict(k=k,turn=turn,modelRevision=route["revision"],providerLabel=route["providerLabel"])
-        try:
-            with self._lock:
-                if self._version!=route["revision"] or not self._connection:
-                    raise ValueError("模型设置已变化。")
-                connection=self._connection
-            doc=self._library.get(turn["doc"])
-            if not doc or doc["version"]!=turn["version"]:
-                return self._school.call("get",{"k":k})
-            graph={}
-            if room.get("outline",{}).get("mode")=="wiki":
-                graph=self._school.call("courseMap",{"k":k})["graph"]
-            pages=apply_pages(self._school.pages(doc["id"]),doc["id"],graph)
-            details["reply"]=tutor_agent.teach(connection,tutor_agent.context(room,doc,pages,turn))
-            with self._lock:
-                if self._version!=route["revision"]:
-                    raise ValueError("模型设置已变化。")
-        except ValueError as exc:
-            details.pop("reply",None)
-            details["error"]=str(exc)
-        except (IndexError,TypeError,KeyError):
-            details["error"]="课件内容已变化，请重新打开原页。"
-        return self._school.call("finishPiLesson",details)
-
     def desk(self,op,a):
         try:
             k=a.get("k","home")
             if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
-            if op in ("_prepare","finishPiLesson"):
+            if op.startswith("_") or op in ("lessonModel","finishPiLesson"):
                 raise ValueError("内部操作")
-            if op in ("startPrepared","teachPoint","lesson","chat","lessonModel"):
-                lesson_route=self.model_status()
-                if op=="lessonModel":
-                    if a.get("enabled") and (self._sample or not lesson_route["model"]
-                                              or a.get("revision")!=lesson_route["revision"]):
-                        raise ValueError("模型设置已变化，请重新开启 AI 讲解。")
-                    a=dict(a,modelRevision=lesson_route["revision"] if a.get("enabled") else "")
-                else:
-                    a=dict(a,modelRevision=lesson_route["revision"] if lesson_route["model"] and not self._sample else "")
             quick=(op=="enroll" and a.get("quick") is True) or op in ("retryPreparation","prepareExisting")
             if quick:
                 route=self.model_status()
@@ -143,7 +105,9 @@ class Desktop(Studio):
                 if self._sample:
                     raise ValueError("示例窗口仅供离线体验。")
                 if op=="modelChange":
-                    return self._model_options(a.get("changes"),a.get("revision"))
+                    options=self._model_options(a.get("changes"),a.get("revision"))
+                    self._bots.close()
+                    return options
                 status=self.model_status()
                 if not status["model"]:
                     raise ValueError("请先保存并启用服务。")
@@ -237,7 +201,8 @@ class Desktop(Studio):
                 owner=next((i for i,r in state["rooms"].items() if a["doc"] in r["ids"] and not r["archive"]),None)
                 if not owner:return {"assigned":False}
                 self._school.call("select",dict(k=owner,doc=a["doc"],page=a["page"]))
-                self._school.call("chat",dict(k=owner,text=a["question"]))
+                sent=self.desk("chat",dict(k=owner,text=a["question"]))
+                if "error" in sent:return sent
                 if hasattr(self,"_windows"):spawn(self._open,"main",owner)
                 return {"assigned":True}
             if op=="lab":
@@ -308,9 +273,9 @@ class Desktop(Studio):
                     if self._lab and self._lab[0]==k:
                         self._lab=None
                 with self._grants_lock:self._grants.clear()
+            elif op in INTERACTIVE and self.model_status()["teachers"] and not self._sample:
+                state=self._bots.run(op,a)
             else:state=self._school.call(op,a)
-            if "lessonTurn" in state:
-                state=self._explain_lesson(state,lesson_route)
             if quick and a["cloud"]:
                 owner=state["selected"]
                 spawn(self._teacher.run,owner,state["rooms"][owner],route)
@@ -327,7 +292,8 @@ class Desktop(Studio):
                 state["readingTask"]={"uid":reading_task["uid"],"page":reading_task["page"]}
             status=self.model_status()
             state.update(watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),
-                         model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"])
+                         model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"],
+                         teachers=status["teachers"] and not self._sample)
             return state
         except ValueError as exc:return {"error":str(exc) if type(exc)==ValueError else "请检查输入格式。"}
         except Exception:
@@ -345,6 +311,7 @@ class Desktop(Studio):
 
     def _exit(self):
         self._quitting=True
+        self._bots.close()
         self._watch.stop()
         if self._tray:self._tray.Dispose()
         for w in reversed(list(self._windows.values())):
@@ -473,7 +440,7 @@ class Desktop(Studio):
         while not self._quitting:
             try:
                 self._focused=any(w.native.ContainsFocus for w in self._windows.values() if w.native)
-                self._alert(self._school.call("tick",{"focused":self._focused}))
+                self._alert(self._bots.tick(self._focused))
                 if self._tray:
                     state=self._school.call()
                     count=sum(c["unread"] for c in state["rooms"].values())

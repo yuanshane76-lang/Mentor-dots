@@ -112,7 +112,8 @@ class ModelSettings:
             if len(raw) > 65536:
                 raise ValueError()
             state = json.loads(raw)
-            if (set(state) != {"version", "enabled", "provider", "providers"}
+            if (set(state) - {"teachers"} != {"version", "enabled", "provider", "providers"}
+                    or type(state.get("teachers", False)) is not bool
                     or state["version"] != 1 or type(state["enabled"]) is not bool
                     or state["provider"] not in _PROVIDERS
                     or set(state["providers"]) != set(_PROVIDERS)):
@@ -160,7 +161,7 @@ class ModelSettings:
                 providers[name] = dict(label=spec.label, model=record["model"], models=list(spec.models),
                                        configured=bool(key), source=source, error=warning)
             current = providers[selected]
-            return dict(enabled=data["enabled"], provider=selected, model=current["model"],
+            return dict(teachers=data.get("teachers", False), enabled=data["enabled"], provider=selected, model=current["model"],
                         configured=current["configured"], isolated=self._isolated,
                         error=error or current["error"], providers=providers)
 
@@ -189,9 +190,9 @@ class ModelSettings:
     def update(self, payload):
         if self._isolated:
             raise ValueError("示例窗口仅供离线体验，不能修改模型配置。")
-        fields = {"provider", "model", "enabled", "apiKey", "clearKey", "useEnv"}
+        fields = {"provider", "model", "enabled", "apiKey", "clearKey", "useEnv", "teachers"}
         if (not isinstance(payload, dict) or not payload or not payload.keys() <= fields
-                or any(type(payload[k]) is not bool for k in ("enabled", "clearKey", "useEnv") if k in payload)):
+                or any(type(payload[k]) is not bool for k in ("enabled", "clearKey", "useEnv", "teachers") if k in payload)):
             raise ValueError("模型设置格式不正确。")
         with _LOCK:
             data, error = self._read()
@@ -231,6 +232,10 @@ class ModelSettings:
             record["model"] = model
             # Forgetting an inactive account must not disable the selected service.
             if not clear or name == data["provider"]:
+                if name != data["provider"] or key or clear or restore or not payload.get("enabled", data["enabled"]):
+                    data["teachers"] = False
+                if "teachers" in payload:
+                    data["teachers"] = payload["teachers"] and not clear
                 data.update(provider=name, enabled=payload.get("enabled", data["enabled"]))
             self._write(data)
             return self.public()

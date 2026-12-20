@@ -31,6 +31,8 @@ function drawModels(data, name, feedback=''){
    <option value="" ${provider.models.includes(provider.model)?'':'selected'}>自定义模型名称</option></select>
    <input id="customModel" aria-label="自定义模型名称" placeholder="输入该服务支持的对话模型 ID" maxlength="128" autocomplete="off"
     ${provider.models.includes(provider.model)?'hidden':''} value="${provider.models.includes(provider.model)?'':esc(provider.model)}"></div>
+  <label><input type="checkbox" id="teachersEnabled" ${name!==x.provider||x.teachers||!provider.configured?'checked':''}> 让老师持续辅导和跟进所有课程</label>
+  <small>保存后，学科老师按需发送当前和相邻页摘录、知识点、近期对话、画像和作答记录。班主任使用各科进度摘要和日程。托盘运行时也会跟进到期任务，每天至多 6 轮后台跟进，每轮最多 4 次模型请求，按用量计费。可随时取消勾选并保存。</small>
   <small class="securityCopy">${ico('ShieldCheck',16)}<span>密钥仅由本机 Windows 账户加密保存。保存不发送请求。测试只发送「请只回复 OK」，可能产生一次调用费用。</span></small>
   <div class="modelActions">${selected?'<button id="probeModel" class="outline">测试连接</button>':''}
    <button class="p" id="saveModel">保存并启用</button></div>
@@ -68,7 +70,7 @@ function drawModels(data, name, feedback=''){
    }
    const result=await rpc('modelChange',{revision:route.revision,changes})
    box.value=''
-   if(S){S.model=result.status.model;S.providerLabel=result.status.providerLabel;S.modelRevision=result.status.revision;stamp='';roster()}
+   if(S){S.teachers=result.status.teachers;S.model=result.status.model;S.providerLabel=result.status.providerLabel;S.modelRevision=result.status.revision;stamp='';roster()}
    if(alive())drawModels(result,name,success)
   }catch(e){if(alive()){$('modelResult').textContent='';info(e.message)}}
   finally{if(alive())inputs.forEach(el=>el.disabled=false)}
@@ -77,7 +79,7 @@ function drawModels(data, name, feedback=''){
   const model=select.value||modelInput.value.trim()
   if(!model)return info('请填入模型名称。')
   if(!box.value.trim()&&!provider.configured)return info('请先填写密钥或选择使用环境变量。')
-  return submit({provider:name,apiKey:box.value.trim(),enabled:true,model},'设置已生效，可以测试连接。')
+  return submit({provider:name,apiKey:box.value.trim(),enabled:true,model,teachers:$('teachersEnabled').checked},'设置已生效，可以测试连接。')
  }
  if($('probeModel'))$('probeModel').onclick=()=>submit(null)
  if($('offline'))$('offline').onclick=()=>{if(discard())submit({enabled:false},'已停用在线调用，保留已保存的密钥。')}
@@ -87,7 +89,7 @@ function drawModels(data, name, feedback=''){
  }
  $('useEnv').onclick=()=>{
   if(!confirm('改用 '+env+' 并启用服务？会移除此服务手动保存的密钥。'))return
-  submit({provider:name,useEnv:true,enabled:true},'已使用环境变量，可以测试连接。')
+  submit({provider:name,useEnv:true,enabled:true,teachers:$('teachersEnabled').checked},'已使用环境变量，可以测试连接。')
  }
  markDirty()
  $('modelResult').textContent=feedback

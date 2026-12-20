@@ -31,8 +31,8 @@ function resizeInput(){
 function status(){
  $('app').classList.toggle('waiting',!!pending)
  $('chat').setAttribute('aria-busy',String(!!pending))
- const online=pending==='ai'||(lessonOnline()&&['lesson','startPrepared','teachPoint','chat'].includes(pending))
- if($('modeStatus'))$('modeStatus').textContent=online?'老师正在组织讲解…':pending?'处理中…':''
+ const online=pending==='ai'||(lessonOnline()&&['lesson','startPrepared','teachPoint','chat','hint','answer','reflect','reveal','quiz'].includes(pending))
+ if($('modeStatus'))$('modeStatus').textContent=online?(k==='home'?'正在核对各科进度…':'老师正在组织讲解…'):pending?'处理中…':''
  resizeInput()
 }
 async function run(op,a={},close=true){
@@ -143,6 +143,9 @@ function head(){
   <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
+ if(!S.sample&&!S.teachers&&!$('bar').innerHTML){
+  $('bar').innerHTML=(S.model?'当前为本地练习，老师尚未连接。':'离线练习 · 可查看课件和作答记录。')+btn('模型设置','modelSettings()','','pill')
+ }
  if(S.sample){
   $('bar').innerHTML=sampleBanner()
   document.body.classList.add('sampling')
@@ -158,13 +161,13 @@ function planMenu(){
  dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+(S.model?btn(lessonOnline()?'AI 讲解 · 已开启':'开启 AI 讲解','lessonModelDialog()','Sparkles'):'' )+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，在线解答需单次授权。':'当前为本机离线学习。')+'</small>')
+ dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'老师会结合本课画像和近期作答。':'离线学习 · 可在模型设置中配置老师。')+'</small>')
 }
 
 
 function stampFor(at){return `<div class="stamp">${at.startsWith(S.today)?'今天':at.slice(0,10)}　${at.slice(11,16)}</div>`}
 const message=(body,extra='')=>`<div class="msg">${av(k)}<div class="words">${body}${extra}</div></div>`
-const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['预览并授权解答','askAI()']}[act])
+const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['模型设置','modelSettings()']}[act])
 function welcome(){
  return `<div class="hero sheet welcome" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
   <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
@@ -289,12 +292,9 @@ function chooseAvatar(i){
  $('avatarIndex').value=i
  document.querySelectorAll('.avatars button').forEach((b,j)=>{b.classList.toggle('on',i===j);b.setAttribute('aria-pressed',String(i===j))})
 }
-async function send(lessonChoiceMade=false){
+async function send(){
  const q=$('msg').value.trim()
  if(!q||busy||pending)return
- if(!lessonChoiceMade&&k!=='home'&&!c.quiz&&S.model&&!lessonOnline()&&c.lessonModel!==''&&
-    (attachedPage||/^(?:继续|接着讲)|不懂|没看懂|没听懂|讲一下|讲讲|为什么|怎么理解/.test(q)))
-  return lessonModelDialog(null,null,true)
  busy=true;resizeInput()
  try{
   if(!(await flushDraft()))return

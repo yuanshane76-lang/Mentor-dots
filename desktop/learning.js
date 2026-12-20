@@ -15,7 +15,7 @@ function zoomQuestion(){
 }
 function questionCard(q){
  const stage=q.topic==='recall'?'仅核对原词，不计应用掌握':q.awaitingReason?'请说明理由':q.clarifying?'核对算式':['独立作答','找出偏差','回忆规则','换例示范','关键一步'][q.stage]
- const tip=q.prompt||q.hint
+ const tip=lessonOnline()&&c.messages.at(-1)?.botReply&&!q.awaitingReason?null:q.prompt||q.hint
  let helper=tip?`<div class="hint stepPrompt">${ico('Lightbulb',16)}<span>${esc(tip)}</span></div>`:''
  let line=q.points?'<div class="ruler"><span>−8</span><span>−6</span><span>−4</span><span>−2</span><span>0 →</span></div>':''
  if(q.points&&Math.min(...q.points)<-8)line='<small>从左向右变大 · 越接近零的负数越大</small>'
@@ -23,7 +23,7 @@ function questionCard(q){
  if(q.probe==='comparison')line+=opBtn('先单练负数比较，暂放原题','quiz',{topic:'negative'})
  const canDiscuss=q.topic==='conditional'&&!q.awaitingReason
  if(canDiscuss&&q.clarifying)helper+=`<div class="row thoughtOptions">${['抄错了','分母选错了','我算错了'].map(text=>opBtn(text,'chat',{text})).join('')}</div>`
- if(q.topic==='conditional'&&q.studentStep&&!q.clarifying&&!q.awaitingReason&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
+ if(q.topic==='conditional'&&q.studentStep&&!q.clarifying&&!q.awaitingReason&&!lessonOnline()&&S.model&&typeof coachStep==='function')helper+=btn('AI 追问','coachStep()','Sparkles','pill')
  const source=S.docs[q.doc]
  const title=q.plots?(q.special?'专项 · ':'')+'看图判断':(q.label||q.concept)
  const choices=q.awaitingReason?
@@ -93,46 +93,11 @@ function reviewSummary(ids){
 function agenda(){
  dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page,uid:t.uid}))).join('')||'暂时没有待学任务。')
 }
-function lessonOnline(){
- return !!S?.model && !!c && c.lessonModel===S.modelRevision
-}
+function lessonOnline(){return !!S?.teachers}
 function lessonButton(label,operation,args,style='pill'){
- return btn(label,'tutorLesson('+JSON.stringify(operation)+','+JSON.stringify(args)+')','',style)
+ return opBtn(label,operation,args,style)
 }
-function tutorLesson(operation,args){
- if(!S.model||c.quiz||lessonOnline()||c.lessonModel==='')return run(operation,args)
- return lessonModelDialog(operation,args)
-}
-function lessonModelDialog(operation,args,resend=false){
- if(!S?.model)return modelSettings()
- const course=k, revision=S.modelRevision, enabled=lessonOnline()
- const service=esc(S.providerLabel+' · '+S.model)
- dialog('本课 AI 讲解','<p>Pi 会按 Mentor Skill 的教学方法，结合当前页、学习画像和近期作答来辅导你。</p>'+
-  '<p>开启后，这次应用运行中会把讲解所需内容发给 <b>'+service+'</b>，按 API 用量计费。</p>'+
-  '<div class="quick"><button id="localLesson" class="pill">'+(enabled?'关闭 AI 讲解':'用本机讲解')+'</button>'+
-  (enabled?'':'<button id="onlineLesson" class="p">开启 AI 讲解</button>')+'</div>')
- async function apply(useModel){
-  if(k!==course)return
-  await run('lessonModel',{enabled:useModel,revision})
-  if(k!==course||useModel&&!lessonOnline())return
-  if(resend)await send(true)
-  else if(operation)await run(operation,args)
- }
- $('localLesson').onclick=()=>apply(false)
- if($('onlineLesson'))$('onlineLesson').onclick=()=>apply(true)
-}
-async function askAI(){
- if(!S.model)return modelSettings()
- let r=c.next;if(!r)return
- let question=c.messages.slice().reverse().find(m=>m.mine)?.text||''
- let roomId=k
- let p=await rpc('preview',{...r,question})
- if(k!==roomId)return
- dialog('本次发送给 '+p.providerLabel+' 的内容',`<small>${esc(p.model)} · 只发送以下内容，按 API 用量计费。不会发送窗口画面或完整聊天历史。</small>
- ${Object.entries(p.context).map(([label,value])=>`<div><b>${esc(label)}</b><div class="sub" style="overflow-wrap:anywhere;white-space:pre-wrap">${esc(typeof value=='string'?value||'空':JSON.stringify(value,null,1))}</div></div>`).join('')}
- <button id="consent" class="p">确认发送</button>`)
- $('consent').onclick=async function(){this.disabled=true;busy=true;try{await run('ai',{...r,k:roomId,question,consent:p.consent})}finally{this.disabled=false;busy=false;status()}}
-}
+function tutorLesson(operation,args){return run(operation,args)}
 function evidence(){
  dialog('作答记录',c.proof.slice().reverse().map(e=>`<div class="card"><b>${e.legacy?'旧版记录 · 待验证':esc(e.status)} · ${e.special?'专项练习':'第 '+e.page+' 页'}</b>${esc(e.q)}<small>${e.special?'专项 · ':esc(e.detached?'原材料已移除':S.docs[e.doc]?.name)+' · '}${e.at.replace('T',' ')} · ${e.legacy?'历史数据':'L'+e.stage}</small>${e.plots?graphPair(e.plots):""}作答 · ${esc(e.options[e.choice])}${e.reason?'<small>依据 · '+esc(e.reason)+'</small>':''}</div>`).join('')||'暂无作答。阅读和勾选不会变成独立通过。')
 }

@@ -562,6 +562,8 @@ def teach(c,ref,pages,docs,now,intent):
     if not (anchor and here and pos.get("line")==step["line"][:400]):
         attach(l,name,ref)
         event(l,"lesson",name,now,position=f'第 {ref["page"]} 页 · 第 {step["i"]+1} 行')
+    if c.get("_agentTeaching"):
+        return
     tip=lesson_steps.explain(step,doc,l["profile"],intent,stage)
     say(c,tip,action="ai",reason="本机提示 · 已停在此处")
     c["messages"][-1].update(lessonStep=True,lessonIntent=intent)

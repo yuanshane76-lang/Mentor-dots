@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="INSTALL.md">安装与启动</a> ·
+  <a href="docs/teacher-runtime.md">教师协作架构</a> ·
   <a href="docs/decision.md">本轮产品决策与证据</a> ·
   <a href="desktop/README.md">桌面端使用与开发</a>
 </p>
@@ -16,6 +17,10 @@
 ![学科老师在私聊里给出两张散点图，请学生判断线性相关性](desktop/docs/teacher-plots.png)
 
 已按[安装说明](INSTALL.md)配置环境后，双击仓库根目录的 [dev.cmd](dev.cmd) 直接运行当前源码。更新后请先从托盘完全退出旧实例。
+
+## 让老师接着上次的困难讲
+
+在「模型设置」里保存持续辅导设置后，学科老师会结合本课画像、作答记录和近期对话讲解。点「没看懂」会停在当前小点。学科老师可把时间冲突交给班主任，班主任也能请某一科老师跟进。课表变更仍由你确认。在线教学需安装 [Node.js 和 Pi](INSTALL.md#教师运行环境)，后台跟进会产生模型调用费用。
 
 ## 上传课件，直接从第一课开始
 

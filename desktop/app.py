@@ -114,6 +114,7 @@ class Studio:
 
     def _activate(self):
         self._connection = self._settings.active()
+        self._teachers_enabled = bool(self._connection and self._settings.public().get("teachers"))
         self._model = self._connection.model if self._connection else ""
         self._version = uuid.uuid4().hex
 
@@ -121,7 +122,7 @@ class Studio:
         with self._lock:
             service = self._connection.provider if self._connection else ""
             return dict(providerLabel={"deepseek": "DeepSeek", "aliyun": "阿里云百炼"}.get(service, ""),
-                        model=self._model, revision=self._version)
+                        model=self._model, revision=self._version, teachers=self._teachers_enabled)
 
     def _model_options(self, change=None, revision=None):
         with self._lock:

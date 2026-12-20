@@ -11,6 +11,7 @@ from datetime import datetime,timedelta
 from materials import check
 import teaching as tutor
 import faculty
+import tutor_agent as bots
 import syllabus
 import study_route
 import preparation
@@ -262,6 +263,10 @@ def snooze(s,c,now):
 def notice(s,k,identity,text,action,reason,now,focused=None):
     c=s["rooms"][k]; cfg=s["settings"]
     if not cfg["enabled"] or c["snooze"]>now.timestamp() or c["mute"] or c["archive"] or identity in s["sent"]:return
+    if s.get("_dispatching"):
+        queue_bot(s, "clock", k, reason, now, hint=text, action=action)
+        s["sent"][identity]=clock(now)
+        return
     say(c,text,action=action,reason=reason)
     s["sent"][identity]=clock(now)
     quiet=quiet_at(cfg,now)
@@ -334,6 +339,119 @@ def current_page(c,docs):
     if ts:
         return {k:ts[0][k] for k in ("doc","page","uid")}
 
+def queue_bot(s, source, target, reason, now, **data):
+    inbox=s.setdefault("botInbox",[])
+    # Latest availability supersedes a pending request from the same course.
+    inbox[:]=[x for x in inbox if not (x["from"]==source and x["k"]==target
+             and (x["reason"]==reason or source==target or type(data.get("minutes")) is int))]
+    inbox.append({"from":source,"k":target,"reason":reason,"id":token(),"at":clock(now),
+                  "version":s["version"],**data})
+
+
+def dispatch(s, docs, now, focused):
+    today=clock(now)[:10]
+    if not s["settings"]["enabled"] or s["silent"]==today or quiet_at(s["settings"],now):
+        return
+    inbox=s.setdefault("botInbox",[])
+    rooms=s["rooms"]
+    def valid(job):
+        return (job["version"]==s["version"] and (job.get("due",job["at"])[:10]>=today) and
+                all(i in rooms and not rooms[i]["archive"] for i in (job["k"],job["from"]) if i!="clock"))
+    inbox[:]=[job for job in inbox if valid(job)]
+    ledger=s["botBudget"]=[x for x in s.get("botBudget",[]) if x[:10]==today]
+    if len(ledger)>=6 or (ledger and now-datetime.fromisoformat(ledger[-1])<timedelta(minutes=5)):
+        return
+    def ready(job):
+        c=rooms[job["k"]]
+        return (not c["mute"] and c["snooze"]<=now.timestamp() and job.get("attempts",0)<2
+                and job.get("due","")<=clock(now))
+    if not any(ready(job) for job in inbox):
+        s["_dispatching"]=True
+        tick(s,docs,now,focused)
+        s.pop("_dispatching")
+    for job in inbox:
+        c=rooms[job["k"]]
+        if not ready(job):
+            continue
+        job["attempts"]=job.get("attempts",0)+1
+        ledger.append(clock(now))
+        return dict(k=job["k"],id=job["id"],focused=focused)
+
+
+def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
+    effects=agent["effects"]
+    reply=agent["reply"]
+    job=agent.get("job")
+    alert=None
+    if job:
+        if not reply and job.get("attempts",0)<2:
+            return
+        s["botInbox"].remove(job)
+        if not reply:
+            return notice(s,k,"offline-"+job["id"],job.get("hint","有待跟进的学习安排，请查看进度。"),
+                          job.get("action",""),"本机提醒 · 老师暂时离线",now,agent["focused"])
+        if reply=="NO_REPLY":
+            return
+    memory=c.setdefault("bot",{})
+    home=k=="home"
+    action=""
+    if agent["op"]=="quiz":
+        memory["exercise"]=reply[:1400]
+    elif agent["op"] in ("startPrepared","teachPoint","lesson") or "start_practice" in effects:
+        memory.pop("exercise",None)
+    if "remember_focus" in effects:
+        memory["note"]=effects["remember_focus"]["note"]
+    if "schedule_followup" in effects:
+        request=effects["schedule_followup"]
+        due=now+timedelta(minutes=request["after_minutes"])
+        if quiet_at(s["settings"],due):
+            wake=datetime.fromisoformat(clock(due)[:10]+"T"+s["settings"]["wake"])
+            due=wake if wake>=due else wake+timedelta(days=1)
+        queue_bot(s,k,k,request["reason"],now,due=clock(due))
+    if "start_practice" in effects:
+        tutor.handle(c,docs,pages,ref,"quiz",{},now)
+    decision=agent.get("availability",{})
+    schedule=decision.get("kind")=="plan"
+    if home and decision.get("kind")!="clarify" and ("propose_plan" in effects or schedule) and len(s["rooms"])>1:
+        minutes=decision["minutes"] if schedule else effects["propose_plan"]["minutes"]
+        propose(s,docs,now,s["settings"],None if minutes==-1 else minutes,
+                slots=decision.get("slots",()),wiki=graph_for)
+        action="review"
+    if not home and not job and ("contact_homeroom" in effects or schedule):
+        reason=effects.get("contact_homeroom",{}).get("reason","调整学习时间")
+        queue_bot(s,k,"home",reason,now,minutes=decision.get("minutes"),slots=decision.get("slots",[]))
+    if "ask_subject" in effects:
+        request=effects["ask_subject"]
+        queue_bot(s,k,request["course"],request["reason"],now)
+    if not reply:
+        say(c,"作答操作已保留。"+agent["failure"],reason="在线反馈暂不可用")
+        return
+    history=memory.setdefault("history",[])
+    history.append(dict(question=(agent["question"] or agent.get("event",{}).get("原因") or agent["op"])[:800],
+                        reply=reply[:1100]))
+    del history[:-6]
+    reason=""
+    if agent["op"]=="quiz":
+        reason="自编练习 · 在下方作答，讨论不计入独立通过"
+    if "contact_homeroom" in effects or (schedule and not home):
+        reason="已请班主任协调 · 课表未改动"
+    if "ask_subject" in effects:
+        reason="已委托"+s["rooms"][effects["ask_subject"]["course"]]["name"]+"老师跟进"
+    if "schedule_followup" in effects:
+        reason=(reason+" · " if reason else "")+due.strftime("%m-%d %H:%M")+" 跟进"
+    if job:
+        origin=job["from"]
+        reason=("来自"+teacher_label(s["rooms"][origin])+" · " if origin in s["rooms"] and origin!=k else "")+job["reason"]
+        alert=notice(s,k,"bot-"+job["id"],reply,action or job.get("action",""),reason,now,agent["focused"])
+    else:
+        lesson=bool(ref and not c["quiz"] and not home and not agent.get("feedback") and not agent.get("graded"))
+        prefix=f'{docs[ref["doc"]]["name"]} · 第 {ref["page"]} 页\n\n' if lesson else ""
+        say(c,prefix+reply,action=action,reason=reason)
+        if lesson:c["messages"][-1].update(lessonStep=True)
+    c["messages"][-1]["botReply"]=True
+    return alert
+
+
 class School:
     def __init__(self,lib):
         self.simulated_time=None
@@ -399,7 +517,7 @@ class School:
         self._openings[key]=(stamp,start)
         return dict(start)
 
-    def call(self,op="get",a=None,now=None):
+    def call(self,op="get",a=None,now=None,*,agent=None):
         a=a or {}; now=now or self.simulated_time or datetime.now()
         with self.lock,closing(sqlite3.connect(self.path)) as db,db:
             db.execute("BEGIN IMMEDIATE")
@@ -425,6 +543,9 @@ class School:
                         # same bytes are later imported under a different teacher.
                         preparation.discard(room_data)
                         tutor.detach(room_data,set(room_data["ids"])-set(ids))
+                        room_data.pop("bot",None)
+                        rooms["home"].pop("bot",None)
+                        s["botInbox"]=[j for j in s.get("botInbox",[]) if key not in (j["from"],j["k"])]
                         room_data["ids"]=ids
                         room_data["excluded"]=[i for i in room_data.get("excluded",[]) if i in ids]
                         if (room_data.get("bookmark") or {}).get("doc") not in ids:room_data["bookmark"]=None
@@ -442,7 +563,21 @@ class School:
             c=rooms[k];p=s["proposal"];result=None
             active=(c["quiz"] or {}).get("id")
             message_start=len(c["messages"])
-            lesson_turn=None
+            if agent:
+                if active:
+                    quiz=tutor.public_quiz(c["learning"],active)
+                    agent["exercise"]={i:quiz[i] for i in ("q","options","stage","studentStep","draftAnswer")}
+                    if op=="answer":
+                        if "choice" in a and a["choice"] in (0,1) and quiz["options"]:
+                            agent["exercise"]["选择"]=quiz["options"][a["choice"]]
+                        agent["exercise"]["依据"]=str(a.get("reason",""))[:300]
+                check(not c["archive"],"这门课程已经归档。")
+                stamp=bots.stamp(s,k,docs)
+                if agent["preview"]:
+                    agent["stamp"]=stamp
+                else:
+                    check(stamp==agent["stamp"],"课程、作答或日程刚刚更新，请从当前进度重试。")
+                c["_agentTeaching"]=True
             if op in ("draft","chat","other"):
                 # Old courses and surviving documents after removal may not have
                 # a local index yet. Never trigger a cloud request to rebuild it.
@@ -494,7 +629,20 @@ class School:
             if op=="portrait":
                 from portrait import build_portrait
                 return build_portrait(s,docs,now,graph_for)
-            if op=="tick":
+            if op=="_dispatch":
+                result=dispatch(s,docs,now,a.get("focused"))
+            elif op=="_deliver" and agent:
+                job=next((j for j in s.get("botInbox",[]) if j["id"]==a["id"] and j["k"]==k),None)
+                check(job and not c["mute"] and s["settings"]["enabled"] and c["snooze"]<=now.timestamp()
+                      and job["version"]==s["version"],"跟进已失效。")
+                source=job["from"]
+                agent.update(job=job,focused=a["focused"],handoff=source!="clock",
+                             event={"来源":teacher_label(rooms[source]) if source in rooms else "到期检查",
+                                    "原因":job["reason"],"依据":job.get("hint","")})
+                if type(job.get("minutes")) is int:
+                    agent["availability"]=dict(kind="plan",minutes=job["minutes"],slots=job["slots"])
+                    agent["event"]["今天可用分钟"]=job["minutes"]
+            elif op=="tick":
                 result=tick(s,docs,now,a.get("focused"))
             elif op=="_prepare":
                 result=preparation.current(c,a.get("job"))
@@ -585,7 +733,7 @@ class School:
                 ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
                 c["learning"]["position"]=dict(**ref,i=line)
                 tutor.teach(c,ref,pages,docs,now,"anchor")
-                if index.get("mode")=="wiki":
+                if not agent and index.get("mode")=="wiki":
                     say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
                         reason=("本地原页" if node.get("local") else "AI 备课" if index.get("automatic") else "已确认的备课内容")+" · 请结合原页核对")
             elif op=="identity":
@@ -622,6 +770,9 @@ class School:
                 c.update(draft=str(a["text"])[:800],draftVersion=expected+1)
             elif op=="clear":
                 preparation.discard(c)
+                c.pop("bot",None)
+                rooms["home"].pop("bot",None)
+                s["botInbox"]=[j for j in s.get("botInbox",[]) if k not in (j["from"],j["k"])]
                 if k!="home":
                     path=(self.path.parent/"labs"/k/"studio.sqlite3").resolve()
                     check(path.parent.parent==(self.path.parent/"labs").resolve() and
@@ -708,25 +859,32 @@ class School:
                     say(c,q,True)
                 if c.get("draft","").strip()==q:
                     c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
-                k=conversation(s,docs,now,k,q,course_pages,graph_for)
-            elif op=="lessonModel":
-                check(k!="home" and not c["archive"],"请选择一门正在学习的课程。")
-                c["lessonModel"]=a["modelRevision"]
-            elif op=="finishPiLesson":
-                turn=a["turn"]
-                doc=docs.get(turn["doc"])
-                current=current_page(c,docs)
-                last=next((m for m in reversed(c["messages"]) if m.get("lessonTurn")),None)
-                if (doc and doc["version"]==turn["version"] and last and last["lessonTurn"]==turn["id"]
-                        and current and (current["doc"],current["page"])==(turn["doc"],turn["page"])
-                        and not c["quiz"] and not c["archive"] and c.get("lessonModel")==a["modelRevision"]):
-                    reply=a.get("reply")
-                    if reply:
-                        last.update(text=f"{doc['name']} · 第 {turn['page']} 页\n\n{reply}",
-                                    reason=f"Pi · {a['providerLabel']}",piLesson=True,
-                                    lessonRef=[turn["doc"],turn["page"],turn["anchor"]])
-                    else:
-                        last["reason"]="本机提示 · "+a["error"]
+                if not agent:
+                    k=conversation(s,docs,now,k,q,course_pages,graph_for)
+                else:
+                    prior=s.setdefault("clarifications",{}).pop(k,None)
+                    recent=prior and 0<=now.timestamp()-prior["at"]<=900 and prior["day"]==clock(now)[:10]
+                    intent=parse_message(q,now,prior["intent"] if recent else None)
+                    if intent["kind"]=="clarify":
+                        s["clarifications"][k]=dict(intent=intent,day=clock(now)[:10],at=now.timestamp())
+                    if intent["kind"]=="quiet":
+                        if agent["preview"]:
+                            db.rollback()
+                            return None
+                    agent["availability"]=intent
+                    control=tutor.question_intent(q)
+                    if k!="home" and intent["kind"]!="plan":
+                        ref=current_page(c,docs)
+                        if re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(tutor.STUCK,q):
+                            l=c["learning"]
+                            tutor.event(l,"understood",l["state"]["last_concept"] or "自报理解",now)
+                        elif c["quiz"]:
+                            agent["graded"]=True
+                            tutor.handle(c,docs,course_pages,ref,"chat",{"text":q},now)
+                        elif ref and (control in ("continue","hint") or re.search(tutor.STUCK,q)
+                                      or not c["learning"]["position"] or "readingPage" in a):
+                            intent="continue" if control=="continue" else "stuck" if re.search(tutor.STUCK,q) else "ask"
+                            tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,intent)
             elif op=="answerAI":
                 say(c,a["reply"][:4500],reason=a.get("providerLabel","AI")+" · 依据已确认的课件摘录")
             elif op in ("select","visit","follow"):
@@ -759,6 +917,28 @@ class School:
                     tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,"ask")
             elif op=="labResult":
                 tutor.lab_result(c,a["ref"],a["row"],now)
+            elif agent and op=="quiz":
+                check(k!="home","请选择一门课。")
+                ref=current_page(c,docs)
+                check(ref,"请先选择一页课件。")
+                lines,index=tutor.focus(c,ref,course_pages(ref["doc"]))
+                if agent["preview"] and (c["quiz"] or not lines or tutor.bank.detect(lines[index])!="recall"
+                        or (not c["learning"]["position"] and tutor.bank.detect(" ".join(lines))!="recall")):
+                    # A supported local exercise owns its answer key and grading lifecycle.
+                    db.rollback()
+                    return None
+                agent["question"]="用刚才的知识点出一道能独立作答的情境题。只给题干和必要条件，等我作答。"
+            elif agent and op=="reflect":
+                pass
+            elif agent and op=="lesson" and c["quiz"]:
+                agent["graded"]=True
+                tutor.handle(c,docs,course_pages,current_page(c,docs),"lesson",a,now)
+            elif agent and op=="lesson":
+                check(k!="home","请选择一位学科老师。")
+                ref=current_page(c,docs)
+                check(ref,"请先选择一页课件。")
+                intent="stuck" if re.search(tutor.STUCK,a.get("text","")) else "continue"
+                tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,intent)
             elif op in tutor.OPS:
                 check(k!="home","请选择一位学科老师。")
                 if op=="answer" and "inputRevision" in a:
@@ -766,23 +946,26 @@ class School:
                     check(item.get("inputRev",0)==a["inputRevision"],"另一窗口已更新答案，请核对后再提交。")
                 tutor.handle(c,docs,course_pages,current_page(c,docs),op,a,now)
             else:check(op=="get","未知操作")
-            if (a.get("modelRevision") and c.get("lessonModel")==a["modelRevision"]
-                    and op in ("startPrepared","teachPoint","lesson","chat") and not a.get("localLesson")
-                    and not c["quiz"] and not c["archive"]):
-                recent=c["messages"][message_start:]
+            if agent:
+                c.pop("_agentTeaching")
+                recent=[m for m in c["messages"][message_start:] if not m["mine"]]
+                if any(m.get("lessonEnd") for m in recent) or (c["quiz"] and op=="startPrepared"):
+                    if agent["preview"]:
+                        db.rollback()
+                        return None
                 ref=current_page(c,docs)
-                msg=next((m for m in recent if not m["mine"] and
-                          (m.get("lessonStep") or m.get("action")=="ai" and
-                           m["text"].startswith("已定位到第"))),None)
-                if msg and ref:
-                    position=c["learning"].get("position")
-                    anchor=position["line"] if position and position.get("line") and (
-                        position["doc"],position["page"])==(ref["doc"],ref["page"]) else ""
-                    lesson_turn=dict(id=token(),doc=ref["doc"],page=ref["page"],anchor=anchor,
-                                     version=docs[ref["doc"]]["version"],intent=msg.get("lessonIntent","问答"),
-                                     question=a.get("text",""))
-                    msg["lessonTurn"]=lesson_turn["id"]
-                    msg["reason"]="本机提示"
+                if agent["preview"]:
+                    if recent:agent["feedback"]="\n".join(m["text"] for m in recent)[-1000:]
+                    context=bots.build(s,k,docs,now,course_pages,graph_for(k,c),ref,teacher_label(c),agent)
+                    db.rollback()
+                    return context
+                if agent["reply"] and agent.get("exercise") and c["quiz"] and recent:
+                    # A hint is delivered once. The original grading outcome remains in the evidence ledger.
+                    for msg in recent:
+                        if msg.get("reason","").startswith(("核对步骤","L")):
+                            c["messages"].remove(msg)
+                            c["unread"]=max(0,c["unread"]-1)
+                result=respond(s,k,c,docs,now,agent,ref,course_pages,graph_for)
             if active and op in ("answer","chat","reveal"):
                 item=c["learning"]["bank"].get(active)
                 if item and (op in ("answer","reveal") or (c["learning"]["state"]["questions"][active]["status"]!="open")):
@@ -804,7 +987,7 @@ class School:
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))
-            if op in ("tick","follow","courseMap","resetMap","_prepare","answerScratch"):return result
+            if op in ("_dispatch","_deliver","tick","follow","courseMap","resetMap","_prepare","answerScratch"):return result
             s["plan"]=live(s,docs,now)
             rows=s["proposal"]["plan"] if s["proposal"] else s["plan"]
             for key,r in rooms.items():
@@ -814,6 +997,7 @@ class School:
                 if r["quiz"]:
                     item=r["learning"]["bank"][r["quiz"]["id"]]
                     r["answerInput"]=dict(text=item.get("inputText",""),revision=item.get("inputRev",0))
+                r.pop("bot",None)
                 r["messages"]=r["messages"][-100:]
                 r.pop("studyOrder",None)
                 tutor.project(r,docs,now)
@@ -822,5 +1006,6 @@ class School:
                                  missing=len(d["unreadablePages"])) if "parseWarnings" in d else {}))
                        for i,d in docs.items()}
             s["selected"]=k;s["today"]=clock(now)[:10]
-            if lesson_turn:s["lessonTurn"]=lesson_turn
+            s.pop("botInbox",None)
+            s.pop("botBudget",None)
             return s

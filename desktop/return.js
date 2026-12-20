@@ -171,7 +171,6 @@ function stepActions(m){
  return `<div class="quick stepActions">
   ${lessonButton('继续','lesson',{},'p')}${lessonButton('没看懂','lesson',{text:'看不懂'})}
   ${opBtn('练一下','quiz')}${read}
-  ${S.model&&c.lessonModel!==S.modelRevision?btn('开启 AI 讲解','lessonModelDialog()','','pill'):''}
  </div>`
 }
 function returnToLesson(){
