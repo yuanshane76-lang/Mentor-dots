@@ -15,6 +15,7 @@ import quizbank as bank
 _CONTENTS = re.compile(r"^(?:(?:本[章课讲]|课程|章节)\s*)?(?:目录|大纲|outline|agenda|(?:table of )?contents)\b", re.I)
 _CREDIT = re.compile(r"^(?:主讲|授课|讲师|作者|课程编号|任课教师|instructor\b|lecturer\b|presented by\b)"
                      r"|^[\u3400-\u9fff]{1,4}(?:老师|教授)$|^\d{4}\s*[年./-]\s*\d{1,2}(?:[月./-]\s*\d{1,2}日?|月)?$", re.I)
+_ABSTRACT = re.compile(r"^\s*(?:abstract|摘\s*要)\s*(?:[.:：—-]\s*(?P<body>.*))?\s*$", re.I)
 _BODY = re.compile(r"[。？！?!；，,=<>≤≥]|必须|满足|定义为|表示|用于|是指|如果|(?:\bis\b|\bare\b|\bif\b)", re.I)
 _VISUAL = re.compile(r"如图|下图|图中|读图|见表|如下表|图\s*\d+|figure\s*\d+|[\ufffd\ue000-\uf8ff]|[=≤≥]\s*$", re.I)
 
@@ -27,7 +28,16 @@ def _rows(doc, pages, page):
         return []
     neighbors = [pages[j] for j in (page-2, page) if 0 <= j < len(pages) and pages[j]]
     rows = []
-    for i, raw in enumerate(lines):
+    first_row = 0
+    has_abstract = False
+    if page == 1 and doc.get("goal") == "overview":
+        for index, line in enumerate(lines):
+            if match := _ABSTRACT.match(line):
+                has_abstract = True
+                first_row = index if match["body"] else index + 1
+                break
+    for i in range(first_row, len(lines)):
+        raw = lines[i]
         label = graph._line(raw)
         if not label or not clean_lines([raw]) or graph._INSTRUCTION.search(raw):
             continue
@@ -56,7 +66,7 @@ def _rows(doc, pages, page):
     # Prefer the actual definition over a string of introductory headings.
     # A supported heading has its own self-contained, ungraded example.
     first_body = next((i for i, text in rows if _BODY.search(text)), None)
-    if first_body is not None and doc.get("goal") != "custom":
+    if first_body is not None and not has_abstract and doc.get("goal") != "custom":
         rows = [(i, text) for i, text in rows if i >= first_body or bank.detect(text) != "recall"]
     return rows
 

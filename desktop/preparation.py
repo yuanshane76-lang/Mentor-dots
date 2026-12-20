@@ -5,6 +5,7 @@ import uuid
 import course_author as author
 from course_builder import Session, edited
 from materials import check
+from model_settings import ModelRequestError
 
 RUNNING = "正在制定教学计划"
 INTERRUPTED = "上次备课被中断，已按本地课件安排学习。"
@@ -113,6 +114,7 @@ class Teacher:
                             [dict(id=i,name=plan["name"]) for i,(plan,_) in docs.items()])
             total=len(groups)
             count=0
+            rejected_batches = []
 
             def checked(payload):
                 nonlocal count
@@ -128,25 +130,42 @@ class Teacher:
                 doc=group[0]["doc"]
                 stage=f"正在梳理知识点 · 第 {i}/{total} 批"
                 target=objective(docs[doc][0],bool(room.get("exam")))
-                rows=author.extract(group,route["model"],checked,target)
+                try:
+                    rows = author.extract(group, route["model"], checked, target)
+                except author.BatchOutputError:
+                    rejected_batches.append((doc, group[0]["page"], group[-1]["page"]))
+                    continue
                 session.nodes.extend(rows)
                 check(len(session.nodes)<=author.MAX_NODES,"候选过多。")
-            check(session.nodes,"无法从原文中确认知识点。")
+            if not session.nodes:
+                update(phase="failed", reason="模型未提取到可核对的知识点，已保留本地计划。")
+                return
             stage="正在核对跨讲概念与先修顺序"
             graph=author.combine(session.nodes,route["model"],checked)
+            for doc, start, end in rejected_batches:
+                graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {start}–{end} 页所在批次的结果未通过验证。")
             session.calls=count
             session.finish(graph)
             # Inferred order is advisory. Automatically use only evidenced prerequisites.
             wiki=edited(session.draft,{})
             update(step="正在结合考试时间和空档排课" if room["exam"] else "正在按可用时间排课")
             check_route()
-            update(phase="ready",graph=wiki,invite=bool(route.get("teachers")))
+            reason = (f"{len(rejected_batches)} 批结果未通过核验，相关原页仍可阅读。"
+                      if rejected_batches else "")
+            update(phase="ready", graph=wiki, invite=bool(route.get("teachers")), reason=reason)
         except Interrupted:
             return
-        except Exception:
-            # Never put a model response, API credential or exception body into the conversation.
+        except Exception as exc:
+            # Only known diagnostics can reach the conversation.
+            if self.status()["revision"] != route["revision"]:
+                reason = "模型设置已变化，已保留本地计划。"
+            elif isinstance(exc, ModelRequestError):
+                reason = str(exc) + " 已保留本地计划。"
+            elif isinstance(exc, author.BatchOutputError):
+                reason = "模型返回的知识网络未通过核验，已保留本地计划。"
+            else:
+                reason = FAILED
             try:
-                changed=self.status()["revision"]!=route["revision"]
-                update(phase="failed",reason="模型设置已变化，已切换到本地计划。" if changed else FAILED)
+                update(phase="failed", reason=reason)
             except Interrupted:
                 pass

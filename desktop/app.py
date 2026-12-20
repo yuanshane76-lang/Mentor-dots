@@ -7,13 +7,14 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from mentor import apply, fresh, summary
 from materials import Library
-from model_settings import ModelSettings
+from model_settings import ModelRequestError, ModelSettings
 
 ROOT = Path(__file__).resolve().parent
 APP_ICON = str(ROOT / "Mentor-dots.ico")
@@ -47,13 +48,16 @@ def infer(connection, payload):
             if not isinstance(answer, str) or not answer.strip():
                 raise ValueError()
             return answer
-    except Exception as exc:
-        # Never send service response bodies or request headers back to the UI.
-        msg = {400: "请求参数不受支持，请检查模型名称。",
-               401: "密钥无效或地域不匹配，请检查模型设置。",
-               402: "服务账户余额不足。", 403: "该密钥无此模型的访问权限。",
-               404: "模型不可用，请检查模型名称。", 429: "服务繁忙或额度不足，请稍后重试。"}
-        raise ValueError(msg.get(getattr(exc, "code", None), "模型未返回有效回答，请检查网络和模型设置。")) from None
+    except urllib.error.HTTPError as exc:
+        # Report the status only. Provider error bodies can contain request data.
+        messages = {400: "模型拒绝了请求参数。", 401: "模型服务未通过密钥验证。",
+                    402: "服务账户余额不足。", 403: "此密钥没有访问该模型的权限。",
+                    404: "模型不可用，请检查模型名称。", 429: "服务限流或额度不足。"}
+        raise ModelRequestError(messages.get(exc.code, f"模型服务请求失败（HTTP {exc.code}）。")) from None
+    except OSError:
+        raise ModelRequestError("连接模型服务失败或超时。") from None
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise ModelRequestError("模型没有返回有效正文。") from None
 
 
 def point_data(spec):
@@ -258,7 +262,7 @@ class Studio:
                 value=lib.update(args["id"],args["version"],op,args,(lambda plan,items: self._plan_model(plan,items,send)) if op=="ai" else None)
             return {"value":value}
         except ValueError as exc:
-            return {"error":str(exc) if type(exc) is ValueError else "输入或解析结果无效，请检查材料。"}
+            return {"error":str(exc) if type(exc) in (ValueError, ModelRequestError) else "输入或解析结果无效，请检查材料。"}
         except Exception:
             return {"error":"处理失败，请检查文件格式、网络和服务配置。原计划未被替换。"}
 

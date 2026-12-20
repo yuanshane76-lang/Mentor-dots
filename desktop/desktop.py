@@ -13,6 +13,8 @@ import webview
 from app import Studio,HOME,page
 from school import School
 from bot_manager import BotManager, INTERACTIVE
+from course_author import BatchOutputError
+from model_settings import ModelRequestError
 from follow import Watch,choices
 import win32gui
 import win32con
@@ -288,7 +290,9 @@ class Desktop(Studio):
                          model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"],
                          teachers=status["teachers"] and not self._sample)
             return state
-        except ValueError as exc:return {"error":str(exc) if type(exc)==ValueError else "请检查输入格式。"}
+        except ValueError as exc:
+            safe = type(exc) in (ValueError, ModelRequestError, BatchOutputError)
+            return {"error": str(exc) if safe else "请检查输入格式。"}
         except Exception:
             traceback.print_exc()
             return {"error":"操作未完成，请检查材料、窗口或时间设置。"}

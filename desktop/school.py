@@ -541,6 +541,10 @@ class School:
                              question=point["question"][:240])
                 # Preserve any OCR gaps on the path to the first usable line.
                 start.update(fromPage=row["page"],fromIndex=i)
+                if docs[doc]["goal"] == "overview" and not row.get("topicIds"):
+                    task = next((t for t in docs[doc]["tasks"] if t["uid"] == row["uid"]), None)
+                    if task:
+                        start["question"] = task["detail"]
                 target=next((t for t in docs[doc]["tasks"] if t["uid"]==point.get("uid")),None)
                 if target and row["page"]!=point["page"]:
                     start.update(target=target["uid"],minutes=target["minutes"])

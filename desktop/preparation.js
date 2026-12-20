@@ -15,7 +15,7 @@ function preparationCard(p){
  const timing=first?(first.start.startsWith(S.today)?'今天':first.start.slice(5,10))+' '+first.start.slice(11,16):''
  const meta=[summary,c.outline?.mode==='wiki'&&c.outline.topics?c.outline.topics+' 个知识点':'',days.size?days.size+' 天':'',minutes?'共 '+minutes+' 分钟':''].filter(Boolean)
  const canRetry=['failed','stopped'].includes(p.phase)&&S.model&&!S.sample
- const heading=proposed&&first?'教学计划已制定':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
+ const heading=p.phase==='failed'?'在线备课未完成':proposed&&first?'教学计划已制定':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
  let opening='',primary=''
  if(start){
   const source=(S.docs[start.doc]?.name||'课件')+' · 第 '+start.page+' 页'

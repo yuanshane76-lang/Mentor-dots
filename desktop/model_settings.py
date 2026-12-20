@@ -30,6 +30,10 @@ _BAD_FILE = "无法读取模型配置。已暂停在线调用，请检查本机�
 _BAD_KEY = "无法解密此服务的密钥，请重新填写或清除。"
 
 
+class ModelRequestError(ValueError):
+    """A provider failure with a fixed message safe for the interface."""
+
+
 @dataclass(frozen=True, slots=True)
 class ActiveModel:
     """Backend only. Never return an ActiveModel through the JS bridge."""

@@ -12,7 +12,7 @@ from unittest.mock import patch
 import app
 from builder_fixture import LESSONS, respond
 from desktop import Desktop
-from model_settings import ModelSettings
+from model_settings import ModelRequestError, ModelSettings
 from sample_course import deck
 
 
@@ -123,6 +123,28 @@ class PreparationTests(unittest.TestCase):
         self.llm.side_effect=lambda conn,payload:respond(payload)
         self.call("retryPreparation",k=self.k,job=room["preparation"]["id"],modelRevision=state["modelRevision"])
         self.assertEqual(self.finish()["rooms"][self.k]["preparation"]["phase"],"ready")
+
+    def test_invalid_first_batch_keeps_later_grounded_material(self):
+        self.enroll()
+        def send(connection, payload):
+            if self.llm.call_count == 1:
+                return json.dumps({"nodes": [{"label": "not grounded"}]})
+            return respond(payload)
+
+        self.llm.side_effect = send
+        state = self.finish()
+        room = state["rooms"][self.k]
+        self.assertEqual(room["preparation"]["phase"], "ready")
+        self.assertIn("1 批", room["preparation"]["reason"])
+        self.assertGreater(room["outline"]["topics"], 0)
+
+    def test_transport_failure_reports_safe_reason_and_stops(self):
+        self.enroll()
+        self.llm.side_effect = ModelRequestError("连接模型服务失败或超时。")
+        room = self.finish()["rooms"][self.k]
+        self.assertEqual(room["preparation"]["phase"], "failed")
+        self.assertIn("连接模型服务失败或超时", room["preparation"]["reason"])
+        self.llm.assert_called_once()
 
     def test_stop_inflight_does_not_hold_school_lock_or_issue_review(self):
         room=self.enroll()

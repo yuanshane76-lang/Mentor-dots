@@ -152,7 +152,7 @@ function head(){
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
  if(!S.sample&&!S.teachers&&!$('bar').innerHTML){
-  $('bar').innerHTML=(S.model?'当前为本地练习，老师尚未连接。':'离线练习 · 可查看课件和作答记录。')+btn('模型设置','modelSettings()','','pill')
+  $('bar').innerHTML=(S.model?'模型可用于备课，老师的在线辅导未开启。':'离线练习 · 可查看课件和作答记录。')+btn('模型设置','modelSettings()','','pill')
  }
  if(S.sample){
   $('bar').innerHTML=sampleBanner()
