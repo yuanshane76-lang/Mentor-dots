@@ -10,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 import webview
-from app import Studio,HOME,ROOT,page
+from app import Studio,HOME,page
 from school import School
 from bot_manager import BotManager, INTERACTIVE
 from follow import Watch,choices
@@ -358,10 +358,7 @@ class Desktop(Studio):
             if event.Reason==SessionSwitchReason.SessionLock:self._watch.stop();self._update_bar()
         SystemEvents.SessionSwitch+=lock
         tray=F.NotifyIcon()
-        tray.Icon=Icon(str(ROOT/"Mentor-dots.ico"))
-        for window in self._windows.values():
-            if window.native:
-                window.native.Icon=tray.Icon
+        tray.Icon=Icon(app.APP_ICON)
         tray.Text="Mentor-dots · 我的老师与课程"
         menu=F.ContextMenuStrip()
         def add(label,fn):
@@ -446,6 +443,7 @@ class Desktop(Studio):
             time.sleep(6)
 
     def launch(self,ready=None):
+        app.configure_taskbar()
         template=app.ui_template("campus.html")
         self._windows={}
         for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670)]:
@@ -454,7 +452,7 @@ class Desktop(Studio):
                 hidden=key!="main" or bool(ready) or "--tray" in sys.argv,text_select=True,background_color="#FFFFFF")
             self._windows[key]=window
             window.events.closing+=self._closing
-        webview.start(lambda:self.run(ready),gui="edgechromium")
+        webview.start(lambda:self.run(ready),gui="edgechromium",icon=app.APP_ICON)
 
 def verify(api):
     import asyncio,tempfile

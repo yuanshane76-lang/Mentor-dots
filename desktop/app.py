@@ -16,6 +16,8 @@ from materials import Library
 from model_settings import ModelSettings
 
 ROOT = Path(__file__).resolve().parent
+APP_ICON = str(ROOT / "Mentor-dots.ico")
+APP_ID = "MentorDots.Desktop"
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MentorStudio"
 COURSE = "运筹学 · 黄金分割法"
 CONCEPT = "区间取舍"
@@ -468,12 +470,20 @@ def ui_template(filename):
     return html
 
 
+def configure_taskbar():
+    # Give the shell an identity independent of python(w).exe before any HWND exists.
+    if sys.platform == "win32":
+        from win32com.shell import shell
+        shell.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
+
 def page():
     return ui_template("index.html").replace("</body>",ui_template("library.html")+"</body>")
 
 if __name__=="__main__":
     import webview
+    configure_taskbar()
     api=Studio()
     webview.create_window("Mentor-dots · 学习空间",html=page(),js_api=api,width=1360,height=860,
                           min_size=(940,680),text_select=True,background_color="#FFFFFF")
-    webview.start(gui="edgechromium")
+    webview.start(gui="edgechromium",icon=APP_ICON)

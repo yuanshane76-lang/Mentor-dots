@@ -23,6 +23,16 @@ def exercise(api, directory, report):
     js, wait = t.js, t.wait
     main, mini = api._windows["main"], api._windows["mini"]
     assert mini.events.loaded.wait(20)
+    from win32com.shell import shell
+    from System.Drawing import Icon
+    assert shell.GetCurrentProcessExplicitAppUserModelID() == app.APP_ID
+    # This journey skips Desktop._setup: both windows must already have the brand icon.
+    expected = Icon(app.APP_ICON).ToBitmap()
+    for window in (main, mini):
+        actual = window.native.Icon.ToBitmap()
+        assert actual.Size == expected.Size
+        assert all(actual.GetPixel(x, y) == expected.GetPixel(x, y)
+                   for x in range(expected.Width) for y in range(expected.Height))
     mini.resize(380,480)
     steady = "!busy&&!pending&&!$('modal').open"
     for window in (mini, main):
