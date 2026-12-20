@@ -16,6 +16,7 @@ from bot_manager import BotManager, INTERACTIVE
 from course_author import BatchOutputError
 from model_settings import ModelRequestError
 from follow import Watch,choices
+import local_reset
 import win32gui
 import win32con
 
@@ -35,6 +36,8 @@ class Desktop(Studio):
         self._review=Review(self._school,lambda:self._model)
         self._watch=Watch()
         self._home=home
+        self._can_reset = enable and home == HOME
+        self._resetting = False
         self._lab=None
         self._lab_lock=threading.RLock()
         self._last="home"
@@ -83,6 +86,8 @@ class Desktop(Studio):
 
     def desk(self,op,a):
         try:
+            if self._resetting and op != "resetLocalData":
+                raise ValueError("正在重置本地数据。")
             k=a.get("k","home")
             if op=="teacherActivity":return dict(self._bots.activity)
             if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
@@ -252,13 +257,23 @@ class Desktop(Studio):
                 self._update_bar()
             if op=="startup":
                 import winreg
-                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as registry:
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,local_reset.RUN_KEY) as registry:
                     if a["value"]:
-                        winreg.SetValueEx(registry,"MentorTeachers",0,winreg.REG_SZ,'"'+sys.executable+'" --tray')
+                        winreg.SetValueEx(registry,local_reset.RUN_VALUE,0,winreg.REG_SZ,'"'+sys.executable+'" --tray')
                     else:
-                        try:winreg.DeleteValue(registry,"MentorTeachers")
+                        try:winreg.DeleteValue(registry,local_reset.RUN_VALUE)
                         except FileNotFoundError:pass
                 op="get"
+            if op == "resetLocalData":
+                if not self._can_reset or self._sample:
+                    raise ValueError("此窗口无法重置本地数据。")
+                with self._lock:
+                    if self._resetting or self._quitting:
+                        return {}
+                    local_reset.restart_for_reset()
+                    self._resetting = True
+                spawn(self._exit)
+                return {}
             if op=="quit":
                 spawn(self._exit)
                 return {}
@@ -277,11 +292,12 @@ class Desktop(Studio):
             if op!="get":self._last=state["selected"]
             self._cfg=state["settings"]
             state["sample"]=self._sample
+            state["canResetLocalData"] = self._can_reset and not self._sample
             if getattr(sys,"frozen",False) and not self._sample:
                 import winreg
                 try:
-                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as reg:
-                        state["startup"]=winreg.QueryValueEx(reg,"MentorTeachers")[0]=='"'+sys.executable+'" --tray'
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,local_reset.RUN_KEY) as reg:
+                        state["startup"]=winreg.QueryValueEx(reg,local_reset.RUN_VALUE)[0]=='"'+sys.executable+'" --tray'
                 except OSError:state["startup"]=False
             if op=="visit" and reading_task and not material["paused"]:
                 state["readingTask"]={"uid":reading_task["uid"],"page":reading_task["page"]}
@@ -522,6 +538,13 @@ elif __name__=="__main__" and "--sample" in sys.argv:
         demo.launch()
 elif __name__=="__main__":
     import win32event,win32api
+    reset = len(sys.argv) == 3 and sys.argv[1] == local_reset.RESET_AFTER
+    if reset:
+        try:
+            local_reset.wait_for_exit(int(sys.argv[2]))
+        except (ValueError, OSError):
+            ctypes.windll.user32.MessageBoxW(None, "应用尚未退出，无法重置本地数据。", "Mentor-dots", 0x30)
+            sys.exit(1)
     # Keep the legacy lock while all versions share the same student database.
     handle=win32event.CreateMutex(None,False,"Local\\MentorTutorDesktopV2")
     if win32api.GetLastError()==183:
@@ -531,4 +554,11 @@ elif __name__=="__main__":
             win32gui.SetForegroundWindow(h)
         elif any(win32gui.FindWindow(None,title) for title in ("Mentor · 学习导师","Mentor · 我的老师与课程")):
             ctypes.windll.user32.MessageBoxW(None,"旧版 Mentor 正在使用同一份学习档案。请先从旧版托盘菜单选择「完全退出」，再打开 Mentor-dots。","Mentor-dots",0x40)
-    else:Desktop().launch()
+    else:
+        if reset:
+            try:
+                local_reset.reset_profile(HOME)
+            except (ValueError, OSError) as error:
+                message = str(error) if type(error) is ValueError else "无法完成本地数据重置，请检查回收站和应用权限。"
+                ctypes.windll.user32.MessageBoxW(None, message, "Mentor-dots", 0x30)
+        Desktop().launch()

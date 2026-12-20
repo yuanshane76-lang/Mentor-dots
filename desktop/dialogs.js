@@ -33,8 +33,22 @@ function read(){
 }
 function more(){dialog('会话管理',btn('学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('模型设置','modelSettings()','SlidersHorizontal')+btn('修改称呼和头像','editTeacher()','Pencil')+btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen')+(k=='home'?'':btn('学习档案','profile()')+btn('考试节点','course()')+btn('跟我看窗口','follow()')+btn('知识点与复习','mastery()'))+btn(c.mute?'恢复老师消息':'静音这位老师',"run('mute')")+btn(S.silent==S.today?'恢复今日通知':'今天别催',"run('quiet')")+(k!='home'?btn('20 分钟后再提醒我',"run('later')")+btn('作答记录','evidence()')+btn(c.archive?'恢复课程':'归档课程',"run('archive')"):'')+btn('桌面与提醒','prefs()')+btn('清除本会话和作答记录',"if(confirm('清除本会话的消息、草稿、学习档案、作答及该科交互实验记录？保留课程材料和考试日期。'))run('clear')"))}
 
+function confirmLocalReset(){
+ dialog('删除所有本地数据',`<p>课程、导入的材料副本、聊天、学习记录、课表、保存的密钥和设置将移入 Windows 回收站。原始课件文件会保留。</p>
+  <p>删除后 Mentor-dots 会重新打开，回到首次启动界面。</p>
+  <div class="quick">${btn('取消','prefs()','','pill')}${btn('删除并重新打开','deleteLocalData()','Trash2','resetConfirm')}</div>`)
+}
+async function deleteLocalData(){
+ const button=$('form').querySelector('.resetConfirm')
+ if(button.disabled)return
+ button.disabled=true
+ button.textContent='正在准备重启…'
+ try{await rpc('resetLocalData')}
+ catch(e){button.disabled=false;button.textContent='删除并重新打开';info(e.message)}
+}
 function prefs(){
- let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'离线学习')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}`)
+ let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'离线学习')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}
+ ${S.canResetLocalData?`<div class="resetOptions">${btn('删除所有本地数据…','confirmLocalReset()','Trash2','outline')}</div>`:''}`)
 }
 function enroll(append=false,files=[]){
  if(busy||pending)return
