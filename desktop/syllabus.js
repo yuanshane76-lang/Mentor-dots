@@ -112,7 +112,7 @@ function topicDetail(i,count=12){
 async function teachPoint(doc,page,line,topic=syllabusView.selected.id){
  const v=syllabusView
  if(k!==v.owner)return info('学科已切换，请重新打开。')
- return run('teachPoint',{doc,page,line,topic,revision:v.revision})
+ return tutorLesson('teachPoint',{doc,page,line,topic,revision:v.revision})
 }
 async function mapPreview(limit){
  const v=syllabusView

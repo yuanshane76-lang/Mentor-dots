@@ -404,7 +404,18 @@ class School:
         with self.lock,closing(sqlite3.connect(self.path)) as db,db:
             db.execute("BEGIN IMMEDIATE")
             raw=db.execute("SELECT body FROM school").fetchone()[0]
-            s=json.loads(raw); docs={p["id"]:p for p in self.lib.list()}
+            s=json.loads(raw)
+            if op=="saveSplitWidths":
+                widths=a.get("widths")
+                check(isinstance(widths,dict) and all(
+                    name in ("teachers","reader") and type(px) is int and 1<=px<=16384
+                    for name,px in widths.items()),"请检查分栏宽度。")
+                if s.get("splitWidths",{})!=widths:
+                    s["splitWidths"]=widths
+                    s["revision"]+=1
+                    db.execute("UPDATE school SET body=?",(json.dumps(s),))
+                return {}
+            docs={p["id"]:p for p in self.lib.list()}
             rooms=s["rooms"];k=a.get("k","home")
             for index,(key,room_data) in enumerate(rooms.items()):
                 if key!="home":
@@ -430,6 +441,8 @@ class School:
             check(k in rooms,"找不到老师")
             c=rooms[k];p=s["proposal"];result=None
             active=(c["quiz"] or {}).get("id")
+            message_start=len(c["messages"])
+            lesson_turn=None
             if op in ("draft","chat","other"):
                 # Old courses and surviving documents after removal may not have
                 # a local index yet. Never trigger a cloud request to rebuild it.
@@ -696,6 +709,24 @@ class School:
                 if c.get("draft","").strip()==q:
                     c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
                 k=conversation(s,docs,now,k,q,course_pages,graph_for)
+            elif op=="lessonModel":
+                check(k!="home" and not c["archive"],"请选择一门正在学习的课程。")
+                c["lessonModel"]=a["modelRevision"]
+            elif op=="finishPiLesson":
+                turn=a["turn"]
+                doc=docs.get(turn["doc"])
+                current=current_page(c,docs)
+                last=next((m for m in reversed(c["messages"]) if m.get("lessonTurn")),None)
+                if (doc and doc["version"]==turn["version"] and last and last["lessonTurn"]==turn["id"]
+                        and current and (current["doc"],current["page"])==(turn["doc"],turn["page"])
+                        and not c["quiz"] and not c["archive"] and c.get("lessonModel")==a["modelRevision"]):
+                    reply=a.get("reply")
+                    if reply:
+                        last.update(text=f"{doc['name']} · 第 {turn['page']} 页\n\n{reply}",
+                                    reason=f"Pi · {a['providerLabel']}",piLesson=True,
+                                    lessonRef=[turn["doc"],turn["page"],turn["anchor"]])
+                    else:
+                        last["reason"]="本机提示 · "+a["error"]
             elif op=="answerAI":
                 say(c,a["reply"][:4500],reason=a.get("providerLabel","AI")+" · 依据已确认的课件摘录")
             elif op in ("select","visit","follow"):
@@ -735,6 +766,23 @@ class School:
                     check(item.get("inputRev",0)==a["inputRevision"],"另一窗口已更新答案，请核对后再提交。")
                 tutor.handle(c,docs,course_pages,current_page(c,docs),op,a,now)
             else:check(op=="get","未知操作")
+            if (a.get("modelRevision") and c.get("lessonModel")==a["modelRevision"]
+                    and op in ("startPrepared","teachPoint","lesson","chat") and not a.get("localLesson")
+                    and not c["quiz"] and not c["archive"]):
+                recent=c["messages"][message_start:]
+                ref=current_page(c,docs)
+                msg=next((m for m in recent if not m["mine"] and
+                          (m.get("lessonStep") or m.get("action")=="ai" and
+                           m["text"].startswith("已定位到第"))),None)
+                if msg and ref:
+                    position=c["learning"].get("position")
+                    anchor=position["line"] if position and position.get("line") and (
+                        position["doc"],position["page"])==(ref["doc"],ref["page"]) else ""
+                    lesson_turn=dict(id=token(),doc=ref["doc"],page=ref["page"],anchor=anchor,
+                                     version=docs[ref["doc"]]["version"],intent=msg.get("lessonIntent","问答"),
+                                     question=a.get("text",""))
+                    msg["lessonTurn"]=lesson_turn["id"]
+                    msg["reason"]="本机提示"
             if active and op in ("answer","chat","reveal"):
                 item=c["learning"]["bank"].get(active)
                 if item and (op in ("answer","reveal") or (c["learning"]["state"]["questions"][active]["status"]!="open")):
@@ -774,4 +822,5 @@ class School:
                                  missing=len(d["unreadablePages"])) if "parseWarnings" in d else {}))
                        for i,d in docs.items()}
             s["selected"]=k;s["today"]=clock(now)[:10]
+            if lesson_turn:s["lessonTurn"]=lesson_turn
             return s

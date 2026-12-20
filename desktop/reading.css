@@ -2,7 +2,23 @@
  display:flex;flex-direction:column;min-width:0;min-height:0;background:#f6f6f7;border-left:1px solid var(--line)
 }
 #learningPane[hidden],#reader[hidden],#libraryFrame[hidden],#sourceContext[hidden]{display:none}
-#app.reading #learningPane{width:clamp(415px,44vw,840px)}
+#app.reading #learningPane{width:var(--reader-pane-width,44vw);flex:none}
+.paneDivider{display:none}
+@media(min-width:1040px){
+ #app.reading:not(.readerExpanded) .paneDivider{
+  display:block;position:relative;flex:0 0 7px;cursor:col-resize;touch-action:none;outline:0;
+ }
+ #app.reading:not(.readerExpanded).fold #teacherDivider{display:none}
+ #app.reading:not(.readerExpanded) #left{width:var(--teacher-pane-width,285px);border-right:0}
+ #app.reading:not(.readerExpanded) #learningPane{border-left:0}
+ #app.reading:not(.readerExpanded) #drawer{
+  position:absolute;top:0;right:0;height:100%;width:min(365px,94vw);box-shadow:-8px 0 40px #0001
+ }
+ #app.reading.panel #veil{display:block}
+ .paneDivider::after{content:"";position:absolute;inset:0 3px;background:var(--line)}
+ .paneDivider:is(:hover,:focus-visible,.dragging)::after{inset:0 2px;background:#536d95}
+}
+body.resizingPanes,body.resizingPanes *{cursor:col-resize!important;user-select:none!important}
 #app.workspace #learningPane,#app.readerExpanded #learningPane{flex:1;width:auto}
 #app.workspace #chat,#app.readerExpanded #chat{display:none}
 #app.workspace #drawer,#app.readerExpanded #drawer{display:none}

@@ -78,12 +78,52 @@ class Desktop(Studio):
         if not session:return None
         return dict(k=session["k"],title=session["row"][2],doc=session["doc"],status=self._watch.status,paused=self._watch.paused)
 
+    def _explain_lesson(self, page_state, route):
+        import tutor_agent
+        from school import apply_pages
+
+        turn=page_state.pop("lessonTurn")
+        k=page_state["selected"]
+        room=page_state["rooms"][k]
+        details=dict(k=k,turn=turn,modelRevision=route["revision"],providerLabel=route["providerLabel"])
+        try:
+            with self._lock:
+                if self._version!=route["revision"] or not self._connection:
+                    raise ValueError("模型设置已变化。")
+                connection=self._connection
+            doc=self._library.get(turn["doc"])
+            if not doc or doc["version"]!=turn["version"]:
+                return self._school.call("get",{"k":k})
+            graph={}
+            if room.get("outline",{}).get("mode")=="wiki":
+                graph=self._school.call("courseMap",{"k":k})["graph"]
+            pages=apply_pages(self._school.pages(doc["id"]),doc["id"],graph)
+            details["reply"]=tutor_agent.teach(connection,tutor_agent.context(room,doc,pages,turn))
+            with self._lock:
+                if self._version!=route["revision"]:
+                    raise ValueError("模型设置已变化。")
+        except ValueError as exc:
+            details.pop("reply",None)
+            details["error"]=str(exc)
+        except (IndexError,TypeError,KeyError):
+            details["error"]="课件内容已变化，请重新打开原页。"
+        return self._school.call("finishPiLesson",details)
+
     def desk(self,op,a):
         try:
             k=a.get("k","home")
-            if op=="answerScratch":return self._school.call(op,a)
-            if op=="_prepare":
+            if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
+            if op in ("_prepare","finishPiLesson"):
                 raise ValueError("内部操作")
+            if op in ("startPrepared","teachPoint","lesson","chat","lessonModel"):
+                lesson_route=self.model_status()
+                if op=="lessonModel":
+                    if a.get("enabled") and (self._sample or not lesson_route["model"]
+                                              or a.get("revision")!=lesson_route["revision"]):
+                        raise ValueError("模型设置已变化，请重新开启 AI 讲解。")
+                    a=dict(a,modelRevision=lesson_route["revision"] if a.get("enabled") else "")
+                else:
+                    a=dict(a,modelRevision=lesson_route["revision"] if lesson_route["model"] and not self._sample else "")
             quick=(op=="enroll" and a.get("quick") is True) or op in ("retryPreparation","prepareExisting")
             if quick:
                 route=self.model_status()
@@ -269,6 +309,8 @@ class Desktop(Studio):
                         self._lab=None
                 with self._grants_lock:self._grants.clear()
             else:state=self._school.call(op,a)
+            if "lessonTurn" in state:
+                state=self._explain_lesson(state,lesson_route)
             if quick and a["cloud"]:
                 owner=state["selected"]
                 spawn(self._teacher.run,owner,state["rooms"][owner],route)

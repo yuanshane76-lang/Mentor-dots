@@ -563,8 +563,8 @@ def teach(c,ref,pages,docs,now,intent):
         attach(l,name,ref)
         event(l,"lesson",name,now,position=f'第 {ref["page"]} 页 · 第 {step["i"]+1} 行')
     tip=lesson_steps.explain(step,doc,l["profile"],intent,stage)
-    say(c,tip,action="ai",reason="沿课件顺序 · 已停在此处")
-    c["messages"][-1]["lessonStep"]=True
+    say(c,tip,action="ai",reason="本机提示 · 已停在此处")
+    c["messages"][-1].update(lessonStep=True,lessonIntent=intent)
 
 STUCK=r"(?:没有?|不)(?:太|看|听|弄|搞|想)?(?:懂|明白|理解|清楚)|[看听弄搞想]不(?:懂|明白)|为什么这一步|卡住了?|不会做"
 

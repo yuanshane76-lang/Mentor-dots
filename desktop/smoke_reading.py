@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import traceback
 from unittest.mock import patch
 
@@ -35,6 +36,34 @@ def exercise(api, output):
     js("$('msg').value='保留这条草稿';markDraft();void readerFile()")
     wait("paneView==='reader'&&!!document.querySelector('.sourceText')")
     assert js("$('chat').offsetWidth>260 && $('learningPane').offsetWidth>370"), js("[innerWidth,$('chat').offsetWidth,$('learningPane').offsetWidth]")
+    from System import Action
+    tour.show(main)
+    def mouse(win,event,x,y,button="none",buttons=0):
+        result=[]
+        payload=json.dumps(dict(type=event,x=x,y=y,button=button,buttons=buttons,clickCount=1))
+        win.native.Invoke(Action(lambda:result.append(
+            win.native.webview.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",payload))))
+        assert result[0].Wait(5000)
+
+    initial=js("[$('left').offsetWidth,$('learningPane').offsetWidth]")
+    for handle,direction in (("teacherDivider",1),("readerDivider",-1)):
+        x,y=js("(()=>{const r=$('"+handle+"').getBoundingClientRect();return [r.x+r.width/2,r.y+140]})()")
+        mouse(main,"mousePressed",x,y,"left",1)
+        mouse(main,"mouseMoved",x+direction*24,y,"left",1)
+        mouse(main,"mouseReleased",x+direction*24,y,"left")
+    resized=js("[$('left').offsetWidth,$('learningPane').offsetWidth]")
+    assert resized==[initial[0]+24,initial[1]+24],(initial,resized)
+    wait("!document.body.classList.contains('resizingPanes')")
+    from school import School
+    for _ in range(30):
+        saved=School(api._library).call().get("splitWidths",{})
+        if saved.get("reader")==resized[1]:break
+        time.sleep(.05)
+    assert saved==dict(teachers=resized[0],reader=resized[1])
+    js("$('readerDivider').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))")
+    assert js("$('chat').offsetWidth===320&&$('app').scrollWidth===$('app').clientWidth")
+    js("$('readerDivider').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+    assert js("$('chat').offsetWidth>320 && $('left').offsetWidth")==resized[0]
     start = js("c.next.page")
     js("$('readerNext').click()")
     wait("$('readerPage').textContent.includes('黄金分割法')")
@@ -84,6 +113,7 @@ def exercise(api, output):
     js("void readerFile()")
     wait("paneView==='reader'&&!!document.querySelector('.sourceText')")
     assert js("$('chat').offsetWidth===0&&$('learningPane').scrollWidth<=$('learningPane').clientWidth+1")
+    assert js("!$('teacherDivider').offsetWidth && !$('readerDivider').offsetWidth")
     js("document.querySelector('.paneBack').click()")
     assert js("!!$('chat').offsetWidth&&$('learningPane').hidden")
     tour.win=main
@@ -101,6 +131,22 @@ def exercise(api, output):
         js("void readSource({doc:"+json.dumps(pdf)+",page:1})")
         wait("!!$('readerPage').querySelector('img')")
         tour.shot("split-reader")
+
+    js("closeLearningPane()")
+    status=api.model_status()
+    saved=api.desk("modelChange",dict(revision=status["revision"],changes=dict(
+        provider="deepseek",apiKey="fixture-teaching",model="deepseek-flash",enabled=True)))
+    assert saved["status"]["model"]=="deepseek-flash"
+    js("void refresh()")
+    wait("S.model==='deepseek-flash'&&!pending")
+    js("void run('lesson',{text:'看不懂'})")
+    wait("!pending&&!!document.querySelector('.stepActions')")
+    js("Array.from(document.querySelectorAll('.stepActions button')).find(b=>b.textContent==='没看懂').click()")
+    wait("!!$('onlineLesson')")
+    with patch("tutor_agent.teach",return_value="先看只做一步的例子，再回到当前页。") as explanation:
+        js("$('onlineLesson').click()")
+        wait("!pending && c.messages.at(-1)?.piLesson")
+        assert explanation.call_count==1 and "先看只做一步的例子" in js("c.messages.at(-1).text")
 
 
 def main():
@@ -124,7 +170,7 @@ def main():
         api.launch(lambda desktop: exercise(desktop,output))
         assert getattr(api,"passed",False),getattr(api,"failure","startup failed")
         infer.assert_not_called()
-    print("Split view, source attachment, PDF zoom, library, lab, and compact return passed")
+    print("Divider dragging, reading, compact return, and the AI lesson button passed")
 
 
 if __name__=="__main__":

@@ -93,6 +93,34 @@ function reviewSummary(ids){
 function agenda(){
  dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page,uid:t.uid}))).join('')||'暂时没有待学任务。')
 }
+function lessonOnline(){
+ return !!S?.model && !!c && c.lessonModel===S.modelRevision
+}
+function lessonButton(label,operation,args,style='pill'){
+ return btn(label,'tutorLesson('+JSON.stringify(operation)+','+JSON.stringify(args)+')','',style)
+}
+function tutorLesson(operation,args){
+ if(!S.model||c.quiz||lessonOnline()||c.lessonModel==='')return run(operation,args)
+ return lessonModelDialog(operation,args)
+}
+function lessonModelDialog(operation,args,resend=false){
+ if(!S?.model)return modelSettings()
+ const course=k, revision=S.modelRevision, enabled=lessonOnline()
+ const service=esc(S.providerLabel+' · '+S.model)
+ dialog('本课 AI 讲解','<p>Pi 会按 Mentor Skill 的教学方法，结合当前页、学习画像和近期作答来辅导你。</p>'+
+  '<p>开启后，这次应用运行中会把讲解所需内容发给 <b>'+service+'</b>，按 API 用量计费。</p>'+
+  '<div class="quick"><button id="localLesson" class="pill">'+(enabled?'关闭 AI 讲解':'用本机讲解')+'</button>'+
+  (enabled?'':'<button id="onlineLesson" class="p">开启 AI 讲解</button>')+'</div>')
+ async function apply(useModel){
+  if(k!==course)return
+  await run('lessonModel',{enabled:useModel,revision})
+  if(k!==course||useModel&&!lessonOnline())return
+  if(resend)await send(true)
+  else if(operation)await run(operation,args)
+ }
+ $('localLesson').onclick=()=>apply(false)
+ if($('onlineLesson'))$('onlineLesson').onclick=()=>apply(true)
+}
 async function askAI(){
  if(!S.model)return modelSettings()
  let r=c.next;if(!r)return

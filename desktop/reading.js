@@ -18,6 +18,7 @@ function showLearningPane(view,title){
 
 function learningActions(){
  $('app').classList.toggle('readerExpanded',paneView==='reader'&&paneExpanded)
+ layoutReadingPanes()
  $('learningActions').innerHTML=(paneView==='reader'?
   btn(paneExpanded?'并排阅读':'展开阅读','toggleReaderSize()',paneExpanded?'PanelRight':'Expand','readerSize'):'')+
   btn('回到对话','closeLearningPane()','ChevronLeft','paneBack')+
@@ -217,4 +218,99 @@ async function askFromWorkspace(doc,page,question){
  $('msg').value=question
  markDraft()
  return true
+}
+
+
+let splitWidths={}
+let layoutWrites=Promise.resolve()
+let splitDrag=null
+const splitView=matchMedia('(min-width:1040px)')
+const paneLimits={teachers:224,reader:350,chat:320}
+const paneDividers={teachers:$('teacherDivider'),reader:$('readerDivider')}
+const limitWidth=(value,min,max)=>Math.min(max,Math.max(min,value))
+
+function layoutReadingPanes(){
+ if(paneView!=='reader'||paneExpanded||!splitView.matches)return
+ const app=$('app'),width=app.clientWidth
+ const folded=app.classList.contains('fold')
+ const total=width-(folded?7:14)
+ const {teachers:minTeachers,reader:minReader,chat}=paneLimits
+ const teachers=folded?0:limitWidth(splitWidths.teachers||Math.round(Math.min(336,Math.max(285,width*.236))),
+  minTeachers,total-chat-minReader)
+ const reader=limitWidth(splitWidths.reader||Math.round(Math.min(840,width*.44)),minReader,total-chat-teachers)
+ app.style.setProperty('--teacher-pane-width',teachers+'px')
+ app.style.setProperty('--reader-pane-width',reader+'px')
+
+ const bounds={
+  teachers:{value:teachers,min:minTeachers,max:total-chat-reader},
+  reader:{value:reader,min:minReader,max:total-chat-teachers}
+ }
+ for(const [name,{value,min,max}] of Object.entries(bounds)){
+  if(name==='teachers'&&folded)continue
+  const divider=paneDividers[name]
+  for(const [key,n] of Object.entries({now:value,min,max}))divider.setAttribute('aria-value'+key,String(n))
+ }
+ resizeInput()
+ return bounds
+}
+
+function saveReadingWidths(){
+ const widths={...splitWidths}
+ layoutWrites=layoutWrites.then(()=>rpc('saveSplitWidths',{widths})).catch(e=>info(e.message))
+}
+
+function changeReadingWidth(name,next,bounds){
+ const {min,max}=bounds[name]
+ const other=name==='teachers'?'reader':'teachers'
+ if(bounds[other].value)splitWidths[other]=bounds[other].value
+ splitWidths[name]=limitWidth(Math.round(next),min,max)
+ layoutReadingPanes()
+}
+
+for(const [name,divider] of Object.entries(paneDividers)){
+ const direction=name==='teachers'?1:-1
+ divider.addEventListener('pointerdown',e=>{
+  if(e.button!==0||splitDrag)return
+  const bounds=layoutReadingPanes()
+  if(!bounds)return
+  e.preventDefault()
+  divider.focus({preventScroll:true})
+  divider.setPointerCapture(e.pointerId)
+  splitDrag={id:e.pointerId,x:e.clientX,bounds,original:{...splitWidths}}
+  divider.classList.add('dragging')
+  document.body.classList.add('resizingPanes')
+ })
+ divider.addEventListener('pointermove',e=>{
+  if(splitDrag?.id!==e.pointerId||!divider.classList.contains('dragging'))return
+  changeReadingWidth(name,splitDrag.bounds[name].value+direction*(e.clientX-splitDrag.x),splitDrag.bounds)
+ })
+ function endDrag(e){
+  if(splitDrag?.id!==e.pointerId||!divider.classList.contains('dragging'))return
+  if(e.type==='pointerup'&&e.clientX!==splitDrag.x){
+   changeReadingWidth(name,splitDrag.bounds[name].value+direction*(e.clientX-splitDrag.x),splitDrag.bounds)
+   saveReadingWidths()
+  }else{
+   splitWidths=splitDrag.original
+   layoutReadingPanes()
+  }
+  splitDrag=null
+  divider.classList.remove('dragging')
+  document.body.classList.remove('resizingPanes')
+ }
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])divider.addEventListener(event,endDrag)
+ divider.addEventListener('dblclick',()=>{
+  delete splitWidths[name]
+  layoutReadingPanes()
+  saveReadingWidths()
+ })
+ divider.addEventListener('keydown',e=>{
+  const bounds=layoutReadingPanes()
+  if(!bounds)return
+  const {value,min,max}=bounds[name],step=e.shiftKey?48:16
+  const keyboard={ArrowLeft:value-direction*step,ArrowRight:value+direction*step,Home:min,End:max}
+  if(!Object.hasOwn(keyboard,e.key))return
+  e.preventDefault()
+  changeReadingWidth(name,keyboard[e.key],bounds)
+  saveReadingWidths()
+ })
 }

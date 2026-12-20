@@ -169,9 +169,9 @@ function stepActions(m){
  const read=btn('看原页','read()','BookOpen','pill')
  if(m.lessonEnd)return `<div class="quick stepActions">${c.position?opBtn('练一下','quiz',{},'p'):read}${btn('选择课件',"showPanel('docs')",'FolderOpen','pill')}</div>`
  return `<div class="quick stepActions">
-  ${opBtn('继续','lesson',{},'p')}${opBtn('没看懂','lesson',{text:'看不懂'})}
+  ${lessonButton('继续','lesson',{},'p')}${lessonButton('没看懂','lesson',{text:'看不懂'})}
   ${opBtn('练一下','quiz')}${read}
-  ${m.ungraded&&S.model?btn('请老师详评','askAI()','','pill'):''}
+  ${S.model&&c.lessonModel!==S.modelRevision?btn('开启 AI 讲解','lessonModelDialog()','','pill'):''}
  </div>`
 }
 function returnToLesson(){

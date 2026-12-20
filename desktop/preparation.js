@@ -26,7 +26,7 @@ function preparationCard(p){
    <b>${esc(start.missing?'本段缺少可核对的正文，请先看原页。':question)}</b>
    ${start.missing?'':`<p>${esc(reason)}</p><small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`}</div>`
   primary=start.missing?btn('打开原页','readSource('+JSON.stringify({doc:start.doc,page:start.page})+')','BookOpen','p'):
-    opBtn(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
+    (start.review?opBtn:lessonButton)(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
  }
  const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('ListChecks',16)}查看课表</button>`:first?btn('查看课表','agenda()','ListChecks','pill'):btn('安排时间','draft()','ListChecks','pill')
  return `<section id="preparationCard" class="teachingPlan" aria-label="教学计划">

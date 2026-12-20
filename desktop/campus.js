@@ -31,7 +31,8 @@ function resizeInput(){
 function status(){
  $('app').classList.toggle('waiting',!!pending)
  $('chat').setAttribute('aria-busy',String(!!pending))
- if($('modeStatus'))$('modeStatus').textContent=pending==='ai'?(S?.providerLabel||'老师')+' 正在回复…':pending?'处理中…':''
+ const online=pending==='ai'||(lessonOnline()&&['lesson','startPrepared','teachPoint','chat'].includes(pending))
+ if($('modeStatus'))$('modeStatus').textContent=online?'老师正在组织讲解…':pending?'处理中…':''
  resizeInput()
 }
 async function run(op,a={},close=true){
@@ -80,7 +81,15 @@ async function refresh(){
  if(busy||pending||dirty||answerEditing()||$('modal').open)return
  let id=tag, r=await rpc('get')
  if(id!==tag||busy||pending||dirty||answerEditing()||$('modal').open)return
- if(sign(r)!==stamp){const first=!S;if(first&&r.sample)k=r.sample;S=r;syncComposer(S.rooms[k]);paint(false);if(first&&!mini)($(r.sample?'blank':'msg')||$('msg')).focus()}
+ if(sign(r)!==stamp){
+  const first=!S
+  if(first){
+   if(r.sample)k=r.sample
+   splitWidths=r.splitWidths||{}
+  }
+  S=r;syncComposer(S.rooms[k]);paint(false)
+  if(first&&!mini)($(r.sample?'blank':'msg')||$('msg')).focus()
+ }
  if(document.hasFocus()&&S?.rooms[k]?.unread)await rpc('seen')
 }
 function identity(id){
@@ -149,7 +158,7 @@ function planMenu(){
  dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',btn('继续讲下一点',"run('lesson')",'Play','p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，在线解答需单次授权。':'当前为本机离线学习。')+'</small>')
+ dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+(S.model?btn(lessonOnline()?'AI 讲解 · 已开启':'开启 AI 讲解','lessonModelDialog()','Sparkles'):'' )+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(S.model?'本机记录，在线解答需单次授权。':'当前为本机离线学习。')+'</small>')
 }
 
 
@@ -229,6 +238,7 @@ function dismiss(){
 function fold(){
  if(innerWidth<=760)$('app').classList.toggle('mobile')
  else $('app').classList.toggle('fold')
+ layoutReadingPanes()
 }
 function togglePanel(key){if(panel===key)dismiss();else showPanel(key)}
 function showPanel(key){
@@ -279,9 +289,12 @@ function chooseAvatar(i){
  $('avatarIndex').value=i
  document.querySelectorAll('.avatars button').forEach((b,j)=>{b.classList.toggle('on',i===j);b.setAttribute('aria-pressed',String(i===j))})
 }
-async function send(){
+async function send(lessonChoiceMade=false){
  const q=$('msg').value.trim()
  if(!q||busy||pending)return
+ if(!lessonChoiceMade&&k!=='home'&&!c.quiz&&S.model&&!lessonOnline()&&c.lessonModel!==''&&
+    (attachedPage||/^(?:继续|接着讲)|不懂|没看懂|没听懂|讲一下|讲讲|为什么|怎么理解/.test(q)))
+  return lessonModelDialog(null,null,true)
  busy=true;resizeInput()
  try{
   if(!(await flushDraft()))return
@@ -302,10 +315,14 @@ document.addEventListener('keydown',e=>{
  if($('modal').open)return
  if(e.key==='Escape'){if(paneView)closeLearningPane();else dismiss()}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
-  e.preventDefault();dismiss();$('app').classList.remove('fold')
+  e.preventDefault();dismiss();$('app').classList.remove('fold');layoutReadingPanes()
   if(innerWidth<=760)$('app').classList.add('mobile')
   $('search').select()
  }
 })
-window.addEventListener('resize',()=>{if(innerWidth>760)$('app').classList.remove('mobile');resizeInput()})
+window.addEventListener('resize',()=>{
+ if(innerWidth>760)$('app').classList.remove('mobile')
+ layoutReadingPanes()
+ resizeInput()
+})
 window.addEventListener('pywebviewready',async()=>{await refresh();setTimeout(pollRooms,900)})
