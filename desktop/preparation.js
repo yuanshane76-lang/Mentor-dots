@@ -1,3 +1,16 @@
+function preparationCoverage(sources){
+ if(!sources?.length)return ''
+ const files=sources.map(({doc,ranges})=>`<div class="coverageFile"><small>${esc(S.docs[doc].name)}</small>
+   <div class="coveragePages">${ranges.map(([first,last])=>btn(
+    first===last?'第 '+first+' 页':'第 '+first+'–'+last+' 页',
+    'readSource('+JSON.stringify({doc,page:first})+')','BookOpen','pill')).join('')}</div></div>`).join('')
+ return `<details class="planCoverage">
+  <summary>部分内容未纳入知识网络 · 查看涉及页码</summary>
+  <small>AI 没能从这些片段整理出可核对的知识点。已整理的内容可以继续学，点页码可打开对应段落的原页。</small>
+  ${files}
+ </details>`
+}
+
 // One message per upload. The Python teacher owns progress even when a WebView is hidden.
 function preparationCard(p){
  const summary=[p.added.length+' 份课件',p.pages+' 页',c.exam?c.exam.slice(5,10)+' 考试':''].filter(Boolean).join('　·　')
@@ -35,6 +48,7 @@ function preparationCard(p){
   ${opening}
   ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可在班主任处调整空档。</p>`:''}
   ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
+  ${preparationCoverage(p.coverage)}
   <div class="quick">${primary}${schedule}${btn('知识网络','courseMap()','','pill')}</div>
   ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认课表后，老师会按时间提醒。</small>`:''}
   ${canRetry?`<div class="planFoot"><small>重试将重新发送本次所选课件正文至 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>${btn('重试备课','retryTeachingPlan()','','pill')}</div>`:''}

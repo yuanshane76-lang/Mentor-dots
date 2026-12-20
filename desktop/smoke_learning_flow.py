@@ -90,6 +90,37 @@ def exercise(api, directory, report):
 
     ops=enroll(OR_LECTURES)
     assert js("c.ids.length===2 && c.opening.page===3")
+
+    for window in (main, mini):
+        t.win = window
+        wait("!!S?.proposal?.plan?.length")
+        js("""{
+            const proposal = S.proposal
+            const longTask = {...proposal.plan[0], goal:'用自己的话概括原文，再说明适用条件。'.repeat(26)}
+            S.proposal = {...proposal, plan:Array(12).fill(longTask)}
+            compareProposal()
+            S.proposal = proposal
+        }""")
+        wait("""document.querySelector('.compare-scroll').scrollHeight >
+                document.querySelector('.compare-scroll').clientHeight""")
+        before = js("""['#cancel','.compare-actions','dialog'].map(s =>
+                        document.querySelector(s).getBoundingClientRect().toJSON())""")
+        js("document.querySelector('.compare-scroll').scrollTop=100000")
+        assert js("document.querySelector('.compare-scroll').scrollTop") > 0
+        after = js("""['#cancel','.compare-actions','dialog'].map(s =>
+                       document.querySelector(s).getBoundingClientRect().toJSON())""")
+        assert before == after, (before, after)
+        close, actions, modal = after
+        assert 0 <= modal["top"] <= close["top"] < actions["top"] < actions["bottom"] <= modal["bottom"]
+        assert js("""{
+            const button = $('cancel')
+            const r = button.getBoundingClientRect()
+            button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        }""")
+        js("$('cancel').click()")
+        wait(steady)
+    t.win = main
+    js("interrupted.length=0")
     question=js("c.opening.question")
     capture("01-opening")
     button("开始学习")

@@ -48,11 +48,13 @@ function compareProposal(){
  const block=(title,plan)=>`<section class="compare"><strong>${title}</strong>${list(plan)}</section>`
  const controls=opBtn('确认调整','approve',{id:p.id},'p')+opBtn('换个方案','other',{id:p.id})+opBtn('保留已确认课表','reject',{id:p.id})
  dialog('调整前后对比',`
+  <div class="compare-scroll" tabindex="0" role="region" aria-label="课表对比内容">
   <div class="reason">${esc(p.explanation||'请检查时段和学科。')}</div>
   <small>每日 ${esc(p.opts.start)} 起 ${p.opts.minutes} 分钟${p.today!=null?'，仅今天 '+p.today+' 分钟':''}，最多排 90 天</small>
   <small>${esc(p.opts.exceptions)}</small>${gap(p)}${handoffs(p,true)}
   ${old?`<details><summary>上份草案${old.today!=null?' · 今天 '+old.today+' 分钟':''}</summary>${opBtn('恢复这份草案','restoreProposal',{id:p.id})}${list(old.plan)}</details>`:''}
   <div class="grid plan-diff">${block('已确认',S.plan)}${block('本次建议',p.plan)}</div>
+  </div>
   <div class="compare-actions">${controls}</div>`)
 }
 function proposalSummary(p){

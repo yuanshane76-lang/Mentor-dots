@@ -707,6 +707,8 @@ class School:
                 if result:
                     if a.get("phase"):
                         prepared(a["phase"],a.get("reason",""),a.get("graph"))
+                        if a.get("unverified"):
+                            c["preparation"]["unverified"] = a["unverified"]
                     else:
                         c["preparation"].update(step=a["step"],calls=a.get("calls",0))
             elif op=="stopPreparation":
@@ -1052,8 +1054,16 @@ class School:
             rows=s["proposal"]["plan"] if s["proposal"] else s["plan"]
             for key,r in rooms.items():
                 r["next"]=current_page(r,docs)
-                if r.get("preparation"):
+                if (prep := r.get("preparation")):
                     r["opening"]=self._opening(key,r,rows,docs,graph_for)
+                    if prep.get("unverified") or preparation.legacy_coverage(prep):
+                        legacy = preparation.legacy_coverage(prep)
+                        graph = (graph_for(key, r) or {}) if legacy else {}
+                        affected = preparation.coverage(prep, docs, graph.get("warnings", ()))
+                        r["preparation"] = dict(prep, coverage=affected)
+                        r["preparation"].pop("unverified", None)
+                        if legacy:
+                            r["preparation"]["reason"] = "" if affected else "有部分内容未纳入知识网络。原课件仍可打开。"
                 if r["quiz"]:
                     item=r["learning"]["bank"][r["quiz"]["id"]]
                     r["answerInput"]=dict(text=item.get("inputText",""),revision=item.get("inputRev",0))

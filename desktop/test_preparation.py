@@ -135,7 +135,8 @@ class PreparationTests(unittest.TestCase):
         state = self.finish()
         room = state["rooms"][self.k]
         self.assertEqual(room["preparation"]["phase"], "ready")
-        self.assertIn("1 批", room["preparation"]["reason"])
+        self.assertEqual(room["preparation"]["reason"], "")
+        self.assertEqual(room["preparation"]["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]]}])
         self.assertGreater(room["outline"]["topics"], 0)
 
     def test_transport_failure_reports_safe_reason_and_stops(self):

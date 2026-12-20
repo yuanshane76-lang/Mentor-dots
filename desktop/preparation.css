@@ -11,6 +11,11 @@
 .firstClass b{display:block;margin-top:5px;font-size:16px}
 .prepSkipped{margin-top:10px;font-size:13px;color:#80581c}
 .prepSkipped summary{cursor:pointer}
+.planCoverage{margin-top:12px;padding:9px 12px;background:#faf8f3;border:1px solid #ede5d8;border-radius:9px}
+.planCoverage summary{cursor:pointer;color:#77531d;font-size:13px;font-weight:600}
+.planCoverage[open] summary{margin-bottom:7px}
+.coverageFile{margin-top:9px}
+.coveragePages{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .planSpinner{border-radius:50%;height:17px;width:17px;border:2px solid #cdd8d2;border-top-color:#264d3e;animation:planSpin 1.05s linear infinite}
 @keyframes planSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.planSpinner{animation:none}}

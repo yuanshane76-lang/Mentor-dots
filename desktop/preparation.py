@@ -1,5 +1,6 @@
 """A single upload starts one teacher's preparation, independent of the active window."""
 from datetime import datetime
+import re
 import uuid
 
 import course_author as author
@@ -11,6 +12,42 @@ RUNNING = "正在制定教学计划"
 INTERRUPTED = "上次备课被中断，已按本地课件安排学习。"
 FAILED = "在线备课未完成，已按本地课件安排学习。"
 STOPPED = "已停止在线备课，保留本地学习计划。"
+
+
+# Older automatic plans saved the ranges as warning text in the course Wiki.
+_LEGACY_COVERAGE = re.compile(r"^\d+ 批结果未通过核验，相关原页仍可阅读。$")
+_LEGACY_RANGE = re.compile(r"^(.+) · 第 (\d+)–(\d+) 页所在批次的结果未通过验证。$")
+
+
+def legacy_coverage(prep):
+    return prep["phase"] == "ready" and bool(_LEGACY_COVERAGE.fullmatch(prep.get("reason", "")))
+
+
+def coverage(prep, docs, warnings=()):
+    sources = prep.get("unverified")
+    if sources is None:
+        ids_by_name = {docs[doc]["name"]: doc for doc in prep["added"] if doc in docs}
+        sources = []
+        for warning in warnings:
+            match = _LEGACY_RANGE.fullmatch(warning)
+            if match and match[1] in ids_by_name:
+                sources.append((ids_by_name[match[1]], int(match[2]), int(match[3])))
+
+    by_doc = {}
+    for doc, first, last in sources:
+        if doc in docs and 1 <= first <= last <= docs[doc]["count"]:
+            by_doc.setdefault(doc, []).append((first, last))
+
+    result = []
+    for doc, source_ranges in by_doc.items():
+        ranges = []
+        for first, last in sorted(source_ranges):
+            if ranges and first <= ranges[-1][1] + 1:
+                ranges[-1][1] = max(ranges[-1][1], last)
+            else:
+                ranges.append([first, last])
+        result.append(dict(doc=doc, ranges=ranges))
+    return result
 
 
 def apply_exam(room, args):
@@ -143,16 +180,16 @@ class Teacher:
             stage="正在核对跨讲概念与先修顺序"
             graph=author.combine(session.nodes,route["model"],checked)
             for doc, start, end in rejected_batches:
-                graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {start}–{end} 页所在批次的结果未通过验证。")
+                pages = str(start) if start == end else f"{start}–{end}"
+                graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {pages} 页有部分内容未纳入知识网络。")
             session.calls=count
             session.finish(graph)
             # Inferred order is advisory. Automatically use only evidenced prerequisites.
             wiki=edited(session.draft,{})
             update(step="正在结合考试时间和空档排课" if room["exam"] else "正在按可用时间排课")
             check_route()
-            reason = (f"{len(rejected_batches)} 批结果未通过核验，相关原页仍可阅读。"
-                      if rejected_batches else "")
-            update(phase="ready", graph=wiki, invite=bool(route.get("teachers")), reason=reason)
+            update(phase="ready", graph=wiki, invite=bool(route.get("teachers")),
+                   unverified=rejected_batches)
         except Interrupted:
             return
         except Exception as exc:

@@ -1,7 +1,12 @@
 .reason{white-space:pre-line;line-height:1.65;color:#344656;font-size:13px;margin:8px 0 12px}
 .draft-limit{display:block;margin-top:12px;font-size:14px;color:var(--txt);font-weight:600}
 .compare,.plan-diff{min-width:0;overflow-wrap:anywhere}
-.compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;bottom:0;padding:12px 0 5px;background:white;border-top:1px solid var(--line)}
+#modal[open]:has(.compare-scroll){display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+#modal:has(.compare-scroll) #form{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
+#modal:has(.compare-scroll) #err:empty{display:none}
+#modal:has(.compare-scroll) #err{max-height:20dvh;overflow:auto}
+.compare-scroll{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 14px 0}
+.compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0 0;border-top:1px solid var(--line)}
 .quick:empty{display:none}
 @media(max-width:560px){.grid.plan-diff{grid-template-columns:1fr}.compare-actions button{padding:6px 9px}}
 
