@@ -40,6 +40,7 @@ def exercise(api, directory, report):
         wait("!!S && !S.model && !!document.querySelector('.welcome')")
         assert js("[...document.querySelectorAll('.welcome button')].map(b=>b.textContent.trim())") == ["导入课件", "打开已有材料"]
         assert not js("document.querySelector('.welcome').textContent.includes('示例课')")
+        assert js("$('bar').offsetHeight===0 && document.querySelector('.modelLink').title.includes('未连接')")
     js("""window.interrupted=[];
           window.alert=window.confirm=window.prompt=text=>{interrupted.push(text);return false};
           const openDialog=HTMLDialogElement.prototype.showModal;

@@ -141,7 +141,7 @@ function roster(){
   ${btn('学习记录',"togglePanel('records')",'BookMarked','nav')}
   ${btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen','nav')}
   <div class="accountRow"><button class="me" onclick="prefs()">${portrait}我的空间</button>
-   <button class="modelLink" onclick="modelSettings()" aria-label="模型设置" title="模型设置 · ${esc(S.model||'离线')}">${ico('SlidersHorizontal',15)}模型设置${S.model?'<i></i>':''}</button></div>`
+   <button class="modelLink" onclick="modelSettings()" aria-label="模型设置" title="模型设置 · ${esc(S.model||'未连接')}">${ico('SlidersHorizontal',15)}模型设置<i aria-hidden="true" class="${S.model?'online':''}"></i></button></div>`
 }
 function head(){
  const home=k==='home',w=S.watch,{name,role}=identity(k)
@@ -151,9 +151,6 @@ function head(){
   <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
- if(!S.sample&&!S.teachers&&!$('bar').innerHTML){
-  $('bar').innerHTML='离线学习 · 启用模型即可向 AI 老师提问。'+btn('模型设置','modelSettings()','','pill')
- }
  if(S.sample){
   $('bar').innerHTML=sampleBanner()
   document.body.classList.add('sampling')

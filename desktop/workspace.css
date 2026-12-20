@@ -92,7 +92,8 @@
  .folioSection .spread{flex-wrap:wrap}
  #folioPage h1{font-size:20px}
 }
-.modelLink i{width:6px;height:6px;background:#397462;border-radius:50%}
+.modelLink i{width:6px;height:6px;background:#a7a9ac;border-radius:50%}
+.modelLink i.online{background:#397462}
 .observation{display:flex;gap:14px;line-height:1.8;margin:5px 0}
 .observation span{color:#666b71}
 .observation button{display:inline;text-decoration:underline;text-decoration-color:#c7cecb;text-underline-offset:4px;text-align:left;overflow-wrap:anywhere}
