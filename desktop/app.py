@@ -237,6 +237,8 @@ class Studio:
                 value=lib.ingest(args["name"],args["opts"],args.get("token",""),args.get("cloud",False),args.get("transfer"),args.get("size"))
             elif op=="source":
                 value=lib.source(args["id"],int(args["page"]))
+            elif op=="finishReading":
+                value=lib.finish_reading(args["id"],args["version"],args["uid"])
             elif op=="coach":
                 key=args["id"]
                 question=args["question"].strip()[:500]
@@ -447,6 +449,8 @@ def ui_template(filename):
         "/*QUICK_IMPORT_CSS*/": "quick_import.css",
         "/*PREP_CSS*/": "preparation.css",
         "/*PREP_JS*/": "preparation.js",
+        "/*READER_JS*/": "reading.js",
+        "/*READER_CSS*/": "reading.css",
         "/*BUILDER_JS*/": "builder.js",
         "/*BUILDER_CSS*/": "builder.css",
         "/*SYLLABUS_JS*/": "syllabus.js",

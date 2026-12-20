@@ -43,6 +43,7 @@ const modelSettingsLink=()=>window.pywebview?.api?.desk?'<button onclick="openMo
 async function openModelSettings(){
  if(!window.pywebview?.api?.desk)return toast('请在主窗口打开「模型设置」。')
  el('modal').close()
+ if(window!==parent)return parent.modelSettings()
  try{
   const result=await window.pywebview.api.desk('openModels',{})
   if(result?.error)throw Error(result.error)

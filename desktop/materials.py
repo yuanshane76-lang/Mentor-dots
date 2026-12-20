@@ -475,6 +475,15 @@ class Library:
                 result["image"]=pdf_preview(raw,n-1)
             return result
 
+    def finish_reading(self,key,version,uid):
+        plan=self.get(key)
+        check(plan and plan["version"]==version and not plan["paused"],"学习计划已更新，请重新打开原页。")
+        index=next((i for i,task in enumerate(plan["tasks"]) if task["uid"]==uid),None)
+        check(index is not None,"找不到这项学习任务。")
+        if plan["tasks"][index]["done"]:
+            return plan
+        return self.update(key,version,"done",{"index":index})
+
     def update(self,key,version,op,args,model=None):
         with closing(sqlite3.connect(self.db)) as db,db:
             p=self.get(key)

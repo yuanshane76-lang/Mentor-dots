@@ -104,7 +104,7 @@ function topicDetail(i,count=12){
    const attrs=[r.corrected?"已确认校读稿":d.ocr.includes(r.page)?'OCR，请核对':'',due?'本页有待复测题':'',d.paused?'已暂停':'',d.excluded?'不纳入排课':''].filter(Boolean)
    return `<section class="mapSource"><b>${esc(d.name)}　·　第 ${r.page} 页</b>${attrs.length?`<small>${attrs.join(' · ')}</small>`:''}
     <p>${esc(r.quote)}</p>${r.context?`<small>${esc(r.context)}</small>`:''}
-    ${btn('打开原页',`run('visit',{doc:'${r.doc}',page:${r.page}})`,'BookOpen','pill')}
+    ${btn('打开原页',`readSource({doc:'${r.doc}',page:${r.page}})`,'BookOpen','pill')}
     ${!d.paused&&!c.quiz?btn('讲这一点',`teachPoint('${r.doc}',${r.page},${r.line})`,'Play','pill'):''}</section>`
  }).join('')}${refs.length>count?btn('查看更多出处','topicDetail('+i+','+(count+20)+')','','pill'):''}`
  el.scrollTop=top

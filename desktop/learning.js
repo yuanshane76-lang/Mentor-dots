@@ -34,7 +34,7 @@ function questionCard(q){
  const graphs=q.plots?graphPair(q.plots,q.awaitingReason?null:q.id):''
  const buttons=q.plots&&!q.awaitingReason?'':choices
  const support=!q.awaitingReason&&canDiscuss&&q.stage&&!q.clarifying?'<small class="answerNudge">想先核对思路？在对话中写出第一步，或说「只是抄错了」。</small>':''
- let read=q.special?'专项练习 · 不占用课内复习时间':source?`<button class="link" onclick="run('visit',{doc:'${q.doc}',page:${q.page}})">${ico('BookOpen',16)}<span>${esc(source.name)} · 第 ${q.page} 页</span>${ico('ChevronRight',14)}</button>`:'原材料已移除'
+ let read=q.special?'专项练习 · 不占用课内复习时间':source?`<button class="link" onclick="readSource({doc:'${q.doc}',page:${q.page}})">${ico('BookOpen',16)}<span>${esc(source.name)} · 第 ${q.page} 页</span>${ico('ChevronRight',14)}</button>`:'原材料已移除'
  return `<div class="sheet tutorQ"><div class="minor">${ico(q.plots?'ChartSpline':'Pencil',16)}<b>${esc(title)}</b> · ${stage}${blank}${q.plots?iconBtn('放大图表','zoomQuestion()','Maximize2', '',16):''}</div>
  ${q.circumstance?'<small>'+esc(q.circumstance)+'</small>':''}
  <h3>${esc(q.q)}</h3>${line}${graphs}${helper}${buttons}${support}
@@ -91,7 +91,7 @@ function reviewSummary(ids){
  return rows.length?`<div class="card"><b>待复测 · ${rows.reduce((n,i)=>n+S.rooms[i].reviews.length*5,0)} 分钟</b>${rows.map(i=>btn(S.rooms[i].name+' · '+S.rooms[i].reviews.length+' 项',"selectRoom('"+i+"').then(mastery)")).join('')}<small>每项预留 5 分钟，排入课表前请确认。</small></div>`:''
 }
 function agenda(){
- dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page}))).join('')||'暂时没有待学任务。')
+ dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page,uid:t.uid}))).join('')||'暂时没有待学任务。')
 }
 async function askAI(){
  if(!S.model)return modelSettings()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline' 'unsafe-eval'; img-src data:;connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline' 'unsafe-eval'; img-src data:;frame-src 'self' about:;connect-src 'none'">
 <title>Mentor-dots · 我的老师</title>
 <style>/*IDENTITY_CSS*/
 /*CAMPUS_CSS*/
@@ -13,7 +13,8 @@
 /*BUILDER_CSS*/
 /*WORKSPACE_CSS*/
 /*QUICK_IMPORT_CSS*/
-/*PREP_CSS*/</style>
+/*PREP_CSS*/
+/*READER_CSS*/</style>
 </head>
 <body class="VIEW_MODE">
 <div id="app">
@@ -35,11 +36,23 @@
     <div id="stream"><div id="messages" class="content" aria-live="polite"></div></div>
     <footer><div class="content">
       <div class="compose">
+        <div id="sourceContext" hidden></div>
         <textarea aria-label="输入消息" id="msg" rows="1" maxlength="800" disabled placeholder="正在加载本机课程…"></textarea>
         <div id="tools"></div>
       </div>
     </div></footer>
   </main>
+  <section id="learningPane" aria-label="学习空间" hidden>
+    <div id="learningHeader">
+      <div id="learningTitle"></div>
+      <div id="learningActions"></div>
+    </div>
+    <div id="reader" hidden>
+      <div id="readerTools"></div>
+      <div id="readerPage" class="readerPage" tabindex="0" aria-label="课件正文"></div>
+    </div>
+    <iframe id="libraryFrame" title="材料与学习规划" hidden></iframe>
+  </section>
   <button id="veil" onclick="dismiss()" aria-label="关闭侧栏"></button>
   <section id="drawer" hidden aria-label="学习详情"></section>
 </div>
@@ -59,6 +72,7 @@ const icons=/*ICONS*/{};
 /*BUILDER_JS*/
 /*WORKSPACE_JS*/
 /*PREP_JS*/
+/*READER_JS*/
 </script>
 </body>
 </html>

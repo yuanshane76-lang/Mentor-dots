@@ -120,12 +120,9 @@ class Tour:
         pages=self.api._school.pages(self.js('c.ids[1]'))
         assert "Sample variance" in str(pages)
         self.run("run('visit',{doc:c.ids[1],page:1})")
-        self.win=self.api._windows["study"]
-        self.show(self.win)
-        self.wait("!!document.querySelector('#coachQ')")
-        self.wait("!!document.querySelector('#work img')||document.body.innerText.includes('Sample variance')")
+        self.wait("paneView==='reader'&&$('readerPage').textContent.includes('Sample variance')")
         self.shot("02-reading")
-        self.win=self.api._windows["main"]
+        self.js("closeLearningPane()")
         self.send("继续")
         self.shot("03-lesson")
         assert self.js("c.position.page===1&&c.position.i===0")

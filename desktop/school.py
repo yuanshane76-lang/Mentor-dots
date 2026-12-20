@@ -682,7 +682,17 @@ class School:
                 q=a["text"].strip()[:800];check(q,"请先输入消息")
                 if "draftVersion" in a:
                     check(a["draftVersion"]==c.get("draftVersion",0),"草稿在另一个窗口更新过，请重新核对。")
-                say(c,q,True)
+                if "readingPage" in a:
+                    source=a["readingPage"]
+                    doc,page=source["doc"],int(source["page"])
+                    check(k!="home" and not c["archive"] and doc in c["ids"] and doc in docs
+                          and not docs[doc]["paused"] and 0<page<=docs[doc]["count"],"该课件页已不可用于提问。")
+                    check(not c["quiz"],"请先答完或暂放手上的题，再问这页。")
+                    match=next((t for t in tasks(c,docs) if t["doc"]==doc and t["page"]==page),None)
+                    c["bookmark"]=dict(doc=doc,page=page,uid=match["uid"] if match else "")
+                    say(c,f"《{docs[doc]['name']}》第 {page} 页\n{q}",True)
+                else:
+                    say(c,q,True)
                 if c.get("draft","").strip()==q:
                     c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
                 k=conversation(s,docs,now,k,q,course_pages,graph_for)

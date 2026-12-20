@@ -49,6 +49,19 @@ body.studying #learn{margin-left:0}
 #learn .sheet .coachBox{border:1px solid #dedfe1;border-radius:16px;padding:8px;background:white}
 #learn #coachQ{border:0}
 #learn .blank h1{font-size:23px}
+body.embedded.studying .l-body{height:100vh;grid-template-columns:clamp(175px,24%,260px) minmax(0,1fr)}
+body.embedded.studying #learn .top{display:none}
+body.embedded #learn .work{padding:20px clamp(13px,3vw,55px) 38px}
+body.embedded:not(.studying) #side{display:none}
+body.embedded:not(.studying) header,body.embedded:not(.studying) #layout{margin-left:0}
+@media(max-width:650px){
+ body.embedded.studying #learn .l-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ body.embedded #learn .sources{max-height:38vh;padding:11px;border-right:0;border-bottom:1px solid var(--line)}
+ body.embedded #learn .drop{padding:6px;margin-bottom:6px}
+ body.embedded #learn .doc{padding:6px 9px}
+ body.embedded #learn .work{padding:13px}
+ body.embedded:not(.studying) #layout{display:block}
+}
 </style>
 <div id="dropMask">松开文件 · 在 Mentor-dots 生成学习规划</div>
 <div id="learn"><div class="top spread"><div class="row"><div class="logo"><!--MARK-->Mentor-dots</div><b>材料与学习规划</b></div><div class="row"><small id="libMode"></small><button onclick="openModelSettings()">模型设置</button><button onclick="closeLibrary()">交互实验</button></div></div>
@@ -59,9 +72,9 @@ let docs=[],current=null,loadBusy=false,chosen=null,mode="auto",pageNo=1,taskInd
 const titles={auto:"智能识别",overview:"论文速览",points:"逐点学习",exam:"考前自测",custom:"自定义目标"},brief={auto:"论文看主线，课件按页拆解。",overview:"问题、方法、证据和局限。公式只需理解用途。",points:"按页梳理定义、公式、图表和例题。",exam:"先独立回忆，再回看原页核对。",custom:"输入你的问题、重点或希望完成的任务。"}
 const apiLib=async(op,args={})=>{let r=await window.pywebview.api.library(op,args);if(r.error)throw Error(r.error);return r.value}
 const dateN=(iso,n)=>{let d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
-function closeLibrary(){document.body.classList.remove('studying');el('planNav').classList.remove('sel');el('courseHome').classList.add('sel');if(state)graph()}
+function closeLibrary(){document.body.classList.remove('studying');el('planNav')?.classList.remove('sel');el('courseHome')?.classList.add('sel');if(state)graph()}
 async function openLibrary(key=current?.id){
-document.body.classList.add('studying');el('courseHome').classList.remove('sel');el('planNav').classList.add('sel')
+document.body.classList.add('studying');el('courseHome')?.classList.remove('sel');el('planNav')?.classList.add('sel')
 void refreshModel()
 docs=await apiLib('list');current=docs.find(x=>x.id==key)||docs[0];drawDocs();drawPlan()
 }
@@ -71,9 +84,12 @@ function pickDoc(id){current=docs.find(d=>d.id===id);drawDocs();drawPlan()}
 function matDialog(title,content){el('modal').classList.add('materialDialog');dialog(title,content+'<p id="libError" class="l-status" role="status"></p>')}
 el('modal').addEventListener('close',()=>{el('modal').classList.remove('materialDialog');if(el('tokenIn'))el('tokenIn').value=''})
 function fail(e){if(el('libError'))el('libError').textContent=e.message;else toast(e.message)}
-window.addEventListener('dragover',e=>{if(!Array.from(e.dataTransfer.types).includes('Files'))return;e.preventDefault();if(!el('modal').open)el('dropMask').style.display='grid'})
+if(window!==parent)document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!el('modal').open)parent.closeLearningPane()
+})
+window.addEventListener('dragover',e=>{if(!document.body.classList.contains('studying')||!Array.from(e.dataTransfer.types).includes('Files'))return;e.preventDefault();if(!el('modal').open)el('dropMask').style.display='grid'})
 window.addEventListener('dragleave',e=>{if(!e.relatedTarget)el('dropMask').style.display='none'})
-window.addEventListener('drop',e=>{e.preventDefault();el('dropMask').style.display='none';if(el('modal').open)return;if(e.dataTransfer.files.length!=1)return toast('请一次选择一份材料');chooseDoc(e.dataTransfer.files[0])})
+window.addEventListener('drop',e=>{if(!document.body.classList.contains('studying'))return;e.preventDefault();el('dropMask').style.display='none';if(el('modal').open)return;if(e.dataTransfer.files.length!=1)return toast('请一次选择一份材料');chooseDoc(e.dataTransfer.files[0])})
 function chooseDoc(file){
 if(!file||loadBusy)return
 if(!/\.(pdf|pptx?)$/i.test(file.name)||file.size>104857600)return toast('请选择不超过 100 MB 的 PDF、PPT 或 PPTX。')
@@ -161,6 +177,8 @@ let navigation=0
 async function learnTask(i,n){
 const d=current,t=d.tasks[i],num=n||t.page, ticket=++navigation
 try{
+if(window!==parent&&await parent.openMaterialPage(d.id,num,
+    !t.done&&!d.paused?{uid:t.uid,page:t.page}:null))return
 const r=await apiLib('source',{id:d.id,page:num})
 if(current!==d||ticket!==navigation)return
 pageNo=num;taskIndex=i
@@ -179,7 +197,10 @@ const out=el('coachA'),doc=current,page=pageNo,question=el('coachQ').value.trim(
 if(!question){out.textContent='请先输入问题。';return}
 b.disabled=true
 try{
-if(pywebview.api.desk){
+if(window!==parent){
+ const opened=await parent.askFromWorkspace(doc.id,page,question)
+ if(opened){el('coachQ').value='';return}
+}else if(pywebview.api.desk){
 const r=await pywebview.api.desk('pageChat',{doc:doc.id,page,question})
 if(r.error)throw Error(r.error)
 if(r.assigned){out.textContent='已交给本学科老师，请在私聊中继续。';return}

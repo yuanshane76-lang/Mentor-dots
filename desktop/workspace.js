@@ -277,7 +277,8 @@ function folioReview(index,point){
  const v=folioData.courses[index]
  return run('reviewPoint',{k:v.k,concept:v.points[point].name})
 }
-function folioSource(i,j){
+async function folioSource(i,j){
  const v=folioData.courses[folioIndex], ref=v.points[i].refs[j]
- return run('visit',{k:v.k,doc:ref.doc,page:ref.page})
+ if(k!==v.k)await selectRoom(v.k)
+ if(k===v.k)return readSource({doc:ref.doc,page:ref.page})
 }

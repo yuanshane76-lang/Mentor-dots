@@ -46,6 +46,7 @@ async function run(op,a={},close=true){
   if(n!==tag)return
   if(close)$('modal').close()
   if(k!==r.selected){
+   closeLearningPane(false);attachedPage=null
    k=r.selected;syncComposer(r.rooms[k],true)
    dismiss()
   }
@@ -53,6 +54,10 @@ async function run(op,a={},close=true){
   if(op==='answer'&&a.id)discardAnswer(a.id)
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
   S=r;paint(true)
+  if(op==='archive'&&c.archive)closeLearningPane()
+  if(op==='visit')void readSource({...a,task:r.readingTask})
+  if(op==='lab')void showWorkspace('lab')
+  if(op==='open'&&a.mode==='study')void showWorkspace('library')
   if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
   if(op==='sample')info('正在打开独立示例课…')
  }finally{
@@ -126,7 +131,7 @@ function head(){
  const switchSize=iconBtn(mini?'打开主窗口':'打开私聊小窗',"run('open',{mode:'"+(mini?'main':'mini')+"'})",'Expand')
  $('top').innerHTML=iconBtn('展开老师列表','fold()','PanelLeft','show',19)+
   `<button class="name" onclick="togglePanel('profile')" title="老师资料">${av(k,38)}<strong>${esc(name)}</strong><span>${esc(role)}</span>${ico('ChevronDown',15)}</button>${blank}
-  <button class="plain" onclick="togglePanel('${home?'plan':'docs'}')" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
+  <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
  if(S.sample){
@@ -134,6 +139,7 @@ function head(){
   document.body.classList.add('sampling')
  }
  $('msg').disabled=false;$('msg').placeholder='发消息给'+name+'…'
+ paintAttachedPage()
  $('tools').innerHTML=iconBtn(home?'创建学科老师':'课件与跟课',home?'enroll()':"togglePanel('docs')",'Plus','',21)+
  `<button class="plain" onclick="${home?'planMenu()':'learnMenu()'}">${ico(home?'ListChecks':'BookOpen',16)}${home?'学习安排':'引导学习'}${ico('ChevronDown',14)}</button>
  ${home?'':btn('小测','practice()','Pencil','plain')}${blank}<small id="modeStatus" role="status"></small>${iconBtn('发送','send()','ArrowUp','send',21)}`
@@ -280,7 +286,9 @@ async function send(){
  try{
   if(!(await flushDraft()))return
   $('msg').readOnly=true
-  await run('chat',{text:q,draftVersion:baseVersion})
+  const readingPage=attachedPage?.room===k?attachedPage:null
+  await run('chat',{text:q,draftVersion:baseVersion,...(readingPage?{readingPage}:{})})
+  if(readingPage&&!$('msg').value.trim())clearAttachedPage()
  }finally{busy=false;$('msg').readOnly=false;status()}
 }
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();send()}}
@@ -292,7 +300,7 @@ $('cancel').innerHTML=ico('X')
 $('barActions').innerHTML=iconBtn('创建学科老师','enroll()','Pencil')+iconBtn('切换老师列表','fold()','PanelLeft')
 document.addEventListener('keydown',e=>{
  if($('modal').open)return
- if(e.key==='Escape')dismiss()
+ if(e.key==='Escape'){if(paneView)closeLearningPane();else dismiss()}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
   e.preventDefault();dismiss();$('app').classList.remove('fold')
   if(innerWidth<=760)$('app').classList.add('mobile')

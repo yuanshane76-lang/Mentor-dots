@@ -24,8 +24,13 @@ async function saveCourse(open){
  if(open||preview)await courseMap()
  if(preview)await openBuilder()
 }
-function pick(id){dialog('定位到课件页',field(esc(S.docs[id].name)+' · 共 '+S.docs[id].count+' 页','pn',c.next?.doc==id?c.next.page:1,'number')+btn('切换到这一页',"run('select',{doc:'"+id+"',page:+$('pn').value})",'Check','p')+btn('打开阅读',"run('visit',{doc:'"+id+"',page:+$('pn').value})",'BookOpen'))}
-function read(){if(c.next)return run('visit',c.next);if(c.ids.find(i=>S.docs[i]))pick(c.ids.find(i=>S.docs[i]));else enroll(true)}
+function pick(id){dialog('定位到课件页',field(esc(S.docs[id].name)+' · 共 '+S.docs[id].count+' 页','pn',c.next?.doc==id?c.next.page:1,'number')+btn('切换到这一页',"run('select',{doc:'"+id+"',page:+$('pn').value})",'Check','p')+btn('打开阅读',"readSource({doc:'"+id+"',page:+$('pn').value})",'BookOpen'))}
+function read(){
+ if(c.next)return readSource(c.next)
+ const doc=c.ids.find(id=>S.docs[id])
+ if(doc)return readSource({doc,page:1})
+ enroll(true)
+}
 function more(){dialog('会话管理',btn('学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('模型设置','modelSettings()','SlidersHorizontal')+btn('修改称呼和头像','editTeacher()','Pencil')+btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen')+(k=='home'?'':btn('学习档案','profile()')+btn('考试节点','course()')+btn('跟我看窗口','follow()')+btn('知识点与复习','mastery()'))+btn(c.mute?'恢复老师消息':'静音这位老师',"run('mute')")+btn(S.silent==S.today?'恢复今日通知':'今天别催',"run('quiet')")+(k!='home'?btn('20 分钟后再提醒我',"run('later')")+btn('作答记录','evidence()')+btn(c.archive?'恢复课程':'归档课程',"run('archive')"):'')+btn('桌面与提醒','prefs()')+btn('清除本会话和作答记录',"if(confirm('清除本会话的消息、草稿、学习档案、作答及该科交互实验记录？保留课程材料和考试日期。'))run('clear')"))}
 
 function prefs(){

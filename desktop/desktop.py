@@ -60,22 +60,16 @@ class Desktop(Studio):
                 self._school.call("labResult",dict(k=k,ref=ref,row=row))
             return dict(row,localOnly=True)
 
+    def workspace_page(self):
+        return page().replace('<body class="hideTeam">','<body class="hideTeam embedded">',1).replace(
+            "</body>", "<script>window.pywebview=parent.pywebview</script></body>",1)
+
     def _open(self,mode,k=None,target=None):
-        if mode=="lab":
-            w=self._windows["study"]
-            w.events.loaded.wait(12)
-            w.show();w.restore()
-            w.evaluate_js("closeLibrary();void act('load')")
-            return
         window=self._windows[mode]
         window.events.loaded.wait(12)
         window.show()
         window.restore()
-        if mode=="study":
-            if target:
-                window.evaluate_js("void openLibrary("+json.dumps(target["doc"])+").then(()=>learnTask("+str(int(target["index"]))+","+str(int(target["page"]))+"))")
-            else:window.evaluate_js("void openLibrary()")
-        elif target=="modelSettings":
+        if target=="modelSettings":
             window.evaluate_js("void modelSettings()")
         else:window.evaluate_js("void selectRoom("+json.dumps(k or self._last)+")")
 
@@ -189,13 +183,15 @@ class Desktop(Studio):
                 else:self._watch.paused=not self._watch.paused
                 self._update_bar()
                 op="get"
-            if op=="open":
-                if a["mode"] in ("main","mini","study"):spawn(self._open,a["mode"],k)
-                op="get"
             if op=="visit":
-                doc=self._library.get(a["doc"])
-                index=next((i for i,t in enumerate(doc["tasks"]) if t["page"]==a["page"] and not t["done"]),next((i for i,t in enumerate(doc["tasks"]) if t["page"]==a["page"]),0))
-                a["index"]=index
+                material=self._library.get(a.get("doc"))
+                reading_task=next((t for t in (material or {}).get("tasks",[])
+                                   if t["page"]==a.get("page") and not t["done"]
+                                   and ("uid" not in a or t["uid"]==a["uid"])),None)
+            if op=="open":
+                if a["mode"] in ("main","mini"):spawn(self._open,a["mode"],k)
+                elif a["mode"]!="study":raise ValueError("找不到此页面。")
+                op="get"
             if op=="pageChat":
                 state=self._school.call()
                 owner=next((i for i,r in state["rooms"].items() if a["doc"] in r["ids"] and not r["archive"]),None)
@@ -212,7 +208,6 @@ class Desktop(Studio):
                 if teaching.bank.detect(" ".join(lines))!="branch":raise ValueError("请选择黄金分割或单峰函数所在页。")
                 with self._lab_lock:
                     self._lab=(k,ref,Studio(self._home/"labs"/k,False))
-                if hasattr(self,"_windows"):spawn(self._open,"lab",k)
                 op="get"
             if op in ("stepPreview","stepCoach"):
                 def current():return self._school.call("get",dict(k=k))["rooms"][k]
@@ -272,16 +267,12 @@ class Desktop(Studio):
                     state=self._school.call(op,a)
                     if self._lab and self._lab[0]==k:
                         self._lab=None
-                        if hasattr(self,"_windows"):
-                            self._windows["study"].hide()
-                            self._windows["study"].evaluate_js("void act('load')")
                 with self._grants_lock:self._grants.clear()
             else:state=self._school.call(op,a)
             if quick and a["cloud"]:
                 owner=state["selected"]
                 spawn(self._teacher.run,owner,state["rooms"][owner],route)
             if op!="get":self._last=state["selected"]
-            if op=="visit":spawn(self._open,"study",k,a)
             self._cfg=state["settings"]
             state["sample"]=self._sample
             if getattr(sys,"frozen",False) and not self._sample:
@@ -290,6 +281,8 @@ class Desktop(Studio):
                     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as reg:
                         state["startup"]=winreg.QueryValueEx(reg,"MentorTeachers")[0]=='"'+sys.executable+'" --tray'
                 except OSError:state["startup"]=False
+            if op=="visit" and reading_task and not material["paused"]:
+                state["readingTask"]={"uid":reading_task["uid"],"page":reading_task["page"]}
             status=self.model_status()
             state.update(watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),
                          model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"])
@@ -453,9 +446,9 @@ class Desktop(Studio):
     def launch(self,ready=None):
         template=app.ui_template("campus.html")
         self._windows={}
-        for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670),("study","Mentor-dots · 学习空间",1280,820)]:
-            window=webview.create_window(title+(" · 示例" if self._sample else ""),html=page() if key=="study" else template.replace("VIEW_MODE",key),
-                js_api=self,width=w,height=h,min_size=(380,480) if key=="mini" else (800,610) if key=="main" else (960,660),
+        for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670)]:
+            window=webview.create_window(title+(" · 示例" if self._sample else ""),html=template.replace("VIEW_MODE",key),
+                js_api=self,width=w,height=h,min_size=(380,480) if key=="mini" else (800,610),
                 hidden=key!="main" or bool(ready) or "--tray" in sys.argv,text_select=True,background_color="#FFFFFF")
             self._windows[key]=window
             window.events.closing+=self._closing
@@ -489,7 +482,7 @@ def verify(api):
         result.append(locate(txt,[["黄金分割法与区间缩小的条件"]])==1)
         result.append(win.evaluate_js("!!document.querySelector('.hero') && !!document.querySelector('#roster .face')"))
         result.append(api._windows["mini"].evaluate_js("!!document.querySelector('#top .face')"))
-        result.append(api._windows["study"].evaluate_js("!!document.querySelector('#brand .logo') && !!document.querySelector('#chart svg')"))
+        result.append(win.evaluate_js("!!document.querySelector('#learningPane iframe[title]')"))
         result.append(bool(api._tray))
         result.append(api._shortcut)
         if "冲突" in api._shortcut:

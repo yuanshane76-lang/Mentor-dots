@@ -80,15 +80,14 @@ def smoke(api):
         assert mini.evaluate_js("c.skills[0].level===3")
         mini.evaluate_js("void selectRoom('home')")
         time.sleep(.6)
-        study=api._windows["study"]
-        show(study)
         mini.evaluate_js("agenda();Array.from($('form').querySelectorAll('button')).find(b=>b.textContent.includes('开始学习')).click()")
         for _ in range(90):
-            if study.evaluate_js("!!el('coachQ')"):break
+            if mini.evaluate_js("paneView==='reader' && !!$('readerPage').querySelector('.sourceText')"):break
             time.sleep(.15)
-        assert study.evaluate_js("!!el('coachQ')")
-        shot(study,'reading')
-        study.evaluate_js("document.querySelector('#work .primary').click()")
+        assert mini.evaluate_js("paneView==='reader' && !!$('readerPage').querySelector('.sourceText')")
+        shot(mini,'reading')
+        mini.evaluate_js("Array.from($('readerTools').querySelectorAll('button')).find(b=>b.textContent==='完成本项').click()")
+        mini.evaluate_js("closeLearningPane()")
         wait("S.plan.length===11")
         print("Study task completed and timetable synchronized",flush=True)
         print(js("[S.shortcut,S.background,document.body.scrollWidth,innerWidth]"),flush=True)
@@ -123,19 +122,13 @@ def smoke(api):
         wait("k==='home' && !!S.proposal && !pending")
         js("void run('reject',{id:S.proposal.id})")
         wait("S.version===1 && !S.proposal")
-        study.restore()
-        study.evaluate_js("void openLibrary()")
-        for _ in range(90):
-            if study.evaluate_js("!!document.querySelector('.planhero')"):break
-            time.sleep(.1)
-        assert study.evaluate_js("!!document.querySelector('.planhero')")
-        shot(study,'library')
-        study.evaluate_js("closeLibrary();void act('load')")
-        time.sleep(.7)
-        assert study.evaluate_js("!!el('chart') && !!document.querySelector('.av .face')")
-        assert study.evaluate_js("document.querySelector('#brand .logo').textContent.trim()==='Mentor-dots'")
-        assert study.evaluate_js("document.querySelector('#brand .logo').getBoundingClientRect().right<=el('side').getBoundingClientRect().right")
-        shot(study,'lab')
+        js("void showWorkspace('library')")
+        wait("paneView==='library' && !!$('libraryFrame').contentDocument?.querySelector('.planhero')")
+        shot(w,'library')
+        js("void showWorkspace('lab')")
+        wait("paneView==='lab' && !!$('libraryFrame').contentDocument?.querySelector('#chart svg')")
+        assert js("!!$('libraryFrame').contentDocument.querySelector('.av .face')")
+        shot(w,'lab')
         print("Charts, identity, search, drafts, rejection, reading and lab passed",flush=True)
         print("PASS",flush=True);done.append(1)
     except Exception:
