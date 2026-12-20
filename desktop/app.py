@@ -440,6 +440,7 @@ def ui_template(filename):
         "/*IDENTITY_JS*/": "identity.js",
         "/*CAMPUS_CSS*/": "campus.css",
         "/*CAMPUS_JS*/": "campus.js",
+        "/*LESSON_VIEW*/": "lesson_view.js",
         "/*RETURN_JS*/": "return.js",
         "/*RETURN_CSS*/": "return.css",
         "/*PEDAGOGY*/": "pedagogy.css",
@@ -458,6 +459,9 @@ def ui_template(filename):
         "/*SYLLABUS_CSS*/": "syllabus.css",
     }
     html = (ROOT / filename).read_text(encoding="utf8")
+    katex = ROOT / "tutor-agent/node_modules/katex/dist/katex.min.js"
+    if "/*KATEX*/" in html and katex.is_file():
+        html = html.replace("/*KATEX*/",katex.read_text(encoding="utf8"))
     for marker, resource in assets.items():
         if marker in html:
             html = html.replace(marker, (ROOT / resource).read_text(encoding="utf8").strip())

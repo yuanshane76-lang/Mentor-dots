@@ -146,10 +146,24 @@ def exercise(api, output):
     js("$('teachersEnabled').checked=true;$('saveModel').click()")
     wait("S.teachers && !$('saveModel').disabled")
     js("$('modal').close()")
-    with patch.object(api._bots.worker,"ask",return_value=dict(reply="先看只做一步的例子，再回到当前页。")) as explanation:
+    packet=dict(reply=r"先看只做一步的例子。**第一步** \(x_1=0\) <script>bad()</script>",
+                actions={"show_steps":dict(title="试探点",steps=["先选左端","再比较右端"])},
+                tools=["show_steps"],usage=dict(input=100,output=20,calls=1))
+    with patch.object(api._bots.worker,"ask",return_value=packet) as explanation:
         js("Array.from(document.querySelectorAll('.stepActions button')).find(b=>b.textContent==='没看懂').click()")
         wait("!pending && c.messages.at(-1)?.botReply && !$('modal').open")
         assert explanation.call_count==1 and "先看只做一步的例子" in js("c.messages.at(-1).text")
+        assert js("!!document.querySelector('.bodyText math') && !!document.querySelector('.bodyText strong') && !document.querySelector('.bodyText script')")
+        assert js("document.querySelector('.stepFrame:not([hidden])').textContent")=="先选左端"
+        js("document.querySelector('.stepDemo button:last-child').click()")
+        assert js("document.querySelector('.stepFrame:not([hidden])').textContent")=="再比较右端"
+        js("void openPortrait(k)")
+        wait("!!document.querySelector('.studyNote')")
+        js("document.querySelector('.studyNote').open=true;$('note-0').value='需要换一个例子';void reviseNote(0,false)")
+        wait("document.querySelector('.studyNote summary')?.textContent.includes('本人修订')")
+        js("void reviseNote(0,true)")
+        wait("!!$('folioPage')&&!document.querySelector('.studyNote')")
+        js("$('modal').close()")
 
 
 def main():

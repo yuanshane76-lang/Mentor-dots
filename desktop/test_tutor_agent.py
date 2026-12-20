@@ -197,6 +197,86 @@ class TutorAgentTest(unittest.TestCase):
             self.assertEqual(worker.call_count,2)
             self.assertIn("本机提醒",self.call("get")["messages"][-1]["reason"])
 
+    def test_notes_survive_six_turn_window_and_can_be_revised_or_forgotten(self):
+        self.enable()
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="换个例子。")) as ask:
+            self.call("chat",text="没有看懂变量的自由状态")
+            for _ in range(7):
+                self.call("chat",text="举另一种例子")
+            self.assertNotIn("自由状态",str(ask.call_args.args[1]["history"]))
+        self.reopen()
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="再做一个判断。")) as ask:
+            self.call("chat",text="我之前卡在哪里？")
+            self.assertIn("自由状态",str(ask.call_args.args[1]["lesson"]))
+            def notes():return self.api.desk("portrait",{})["courses"][0]["notes"]
+            row=notes()[0]
+            self.call("reviseNote",id=row["id"],text="手动纠正的学习困难")
+            self.assertIn("error",self.api.desk("reviseNote",dict(k=self.k,id=row["id"],text="")))
+            self.call("chat",text="再来")
+            packet=ask.call_args.args[1]
+            self.assertIn("手动纠正",str(packet["lesson"]))
+            self.assertNotIn("自由状态",str(packet))
+            self.call("reviseNote",id=notes()[0]["id"],text="")
+            self.assertFalse(notes())
+            r=self.call("chat",text="继续吧")
+            self.assertNotIn("手动纠正",str(ask.call_args.args[1]))
+            self.assertFalse(r["proof"])
+
+    def test_unresolved_followup_due_once_after_restart(self):
+        self.enable()
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="换一个比喻。")):
+            for _ in range(2):
+                self.call("lesson",text="没看懂")
+        self.reopen()
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="可以试试昨天的问题吗？")) as worker:
+            self.api._bots.tick()
+            worker.assert_not_called()
+            self.api._school.simulated_time+=timedelta(days=1,hours=8)
+            self.api._bots.tick()
+            self.api._school.simulated_time+=timedelta(minutes=6)
+            self.api._bots.tick()
+            self.assertEqual(worker.call_count,1)
+            self.assertEqual(worker.call_args.args[1]["lesson"]["后台事件"]["原因"],"未解卡点")
+            self.assertFalse(self.call("get")["proof"])
+
+    def test_no_followup_after_self_report_or_forgetting_note(self):
+        self.enable()
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="再看这个例子。")) as worker:
+            for forget in (False,True):
+                for _ in range(2):
+                    self.call("lesson",text="没听懂")
+                if forget:
+                    note=self.api.desk("portrait",{})["courses"][0]["notes"][0]
+                    self.call("reviseNote",id=note["id"],text="")
+                else:
+                    self.call("chat",text="我懂了")
+                worker.reset_mock()
+                self.api._school.simulated_time=(self.api._school.simulated_time+timedelta(days=1)).replace(hour=20)
+                self.api._bots.tick()
+                worker.assert_not_called()
+                self.assertFalse(self.call("get")["proof"])
+
+    def test_prerequisite_search_prioritizes_verified_edges_and_bounds_sources(self):
+        from lesson_memory import related_sources
+        docs={key:dict(name=key,paused=False) for key in "abcde"}
+        c=dict(ids=list(docs),excluded=["e"])
+        docs["d"]["paused"]=True
+        graph=dict(nodes=[dict(id=key,label="基础",refs=[dict(doc=key,page=1,quote="自由变量")])
+                          for key in docs],edges=[dict(before="c",after="a")])
+        rows=related_sources(c,docs,graph,dict(doc="a",page=1),"自由变量","还没看懂")
+        self.assertEqual([(r["doc"],r["kind"]) for r in rows],[("c","先修"),("b","相关")])
+
+    def test_steps_have_no_grade_and_invalid_or_excess_steps_are_rejected(self):
+        self.enable()
+        demo=dict(title="决策",steps=["从未定开始","确定第一项"])
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="试试",actions=dict(show_steps=demo))):
+            r=self.call("lesson")
+            self.assertEqual(r["messages"][-1]["demo"],demo)
+            self.assertFalse(r["proof"])
+            for bad in [[],["只有一步"],["太长"]*7,[{},1]]:
+                demo["steps"]=bad
+                self.assertIn("error",self.api.desk("lesson",dict(k=self.k,text="没看懂")))
+
     def test_reject_invalid_effect_or_stale_commit(self):
         self.enable()
         with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="已确认",actions=dict(approve={}))):
@@ -213,6 +293,7 @@ class TutorAgentTest(unittest.TestCase):
     def test_pi_tools_and_concurrent_teachers_over_openai_stream(self):
         requests=[]
         concurrent=Barrier(3)
+        revisions=[]
         class Provider(BaseHTTPRequestHandler):
             def log_message(self,*args):
                 pass
@@ -225,7 +306,10 @@ class TutorAgentTest(unittest.TestCase):
                 tag=next((s for s in ("并行测试一","并行测试二","并行测试三") if s in str(payload["messages"][-1])),"")
                 if tag:
                     concurrent.wait(timeout=8)
-                if len(requests)==1:
+                if revisions:
+                    delta={"role":"assistant","content":revisions.pop(0)}
+                    reason="stop"
+                elif len(requests)==1:
                     delta={"role":"assistant","tool_calls":[{
                         "index":0,"id":"call_context","type":"function",
                         "function":{"name":"read_study_context","arguments":'{"section":"learning_evidence"}'}
@@ -275,6 +359,18 @@ class TutorAgentTest(unittest.TestCase):
                 self.assertNotIn("error",result)
                 self.assertTrue(result["rooms"][k]["messages"][-1]["text"].endswith("并行测试"+tag))
             self.assertEqual(pid,self.api._bots.worker.process.pid)
+
+        for op,args,invalid,valid in [
+            ("quiz",{},"(1) 先填哪个位置？(2) 为什么？","填完左边一格后还有几个空位？"),
+            ("chat",{"text":"先提示我"},"所以答案是两个。","先看看哪个格子已经有决定了？"),
+            ("chat",{"text":"请协调一下时间"},"等班主任确认。","调课要由你本人确认。")]:
+            revisions.extend([invalid,valid])
+            r=self.call(op,**args)
+            self.assertFalse(revisions)
+            msg=r["messages"][-1]
+            self.assertIn(valid,msg["text"])
+            self.assertEqual(msg["usage"]["calls"],2)
+            self.assertNotIn(invalid,str(r["messages"]))
 
 
 if __name__=="__main__":

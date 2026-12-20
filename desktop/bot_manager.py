@@ -15,9 +15,22 @@ class BotManager:
         self.worker = PiWorker()
         self.lanes = defaultdict(threading.Lock)
         self.limit = threading.BoundedSemaphore(3)
+        self.activity = {}
 
     def close(self):
         self.worker.close()
+
+    def _stage(self, k, label):
+        self.activity[k] = {
+            "read_study_context:learning_evidence":"正在核对过往作答",
+            "read_study_context:related_materials":"正在对照其他课件",
+            "read_study_context:knowledge_network":"正在查找先修知识",
+            "read_study_context:previous_page":"正在翻阅前一页",
+            "load_skill":"正在调整讲法", "remember_focus":"正在整理学习记录",
+            "show_steps":"正在整理分步演示","start_practice":"正在准备练习","contact_homeroom":"正在联系班主任",
+            "ask_subject":"正在安排老师跟进", "propose_plan":"正在拟定安排",
+            "schedule_followup":"正在安排回访"
+        }.get(label,"正在组织回复")
 
     def run(self, op, args):
         app = self.app
@@ -35,13 +48,18 @@ class BotManager:
             if op=="quiz" and args.get("topic"):
                 return school.call(op, args, now)
             context = school.call(op, args, now, agent=turn)
+            if context=={} and op=="_deliver":
+                return None
             if context is None:
                 return school.call(op, args, now)
             try:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("老师设置已更改，请刷新。")
+                self.activity[k] = "正在核对各科进度" if k=="home" else "正在结合课件和学习记录备课"
                 packet = self.worker.ask(connection, context,
-                                         current=lambda: app._version == revision and not app._quitting)
+                                         current=lambda: app._version == revision and not app._quitting,
+                                         progress=lambda label: self._stage(k, label.split(":")[0] if label.startswith("load_skill:") else label))
+                turn.update(tools=packet.get("tools",[]),usage=packet.get("usage",{}))
                 effects = validate(packet, context["actions"])
                 reply = packet["reply"].strip()[:4200]
                 if not reply or (reply == "NO_REPLY" and not turn.get("event")):
@@ -52,6 +70,8 @@ class BotManager:
                 if op not in ("_deliver", "answer", "hint", "reveal") and not turn.get("graded"):
                     raise
                 turn.update(reply="", effects={}, failure=str(exc))
+            finally:
+                self.activity.pop(k,None)
             with app._lock:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("老师设置已更改，本次回复未写入。")

@@ -12,6 +12,7 @@ from materials import check
 import teaching as tutor
 import faculty
 import tutor_agent as bots
+import lesson_memory
 import syllabus
 import study_route
 import preparation
@@ -355,6 +356,15 @@ def dispatch(s, docs, now, focused):
     inbox=s.setdefault("botInbox",[])
     rooms=s["rooms"]
     def valid(job):
+        if job.get("noteId"):
+            c=rooms.get(job["k"])
+            if not c or not lesson_memory.still_needed(c,docs,job):
+                return False
+        if job.get("opening"):
+            c=rooms.get(job["k"])
+            if (not c or c.get("preparation",{}).get("id")!=job["opening"]
+                    or c["learning"].get("position") or c["quiz"] or c.get("started")):
+                return False
         return (job["version"]==s["version"] and (job.get("due",job["at"])[:10]>=today) and
                 all(i in rooms and not rooms[i]["archive"] for i in (job["k"],job["from"]) if i!="clock"))
     inbox[:]=[job for job in inbox if valid(job)]
@@ -395,6 +405,15 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
     memory=c.setdefault("bot",{})
     home=k=="home"
     action=""
+    if not home:
+        note=lesson_memory.retain(c,ref,docs,now,agent)
+        if (note and agent.get("stuck") and not c["quiz"] and s["settings"]["enabled"] and not c["mute"]
+                and (c["learning"].get("position") or {}).get("scaffold",0)>=2
+                and "schedule_followup" not in effects
+                and not any(j["k"]==k and j.get("due") and not j.get("noteId") for j in s.get("botInbox",[]))):
+            tomorrow=(now+timedelta(days=1)).date().isoformat()+"T"+s["settings"]["start"]
+            if not c["exam"] or c["exam"]>tomorrow:
+                queue_bot(s,k,k,"未解卡点",now,due=tomorrow,noteId=note["id"],proofCount=len(c["proof"]))
     if agent["op"]=="quiz":
         memory["exercise"]=reply[:1400]
     elif agent["op"] in ("startPrepared","teachPoint","lesson") or "start_practice" in effects:
@@ -437,6 +456,9 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
         reason="已请班主任协调 · 课表未改动"
     if "ask_subject" in effects:
         reason="已委托"+s["rooms"][effects["ask_subject"]["course"]]["name"]+"老师跟进"
+    if any(j.get("noteId") and j["k"]==k for j in s.get("botInbox",[])) and agent.get("stuck"):
+        reason+=" · " if reason else ""
+        reason+="明天再看看这个卡点"
     if "schedule_followup" in effects:
         reason=(reason+" · " if reason else "")+due.strftime("%m-%d %H:%M")+" 跟进"
     if job:
@@ -448,7 +470,17 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
         prefix=f'{docs[ref["doc"]]["name"]} · 第 {ref["page"]} 页\n\n' if lesson else ""
         say(c,prefix+reply,action=action,reason=reason)
         if lesson:c["messages"][-1].update(lessonStep=True)
-    c["messages"][-1]["botReply"]=True
+    message=c["messages"][-1]
+    message["botReply"]=True
+    if "show_steps" in effects:
+        message["demo"]=effects["show_steps"]
+    message["tools"]=agent.get("tools",[])
+    message["usage"]=agent.get("usage",{})
+    if ref and not home:
+        sources=agent.get("sources",[]) if "read_study_context:related_materials" in message["tools"] else agent.get("shownSources",[])
+        if sources:
+            message["references"]=[{field:r[field] for field in ("doc","page","kind")} for r in sources]
+            message["resumePage"]=dict(doc=ref["doc"],page=ref["page"])
     return alert
 
 
@@ -577,6 +609,7 @@ class School:
                     agent["stamp"]=stamp
                 else:
                     check(stamp==agent["stamp"],"课程、作答或日程刚刚更新，请从当前进度重试。")
+                agent["stuck"]=bool(op in ("chat","lesson") and re.search(tutor.STUCK,agent["question"]))
                 c["_agentTeaching"]=True
             if op in ("draft","chat","other"):
                 # Old courses and surviving documents after removal may not have
@@ -626,10 +659,18 @@ class School:
                 text={"ready":"教学计划已制定","local":"已按课件制定学习计划",
                       "failed":"已改用本地教学计划","stopped":"已停止在线备课"}[phase]
                 preparation.status_text(c,text)
+                if (phase=="ready" and a.get("invite") and not c["learning"]["position"] and not c["quiz"]
+                        and not c["mute"] and s["settings"]["enabled"]):
+                    queue_bot(s,k,k,"首课邀请",now,opening=prep["id"])
             if op=="portrait":
                 from portrait import build_portrait
                 return build_portrait(s,docs,now,graph_for)
-            if op=="_dispatch":
+            if op=="reviseNote":
+                check(k!="home" and not c["archive"],"请选择在学课程。")
+                lesson_memory.correct(c,a,now)
+                s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
+                    j["k"]==k and (j.get("noteId")==a["id"] or (j["from"]==k and j["reason"]=="未解卡点")))]
+            elif op=="_dispatch":
                 result=dispatch(s,docs,now,a.get("focused"))
             elif op=="_deliver" and agent:
                 job=next((j for j in s.get("botInbox",[]) if j["id"]==a["id"] and j["k"]==k),None)
@@ -639,6 +680,19 @@ class School:
                 agent.update(job=job,focused=a["focused"],handoff=source!="clock",
                              event={"来源":teacher_label(rooms[source]) if source in rooms else "到期检查",
                                     "原因":job["reason"],"依据":job.get("hint","")})
+                if job.get("noteId"):
+                    check(lesson_memory.still_needed(c,docs,job),"卡点已有变化。")
+                    agent["event"]["任务"]="核对这次困难是否已有进展，未解决时简短邀请学生试一个不同的例子。已解决则 NO_REPLY。"
+                if job.get("opening"):
+                    rows=s["proposal"]["plan"] if s["proposal"] else live(s,docs,now)
+                    opening=self._opening(k,c,rows,docs,graph_for)
+                    if (not opening or opening.get("review") or opening.get("missing") or
+                            job["opening"]!=c.get("preparation",{}).get("id")):
+                        s["botInbox"].remove(job)
+                        return {}
+                    agent["invitation"]=opening
+                    agent["event"]["任务"]="结合首个知识点提出一个具体的生活问题，简短说明学它的用处并邀请开始。不要替学生推进进度。"
+                    agent["event"]["开场小点"]=opening["line"]
                 if type(job.get("minutes")) is int:
                     agent["availability"]=dict(kind="plan",minutes=job["minutes"],slots=job["slots"])
                     agent["event"]["今天可用分钟"]=job["minutes"]
@@ -878,6 +932,8 @@ class School:
                         if re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(tutor.STUCK,q):
                             l=c["learning"]
                             tutor.event(l,"understood",l["state"]["last_concept"] or "自报理解",now)
+                            s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
+                                j["k"]==k and j["from"]==k and j["reason"]=="未解卡点")]
                         elif c["quiz"]:
                             agent["graded"]=True
                             tutor.handle(c,docs,course_pages,ref,"chat",{"text":q},now)
@@ -953,7 +1009,7 @@ class School:
                     if agent["preview"]:
                         db.rollback()
                         return None
-                ref=current_page(c,docs)
+                ref=agent.get("invitation") or current_page(c,docs)
                 if agent["preview"]:
                     if recent:agent["feedback"]="\n".join(m["text"] for m in recent)[-1000:]
                     context=bots.build(s,k,docs,now,course_pages,graph_for(k,c),ref,teacher_label(c),agent)

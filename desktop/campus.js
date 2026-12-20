@@ -39,6 +39,14 @@ async function run(op,a={},close=true){
  if(pending)throw Error('上一项操作正在处理，请稍候。')
  pending=op
  const n=++tag, notify=setTimeout(status,180)
+ const activity=lessonOnline()&&['chat','lesson','startPrepared','teachPoint','reflect','quiz','hint','answer','reveal'].includes(op)?
+  setInterval(async()=>{
+   if(n!==tag||!pending)return
+   try{
+    const active=await rpc('teacherActivity')
+    if(n===tag&&pending&&active[k]&&$('modeStatus'))$('modeStatus').textContent=active[k]+'…'
+   }catch{}
+  },500):null
  try{
   if(!await flushAnswer())return
   if(op==='answer'&&a.typed!=null&&answerEditor?.id===a.id)a.inputRevision=answerEditor.revision
@@ -62,7 +70,7 @@ async function run(op,a={},close=true){
   if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
   if(op==='sample')info('正在打开独立示例课…')
  }finally{
-  clearTimeout(notify);pending='';status()
+  clearInterval(activity);clearTimeout(notify);pending='';status()
  }
 }
 async function selectRoom(id){
@@ -70,7 +78,7 @@ async function selectRoom(id){
  dismiss();$('search').value=''
  await run('seen',{k:id});($('blank')||$('msg')).focus({preventScroll:true})
 }
-function sign(s){return JSON.stringify([s.revision,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.modelRevision,s.startup])}
+function sign(s){return JSON.stringify([s.revision,s.activity,s.docs,s.watch,s.shortcut,s.background,s.today,s.model,s.modelRevision,s.startup])}
 async function pollRooms(){
  try{await refresh()}finally{
   const running=S&&Object.values(S.rooms).some(r=>r.preparation?.phase==='running')
@@ -101,6 +109,7 @@ const av=(id,size=37)=>face(identity(id).avatar,size)
 function stateOf(id){
  const r=S.rooms[id]
  if(r.archive)return '已归档'
+ if(S.activity?.[id])return S.activity[id]+'…'
  if(r.preparation?.phase==='running')return '正在制定教学计划…'
  if(r.mute)return '已静音'
  if(S.watch?.k===id)return S.watch.paused?'跟课已暂停':'正在跟课'
@@ -112,7 +121,7 @@ function stateOf(id){
 function person(id){
  const r=S.rooms[id],last=r.messages.at(-1),{name,role}=identity(id),state=stateOf(id)
  const time=last?(last.at.startsWith(S.today)?last.at.slice(11,16):last.at.slice(5,10)):''
- const snippet=r.preparation?.phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:last?.text||state
+ const snippet=S.activity?.[id]?state:r.preparation?.phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:last?.text||state
  return `<button class="person ${r.preparation?.phase==='running'?'planning':''} ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc(name+' · '+role+' · '+state)}">
   ${av(id,49)}<span class="pinfo"><span class="pname"><b>${esc(name)}</b><span>${esc(role)}</span><time>${time}</time></span>
   <span class="subline"><span class="state">${esc(state)}</span><span class="snip">${esc(snippet)}</span></span></span></button>`
@@ -203,7 +212,8 @@ function thread(scroll){
    extra+=existingPlanAction()
   }
   if(last&&!home&&!q&&!c.archive&&(m.lessonStep||m.lessonEnd))extra+=stepActions(m)
-  html+=message(`<div class="bodyText">${esc(m.text)}</div>`,extra)
+  if(m.botReply)extra=stepDemo(m.demo)+extra+lessonDetails(m)
+  html+=message(`<div class="bodyText">${m.botReply?lessonMarkup(m.text):esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
  if(p)html+=proposal(p)

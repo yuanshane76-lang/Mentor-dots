@@ -281,3 +281,12 @@ progress::-webkit-progress-value{background:#447dea;border-radius:4px}
 }
 @container(max-width:390px){.name span{display:none}}
 @media(max-width:530px){.grid{gap:7px}#form .grid{grid-template-columns:minmax(0,1fr)}dialog{padding:16px}.avatars{gap:4px!important}#app.mobile aside{width:min(320px,93vw)}}
+.bodyText .katex{font-family:"Cambria Math",math}
+.bodyText .katex-display{display:block;max-width:100%;overflow-x:auto;padding:5px 0}
+.bodyText code{background:#f3f3f4;padding:1px 4px;border-radius:4px}
+.lessonDetails{margin:8px 0;color:#68686c;font-size:12px;line-height:1.7}
+.lessonDetails summary{cursor:pointer;user-select:none}
+.lessonDetails button{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.stepDemo{margin:14px 0;padding:14px 16px;border-radius:14px;background:#f6f7f8}
+.stepFrame{line-height:1.7;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.stepDemo button:disabled{opacity:.4}

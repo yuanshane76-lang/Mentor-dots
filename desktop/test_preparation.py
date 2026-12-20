@@ -51,6 +51,31 @@ class PreparationTests(unittest.TestCase):
         worker(*args)
         return self.call(k=self.k)
 
+    def test_first_invitation_uses_first_substantive_point_once(self):
+        self.call("modelChange",revision=self.api.model_status()["revision"],changes=dict(teachers=True))
+        self.enroll()
+        room=self.finish()["rooms"][self.k]
+        self.assertTrue(room["opening"])
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="从一个小问题开始吧。")) as worker:
+            self.api._bots.tick()
+            self.api._bots.tick()
+            self.assertEqual(worker.call_count,1)
+            ctx=worker.call_args.args[1]["lesson"]
+            self.assertEqual(ctx["后台事件"]["开场小点"],room["opening"]["line"])
+            current=self.call(k=self.k)["rooms"][self.k]
+            self.assertFalse(current["position"])
+            self.assertFalse(current["proof"])
+            self.assertTrue(current["opening"])
+
+    def test_no_invite_after_person_started_first_lesson(self):
+        self.call("modelChange",revision=self.api.model_status()["revision"],changes=dict(teachers=True))
+        self.enroll()
+        room=self.finish()["rooms"][self.k]
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="来上课。")) as worker:
+            self.call("startPrepared",k=self.k,uid=room["opening"]["uid"])
+            self.api._bots.tick()
+            self.assertEqual(worker.call_count,1)
+
     def test_single_upload_no_prompts_current_teacher_and_optional_exam(self):
         room=self.enroll(exam="2028-01-16T09:00",notes=["损坏文件 · 解析失败"])
         self.assertEqual(room["preparation"]["phase"],"running")

@@ -31,6 +31,11 @@ class PiWorker:
             for line in child.stdout:
                 packet = json.loads(line)
                 with self.lock:
+                    if "progress" in packet:
+                        entry = self.pending.get(packet["id"])
+                        if entry and entry[0] is child:
+                            entry[1].put(packet)
+                        continue
                     entry = self.pending.pop(packet["id"], None)
                     if entry and entry[0] is child:
                         entry[1].put(packet)
@@ -56,7 +61,7 @@ class PiWorker:
                 self.process.kill()
                 self.process = None
 
-    def ask(self, connection, context, *, current=lambda: True):
+    def ask(self, connection, context, *, current=lambda: True, progress=None):
         key = uuid.uuid4().hex
         packet = dict(context, id=key, model=connection.model, provider=connection.provider,
                       baseUrl=connection.endpoint.removesuffix("/chat/completions"), key=connection.key)
@@ -72,6 +77,12 @@ class PiWorker:
                 child.stdin.write(json.dumps(packet) + "\n")
                 child.stdin.flush()
             result = out.get(timeout=72)
+            while "progress" in result:
+                if progress:
+                    progress(result["progress"])
+                result = out.get(timeout=72)
+            if result.get("quality"):
+                raise ValueError("老师没有给出符合这次要求的回复，进度未前移，请再试一次。")
             if isinstance(result.get("reply"), str) and result["reply"].strip():
                 return result
         except (OSError, queue.Empty):

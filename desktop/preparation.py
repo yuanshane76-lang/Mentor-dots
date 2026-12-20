@@ -140,7 +140,7 @@ class Teacher:
             wiki=edited(session.draft,{})
             update(step="正在结合考试时间和空档排课" if room["exam"] else "正在按可用时间排课")
             check_route()
-            update(phase="ready",graph=wiki)
+            update(phase="ready",graph=wiki,invite=bool(route.get("teachers")))
         except Interrupted:
             return
         except Exception:

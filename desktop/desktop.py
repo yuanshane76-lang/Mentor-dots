@@ -83,6 +83,7 @@ class Desktop(Studio):
     def desk(self,op,a):
         try:
             k=a.get("k","home")
+            if op=="teacherActivity":return dict(self._bots.activity)
             if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
             if op.startswith("_") or op in ("lessonModel","finishPiLesson"):
                 raise ValueError("内部操作")
@@ -291,7 +292,7 @@ class Desktop(Studio):
             if op=="visit" and reading_task and not material["paused"]:
                 state["readingTask"]={"uid":reading_task["uid"],"page":reading_task["page"]}
             status=self.model_status()
-            state.update(watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),
+            state.update(activity=dict(self._bots.activity),watch=self._view(),shortcut=self._shortcut,background=bool(self._tray),
                          model=status["model"],providerLabel=status["providerLabel"],modelRevision=status["revision"],
                          teachers=status["teachers"] and not self._sample)
             return state

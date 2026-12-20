@@ -21,7 +21,7 @@ a = Analysis(
 for f in Path('.venv/Lib/site-packages/winrt').rglob('*.pywinrt'):
     a.datas.append((str(f.relative_to('.venv/Lib/site-packages')),str(f),'DATA'))
 a.datas += [('learning.js','learning.js','DATA'),('campus.html','campus.html','DATA'),('Mentor-dots.ico','Mentor-dots.ico','DATA')]
-for asset in ("reading.js","reading.css","quick_import.css","preparation.css","preparation.js","builder.css","builder.js","workspace.css","workspace.js","syllabus.js","syllabus.css","pedagogy.css","return.js","return.css","identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
+for asset in ("lesson_view.js","reading.js","reading.css","quick_import.css","preparation.css","preparation.js","builder.css","builder.js","workspace.css","workspace.js","syllabus.js","syllabus.css","pedagogy.css","return.js","return.css","identity.js","identity.css","campus.js","campus.css","dialogs.js","Mentor-dots.svg"):
     a.datas.append((asset,asset,"DATA"))
 for skill in ('course-ppt-tutor','student-memory','concept-check','deep-inquiry','conversation-reflection',
               'learning-guardian','learning-goal-manager','multi-domain-dashboard','progress-tracker'):

@@ -245,6 +245,7 @@ def build_portrait(s, docs, now, graphs=None):
     """Return a JSON-ready overview of non-archived courses. Graphs may be
     a mapping or a (course key, raw room) -> graph callback, loaded once per course.
     """
+    from lesson_memory import visible
     courses = []
     for k, c in s.get("rooms", s).items():
         if k == "home" or c.get("archive"):
@@ -260,7 +261,7 @@ def build_portrait(s, docs, now, graphs=None):
         profile.update({key: stored[key] for key in profile if key in stored})
         course = dict(k=k, name=c.get("name", k), documents=len(ids), profile=profile,
                       scope=c.get("scope", ""), exam=c.get("exam", ""), due=c.get("due", ""),
-                      points=points, review=None)
+                      points=points, review=None, notes=visible(c,docs))
         course["summary"] = _summary([course])
         course["advice"] = _guidance(course)
         courses.append(course)

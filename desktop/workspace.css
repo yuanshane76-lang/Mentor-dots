@@ -94,3 +94,6 @@
 .observation button{display:inline;text-decoration:underline;text-decoration-color:#c7cecb;text-underline-offset:4px;text-align:left;overflow-wrap:anywhere}
 .observation+p{font-size:13px;color:#535960;padding-top:7px}
 @media(max-width:560px){.observation{display:block}}
+.studyNote{padding:12px 0;border-bottom:1px solid #e8e8ea;overflow-wrap:anywhere}
+.studyNote summary{cursor:pointer;line-height:1.6}
+.studyNote textarea{display:block;width:100%;min-height:76px;font:inherit;border:1px solid #dedee0;border-radius:10px;padding:9px}

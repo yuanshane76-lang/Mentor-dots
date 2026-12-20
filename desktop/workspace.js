@@ -32,7 +32,7 @@ function drawModels(data, name, feedback=''){
    <input id="customModel" aria-label="自定义模型名称" placeholder="输入该服务支持的对话模型 ID" maxlength="128" autocomplete="off"
     ${provider.models.includes(provider.model)?'hidden':''} value="${provider.models.includes(provider.model)?'':esc(provider.model)}"></div>
   <label><input type="checkbox" id="teachersEnabled" ${name!==x.provider||x.teachers||!provider.configured?'checked':''}> 让老师持续辅导和跟进所有课程</label>
-  <small>保存后，学科老师按需发送当前和相邻页摘录、知识点、近期对话、画像和作答记录。班主任使用各科进度摘要和日程。托盘运行时也会跟进到期任务，每天至多 6 轮后台跟进，每轮最多 4 次模型请求，按用量计费。可随时取消勾选并保存。</small>
+  <small>保存后，学科老师按需发送当前、相邻和本科相关课件摘录、教学便签、近期对话、画像和作答记录。班主任使用各科进度摘要和日程。托盘运行时也会跟进到期任务，每天至多 6 轮后台跟进，每轮最多 4 次模型请求，按用量计费。可随时取消勾选并保存。</small>
   <small class="securityCopy">${ico('ShieldCheck',16)}<span>密钥仅由本机 Windows 账户加密保存。保存不发送请求。测试只发送「请只回复 OK」，可能产生一次调用费用。</span></small>
   <div class="modelActions">${selected?'<button id="probeModel" class="outline">测试连接</button>':''}
    <button class="p" id="saveModel">保存并启用</button></div>
@@ -147,7 +147,7 @@ function folioPage(index){
  <div>${folioTotal(summary.special.verified,summary.special.topics)}<small>专项独立验证</small></div>
  <div><b>${summary.mastered}</b><small>间隔复测通过</small></div>
  <div><b>${summary.reviewDue}</b><small>到期复测</small></div></div>`+
- (subject?folioProfile(subject):folioOverview(data))+
+ (subject?folioProfile(subject)+folioNotes(subject):folioOverview(data))+
  `<section class="folioSection"><h3>从作答看学习情况</h3>${folioObservations(subject)}
  <p>${summary.attempts?`课内和专项累计作答 <b>${summary.attempts}</b> 次，其中独立答对 <b>${summary.independent}</b> 次，借助提示作答 <b>${summary.helped}</b> 次。`:'还没有课内或专项作答记录。完成一道题后，这里会记录是否借助提示。'}
  ${summary.reading.attempts?`另有 ${summary.reading.attempts} 次原文回忆，单独记录。`:''}</p></section>`+
@@ -200,6 +200,21 @@ function folioOverview(data){
    <div><strong>${esc(v.name)}</strong><small>${v.exam?folioTime(v.exam.slice(5))+' 考试':'未设考试时间'} · ${v.summary.reviewDue} 项到期</small></div>
    <div>${folioBar(c)}</div><div>${folioTotal(c.verified,c.topics)}</div>${ico('ChevronRight',15)}</button>`
  }).join('')+`<small class="folioLegend">深色为间隔复测通过，浅色为其余独立通过。点击课程查看原始作答。</small></section>`
+}
+function folioNotes(v){
+ if(!v.notes?.length)return ''
+ return '<section class="folioSection"><h3>老师记下的学习难点</h3><small>仅供后续讲解参考。修订或忘记后，会重新建立本课对话上下文，聊天记录和成绩保留。</small>'+
+ v.notes.map((r,i)=>`<details class="studyNote"><summary>${esc(r.kind)} · ${esc(r.text)}</summary>
+ <small>${esc(r.name)} · 第 ${r.page} 页 · ${folioTime(r.at)}</small>
+ <p>${esc(r.point)}</p><textarea maxlength="220" aria-label="修订教学记录" id="note-${i}">${esc(r.text)}</textarea>
+ <div class="quick">${btn('保存修订','reviseNote('+i+',false)','','pill')}${btn('忘记这条','reviseNote('+i+',true)','','pill')}</div></details>`).join('')+'</section>'
+}
+async function reviseNote(i,forget){
+ const v=folioData.courses[folioIndex], n=folioEpoch
+ const text=forget?'':$('note-'+i).value.trim()
+ if(!forget&&!text)return info('请写下要保留的记录。')
+ await rpc('reviseNote',{k:v.k,id:v.notes[i].id,text})
+ if(n===folioEpoch&&$('modal').open)await openPortrait(v.k)
 }
 function folioProfile(v){
  const p=v.profile

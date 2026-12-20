@@ -4,15 +4,20 @@ import { Agent } from "@mariozechner/pi-agent-core";
 import { streamSimple } from "@mariozechner/pi-ai";
 
 const pool = new Map();
-function toolsFor(input, actions) {
+function toolsFor(input, actions, trace) {
     const tools = [];
     function tool(name, description, fields, callback) {
         tools.push({
             name, label: name, description,
             parameters: { type: "object", properties: fields, required: Object.keys(fields), additionalProperties: false },
-            execute: async (_id, args) => ({
-                content: [{ type: "text", text: JSON.stringify(callback(args)) }], details: {}
-            })
+            execute: async (_id, args) => {
+                const detail=name==="read_study_context"?args.section:name==="load_skill"?args.skill:null;
+                const label=detail?name+":"+detail:name;
+                const result=callback(args);
+                trace.push(label);
+                process.stdout.write(JSON.stringify({id:input.id,progress:label})+"\n");
+                return {content:[{type:"text",text:JSON.stringify(result)}],details:{}};
+            }
         });
     }
     const names = xs => ({type:"string", enum:Object.keys(xs)});
@@ -50,6 +55,7 @@ async function run(input) {
     slot.busy=true;
     const {agent}=slot;
     const actions=Object.create(null);
+    const trace=[];
     let calls=0;
     const timer=setTimeout(()=>agent.abort(),65000);
     try {
@@ -58,18 +64,47 @@ async function run(input) {
             return streamSimple(selected,calls===4?{...context,tools:[]}:context,
                 {...options,apiKey:input.key,maxTokens:1500});
         };
-        Object.assign(agent.state,{model,systemPrompt:input.prompt,tools:toolsFor(input,actions),
+        Object.assign(agent.state,{model,systemPrompt:input.prompt,tools:toolsFor(input,actions,trace),
             messages:input.history.flatMap(({question,reply})=>[
                 {role:"user",content:question,timestamp:Date.now()},
                 {role:"assistant",content:[{type:"text",text:reply}],api:model.api,provider:model.provider,
                  model:model.id,stopReason:"stop",timestamp:Date.now(),usage:{input:0,output:0,totalTokens:0}}
             ])});
         await agent.prompt(JSON.stringify(input.lesson));
-        const last=agent.state.messages.at(-1);
-        const reply=last?.role==="assistant" && ["stop","length"].includes(last.stopReason) &&
-            last.content.filter(b=>b.type==="text").map(b=>b.text).join("\n").trim();
-        if (!reply || last.stopReason==="length") throw Error("incomplete");
-        return {reply,actions,calls};
+        function answer(){
+            const last=agent.state.messages.at(-1);
+            const reply=last?.role==="assistant" && last.stopReason==="stop" &&
+                last.content.filter(b=>b.type==="text").map(b=>b.text).join("\n").trim();
+            if (!reply) throw Error("incomplete");
+            return reply;
+        }
+        let reply=answer();
+        function revision(text) {
+            if (/班主任.{0,5}(确认|批准|审批|同意)|课表已(经)?(生效|调整|更新)/.test(text))
+                return "调课只能由学生本人批准，班主任只拟草案。不要代替界面报告执行状态。";
+            if (input.review==="exercise" && ((text.match(/[?？]/g)||[]).length>1 ||
+                /(^|\n)\s*[(（]?2[）).、]/.test(text))) return "只留一个独立问题，不分小问，不给答案。";
+            if (input.review==="hint" && (text.length>65 || !/[?？]$/.test(text) || /答案是|所以|也就是|因此/.test(text)))
+                return "只保留一个能让学生自行发现关键差异的短问题，不下结论，最多60字。";
+            if (input.review==="explanation" && text.length>240)
+                return "减到160字内，用一个具体的前后对照说明卡点，核对变化是否正确。";
+            return "";
+        }
+        const fix=revision(reply);
+        if(fix && calls<4){
+            agent.state.tools=[];
+            await agent.prompt("仅重写上一条回复。"+fix+" 不重复执行任何工具。");
+            reply=answer();
+        }
+        const remaining=revision(reply);
+        if (remaining && !remaining.startsWith("减到")) throw Error("unresolved-teaching-check");
+        const usage={calls,input:0,output:0};
+        for (const msg of agent.state.messages.slice(input.history.length*2)) {
+            if (msg.role!=="assistant" || !msg.usage) continue;
+            usage.input+=(msg.usage.input||0)+(msg.usage.cacheRead||0)+(msg.usage.cacheWrite||0);
+            usage.output+=msg.usage.output||0;
+        }
+        return {reply,actions,calls,tools:trace,usage};
     } finally {
         clearTimeout(timer);
         // Drop closures over the API key and uncommitted tool results.
@@ -91,8 +126,9 @@ lines.on("line",async line=>{
         id=data.id;
         const result=await run(data);
         process.stdout.write(JSON.stringify({id,...result})+"\n");
-    } catch {
-        process.stdout.write(JSON.stringify({id,error:true})+"\n");
+    } catch (error) {
+        const quality=error?.message==="unresolved-teaching-check";
+        process.stdout.write(JSON.stringify({id,error:true,quality})+"\n");
     }
 });
 lines.on("close",()=>process.exit(0));
