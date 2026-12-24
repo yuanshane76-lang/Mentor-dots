@@ -122,11 +122,13 @@ Pi 可以在自由对话里选择加载 search Skill。明确的检索请求会�
 
 ## 打包与自检
 
-`Mentor-dots.spec` 从当前目录的 `.venv` 收集 Windows 运行组件。构建完成后，日常使用可直接运行 `dist\私聊版\Mentor-dots.exe`。
+`Mentor-dots.spec` 从当前目录的 `.venv` 收集 Windows 组件，同时打包 OpenMausBot 的本机入口和 MCP 转发程序。先按[安装说明](../INSTALL.md)安装 Node.js 和运行环境。分发时将安装脚本与版本文件放在 EXE 旁的 `scripts` 目录。
 
 ```powershell
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/私聊版 --workpath build/visual Mentor-dots.spec
-Start-Process -FilePath ".\dist\私聊版\Mentor-dots.exe" -ArgumentList "--verify" -WindowStyle Hidden -Wait
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath dist/Mentor-dots --workpath build/windows Mentor-dots.spec
+New-Item -ItemType Directory -Force -Path '.\dist\Mentor-dots\scripts' | Out-Null
+Copy-Item -LiteralPath '..\scripts\install-openmausbot.ps1','..\scripts\openmausbot-revision.txt' -Destination '.\dist\Mentor-dots\scripts'
+Start-Process -FilePath ".\dist\Mentor-dots\Mentor-dots.exe" -ArgumentList "--verify" -WindowStyle Hidden -Wait
 Get-Content -LiteralPath (Join-Path $env:TEMP "Mentor-dots-check.json") -Encoding UTF8 -Raw | ConvertFrom-Json
 ```
 
@@ -137,7 +139,7 @@ Get-Content -LiteralPath (Join-Path $env:TEMP "Mentor-dots-check.json") -Encodin
 在桌面目录用 Windows PowerShell 运行以下命令。全部使用临时档案。设备检查会发出一条本机测试通知，录屏仅抓取自编示例应用的 WebView2 内容。每次运行请读取本次新生成的报告。热键检查向自身的消息循环发送 Windows 消息，不模拟用户物理按键。
 
 ```powershell
-$exe = (Resolve-Path '.\dist\私聊版\Mentor-dots.exe').Path
+$exe = (Resolve-Path '.\dist\Mentor-dots\Mentor-dots.exe').Path
 foreach ($mode in 'courses','import','demo','device','record') {
     $start = Get-Date
     $p = Start-Process -FilePath $exe -ArgumentList "--check-$mode" -WindowStyle Hidden -Wait -PassThru

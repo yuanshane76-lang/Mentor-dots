@@ -1,4 +1,4 @@
-"""OpenMausBot source runtime, connected to one Mentor profile through local pipes."""
+"""OpenMausBot runtime for the Mentor desktop, with private model and MCP bridges."""
 from collections import defaultdict
 from contextlib import contextmanager
 from hashlib import sha256
@@ -12,6 +12,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 from time import monotonic, sleep
@@ -27,6 +28,29 @@ MODEL = "mentor-study"
 INSTANCE = "mentorStudy"
 PORT_ENV = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ")
 MAX_REQUEST = 3_000_000
+SETUP_HINT = "请按安装说明运行 scripts/install-openmausbot.ps1，安装 OpenMausBot 运行环境。"
+
+
+def installed_source():
+    revision_file = (HERE if getattr(sys, "frozen", False) else HERE.parent / "scripts") / "openmausbot-revision.txt"
+    try:
+        revision = revision_file.read_text(encoding="utf-8-sig").strip()
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError()
+        folder = (Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Mentor-dots" /
+                  "runtime" / ("openmausbot-" + revision[:8]))
+        for marker in ("mentor-source-revision.txt", "mentor-runtime-ready.txt"):
+            if (folder / marker).read_text(encoding="utf-8-sig").strip() != revision:
+                raise ValueError()
+        if not (folder / "server" / "index.ts").is_file() or not (folder / "node_modules" / ".modules.yaml").is_file():
+            raise ValueError()
+        if (folder / "enterprise").exists():
+            raise ValueError()
+    except (OSError, ValueError):
+        raise ValueError(SETUP_HINT) from None
+    if not shutil.which("node"):
+        raise ValueError("请先安装 Node.js 24 或更新版本，再打开 Mentor-dots。")
+    return folder
 
 
 def encoded(value):
@@ -61,14 +85,31 @@ class LessonTools(TaskTools):
         ):
             if self.context.get(key):
                 tools.append((label, instruction, {arg: {"type": "string", "enum": list(self.context[key])}}))
-        return [
+        schemas = [
             dict(name=name, description=description, inputSchema={
                 "type": "object", "properties": fields, "required": list(fields), "additionalProperties": False,
             })
             for name, description, fields in tools
         ]
+        if self.context.get("publicPlan"):
+            schemas.append(dict(name="plan_work", description="多步任务可以先说明公开的行动计划。",
+                inputSchema={"type": "object", "required": ["steps"], "additionalProperties": False, "properties": {
+                    "approach": {"type": "string", "maxLength": 160},
+                    "steps": {"type": "array", "minItems": 1, "maxItems": 5,
+                              "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+                }}))
+        return schemas
 
     def call(self, name, args):
+        if name == "plan_work" and self.context.get("publicPlan"):
+            steps = args.get("steps")
+            approach = args.get("approach", "")
+            if (set(args) - {"steps", "approach"} or not isinstance(steps, list) or not 1 <= len(steps) <= 5
+                    or not all(isinstance(step, str) and step.strip() and len(step) <= 100 for step in steps)
+                    or not isinstance(approach, str) or len(approach) > 160):
+                raise ValidationError("请提供一到五条简短的行动步骤。")
+            self.trace.append(name)
+            return {"steps": [step.strip() for step in steps], "approach": approach.strip()}
         lookup = {"read_study_context": ("supplement", "section"), "load_skill": ("skills", "skill")}
         if name in lookup:
             key, arg = lookup[name]
@@ -87,7 +128,7 @@ class LessonTools(TaskTools):
 
 
 class TurnLease:
-    def __init__(self, connection, tool_request, *, limit, current, stopped, event):
+    def __init__(self, connection, tool_request, *, limit, thinking, current, stopped, event):
         self.connection = connection
         self.tool_request = tool_request
         self.current = current
@@ -95,6 +136,7 @@ class TurnLease:
         self.event = event
         self.open = True
         self.limit = limit
+        self.thinking = thinking
         self.partial = False
         self.streaming = set()
         self.usage = {"calls": 0, "input": 0, "output": 0}
@@ -119,24 +161,33 @@ class TurnLease:
                 }}
             if method != "tools/call":
                 return self.tool_request(request)
-            name = request.get("params", {}).get("name", "")
+            params = request.get("params", {})
+            name = params.get("name", "")
+            args = params.get("arguments", {})
+            subject = args.get("skill") if name == "load_skill" and isinstance(args, dict) else None
             call = uuid4().hex
             if self.event:
-                self.event(dict(kind="start", call=call, name=name))
+                self.event(dict(kind="start", call=call, name=name, subject=subject))
             response = None
+            details = {}
             try:
                 response = self.tool_request(request)
                 # The host already includes the JSON as MCP text. The upstream
                 # driver appends structuredContent to that text when both exist.
                 if response and isinstance(response.get("result"), dict):
-                    response["result"].pop("structuredContent", None)
+                    result = response["result"].pop("structuredContent", None)
+                    if isinstance(result, dict):
+                        if name == "plan_work":
+                            details = dict(steps=result.get("steps"), summary=result.get("approach"))
+                        elif name == "present_lesson":
+                            details = dict(presentation=args)
                 if name in self.names:
                     self.trace.append(name)
                 return response
             finally:
                 if self.event:
                     failed = response is None or "error" in response or response.get("result", {}).get("isError")
-                    self.event(dict(kind="end", call=call, status="failed" if failed else "done"))
+                    self.event(dict(kind="end", call=call, status="failed" if failed else "done", **details))
 
     def describe(self):
         self.trace = []
@@ -233,14 +284,22 @@ class LocalBridge:
         upstream = transport(url.hostname, url.port, timeout=140)
         query = ("?" + url.query) if url.query else ""
         request = {name: body[name] for name in ("messages", "tools", "tool_choice", "parallel_tool_calls") if name in body}
-        request.update(model=connection.model, stream=True, max_tokens=1700, stream_options={"include_usage": True})
+        thinking = lease.thinking and (connection.provider == "deepseek" or
+                                       connection.provider == "aliyun" and connection.model.startswith("qwen"))
+        request.update(model=connection.model, stream=True, max_tokens=4000 if thinking else 1700,
+                       stream_options={"include_usage": True})
+        if lease.usage["calls"] == lease.limit and request.get("tools"):
+            request["tool_choice"] = "none"
         if connection.provider == "deepseek":
-            request["thinking"] = {"type": "disabled"}
+            request["thinking"] = {"type": "enabled" if thinking else "disabled"}
+            if thinking:
+                request["reasoning_effort"] = "low"
         if connection.provider == "aliyun":
-            request["enable_thinking"] = False
+            request["enable_thinking"] = bool(thinking)
         stream_id = uuid4().hex
         lease.streaming.add(stream_id)
         streaming = finished = False
+        reasoning = False
         try:
             upstream.request("POST", url.path + query, encoded(request),
                              {"Content-Type": "application/json", "Authorization": "Bearer " + connection.key})
@@ -258,15 +317,32 @@ class LocalBridge:
                 if line.startswith(b"data:"):
                     if line[5:].strip() == b"[DONE]":
                         finished = True
-                    try:
-                        usage = json.loads(line[5:]).get("usage") or {}
-                        lease.usage["input"] += usage.get("prompt_tokens") or 0
-                        lease.usage["output"] += usage.get("completion_tokens") or 0
-                    except (ValueError, TypeError, AttributeError):
-                        pass
+                    else:
+                        try:
+                            frame = json.loads(line[5:])
+                            usage = frame.get("usage") or {}
+                            lease.usage["input"] += usage.get("prompt_tokens") or 0
+                            lease.usage["output"] += usage.get("completion_tokens") or 0
+                            choices = frame.get("choices") or []
+                            delta = (choices[0].get("delta") or {}) if choices else {}
+                        except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+                            delta = {}
+                        if (isinstance(delta, dict) and lease.event and
+                                connection.provider in ("deepseek", "aliyun")):
+                            chunk = delta.get("reasoning_content")
+                            if isinstance(chunk, str) and chunk:
+                                if not reasoning:
+                                    lease.event({"kind": "thinking_start"})
+                                    reasoning = True
+                                lease.event({"kind": "thinking_delta", "delta": chunk})
+                            if reasoning and (delta.get("content") or delta.get("tool_calls")):
+                                lease.event({"kind": "thinking_end"})
+                                reasoning = False
                 handler.wfile.write(line)
                 handler.wfile.flush()
         finally:
+            if reasoning and lease.event:
+                lease.event({"kind": "thinking_end"})
             if streaming and not finished and lease.open and not lease.stopped():
                 lease.partial = True
             lease.streaming.discard(stream_id)
@@ -291,6 +367,7 @@ class OpenMausWorker:
         self.process = None
         self.node = shutil.which("node")
         self.owned = None
+        self.bridge = None
         self.bot_by_room = {}
         self.label_by_room = {}
         self.thread_by_room = {}
@@ -308,7 +385,7 @@ class OpenMausWorker:
             if response.status in allowed:
                 return None
             if not 200 <= response.status < 300:
-                raise ValueError(f"候选运行时接口 {method} {path.split('?')[0]} 返回 {response.status}。")
+                raise ValueError(f"OpenMausBot 接口 {method} {path.split('?')[0]} 返回 {response.status}。")
             return json.loads(raw) if raw else {}
         finally:
             connection.close()
@@ -365,9 +442,9 @@ class OpenMausWorker:
 
     def _start(self):
         if not self.node or not (self.source / "node_modules").is_dir():
-            raise ValueError("缺少 OpenMausBot 隔离依赖，请运行候选版准备脚本。")
+            raise ValueError(SETUP_HINT)
         if (self.source / "enterprise").exists():
-            raise ValueError("候选运行时应使用 OpenMausBot 的开源目录。")
+            raise ValueError("请使用指定的 OpenMausBot 开源版本。")
         self.logs.mkdir(parents=True, exist_ok=True)
         self.owned = tempfile.TemporaryDirectory(prefix="mentor-maus-")
         profile = Path(self.owned.name)
@@ -416,7 +493,7 @@ class OpenMausWorker:
                     return
                 except (ValueError, OSError, HTTPException):
                     sleep(0.2)
-            raise ValueError("OpenMausBot 启动失败，请查看候选版日志。")
+            raise ValueError("OpenMausBot 启动失败，请检查安装环境或查看运行日志后重试。")
         except Exception:
             self.close()
             raise
@@ -425,14 +502,19 @@ class OpenMausWorker:
         with self.lock:
             process, self.process = self.process, None
             if process:
-                process.stdin.close()
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
                 try:
                     process.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
-            if self.owned:
+            if self.bridge:
                 self.bridge.close()
+                self.bridge = None
+            if self.owned:
                 try:
                     self.owned.cleanup()
                 except OSError:
@@ -440,6 +522,19 @@ class OpenMausWorker:
                 self.owned = None
             self.bot_by_room.clear()
             self.label_by_room.clear()
+            self.thread_by_room.clear()
+
+    def _ensure_running(self):
+        if self.process is not None and self.process.poll() is None:
+            return
+        if self.owned:
+            self.close()
+        self._start()
+
+    def warmup(self, current):
+        with self.lock:
+            if current():
+                self._ensure_running()
 
     def _bot(self, room):
         label = {"home": "Mentor", "mentor-review": "Mentor · 学习回顾"}.get(room) or self.name_for(room)
@@ -474,10 +569,11 @@ class OpenMausWorker:
         secret = secrets.token_urlsafe()
         try:
             with self.lock:
-                if self.process is None or self.process.poll() is not None:
-                    if self.owned:
-                        self.close()
-                    self._start()
+                if lease.stopped():
+                    raise TurnStopped("已停止回复。")
+                if not lease.current():
+                    raise ValueError("学习依据已变化，请重试。")
+                self._ensure_running()
                 bridge = self.bridge
                 bot = self._bot(room)
                 bot_url = f"/api/bots/{bot}"
@@ -525,8 +621,10 @@ class OpenMausWorker:
     def _ask(self, room, connection, context, *, current, delta, mcp, event, stopped):
         key = uuid4().hex
         tools = None if mcp else LessonTools(context)
-        limit = 24 if context.get("kind") == "preparation" else 7 if room == "mentor-review" else 5
-        lease = TurnLease(connection, mcp or tools.request, limit=limit, current=current, stopped=stopped, event=event)
+        limit = 24 if context.get("kind") == "preparation" else 4
+        thinking = bool(context.get("thinking") or context.get("publicPlan"))
+        lease = TurnLease(connection, mcp or tools.request, limit=limit, thinking=thinking,
+                          current=current, stopped=stopped, event=event)
         lease.describe()
         try:
             if stopped():
@@ -548,7 +646,7 @@ class OpenMausWorker:
                         pass
                     raise
         except (OSError, HTTPException):
-            raise ValueError("候选运行时连接已中断，可以重试。") from None
+            raise ValueError("OpenMausBot 连接已中断，可以重试。") from None
         return dict(reply=reply, actions=tools.actions if tools else {},
                     tools=tools.trace if tools else lease.trace, usage=lease.usage, calls=lease.usage["calls"])
 

@@ -2,7 +2,7 @@
 
 [返回项目首页](README.md) · [桌面端使用与打包](desktop/README.md) · [单独安装教学 Skill](SKILL.md#1-installation)
 
-如果已经收到 Windows 试用包，可直接运行 `Mentor-dots.exe`。正式档案请先参考[升级与回退](docs/upgrade.md)。下文说明源码启动。首次安装需要联网下载依赖。启用 DeepSeek 或阿里云百炼后即可上传课件、备课和在课程对话中提问。
+Windows 发行包和源码版共用同一套 OpenMausBot 运行环境。首次使用发行包时，先运行随包提供的 `scripts/install-openmausbot.ps1`，再打开 `Mentor-dots.exe`。启用 DeepSeek 或阿里云百炼后即可上传课件、备课和在课程对话中提问。
 
 ## 1. 准备环境
 
@@ -10,6 +10,7 @@
 | --- | --- |
 | Windows x64 | 运行桌面窗口、系统托盘和全局快捷键 |
 | [Python 3.13 x64](https://www.python.org/downloads/windows/) | 创建本地环境。安装时勾选将 Python 加入 PATH 的选项 |
+| [Node.js 24 或更新版本](https://nodejs.org/) | 运行 OpenMausBot 和办公工具 |
 | [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) | 显示私聊、题卡和学习空间。如果系统已安装可跳过 |
 | Windows 中文 OCR 语言包 | 用于窗口跟课和本机识别中英混排的扫描页。没有语言包仍可读取文本层 |
 
@@ -39,6 +40,8 @@ Set-Location .\Mentor-dots\desktop
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& ..\scripts\install-openmausbot.ps1
+npm ci --prefix .\tutor-agent
 .\.venv\Scripts\python.exe desktop.py
 ```
 
@@ -48,7 +51,7 @@ python -m venv .venv
 
 安装一次依赖后，双击仓库根目录的 [dev.cmd](dev.cmd) 即可。它使用 `desktop\.venv` 中的 Python 直接运行当前工作树的 `desktop.py`，不需要打包，也不需要另开终端。开发版与发布版沿用同一份本机学习档案。
 
-如果托盘中已有实例，重复启动会唤回它。切换版本或更新代码后，请先在托盘右键「完全退出」，再双击 `dev.cmd` 加载新代码。修改源码后没有自动热更新。
+如果托盘中已有实例，重复启动会唤回它。切换版本或更新代码后，请先在托盘右键「完全退出」，再双击 `dev.cmd` 加载新代码。运行环境按版本安装在 `%LOCALAPPDATA%\Mentor-dots\runtime`，独立于学习档案，重置档案后可继续使用。
 
 日常迭代通过 Git 提交记录版本。需要分发 EXE 时再按[打包说明](desktop/README.md#打包与自检)构建，产物放在 Git 已忽略的 `desktop/dist/` 中。
 
@@ -88,7 +91,7 @@ python -m venv .venv
 课程、材料副本、聊天、学习档案和作答记录默认保存在 `%LOCALAPPDATA%\MentorStudio`。可以把该路径粘贴到资源管理器地址栏。目录沿用了早期版本的名称，更新应用时请保留它。
 
 1. 右键托盘图标选择「完全退出」，把整个 `MentorStudio` 目录复制到备份位置。
-2. ZIP 用户将新版本解压到新文件夹，在新的 `desktop` 目录重复第 3 步。Git 用户可在原仓库运行 `git pull --ff-only`，再到 `desktop` 目录重新安装依赖并启动。
+2. ZIP 用户将新版本解压到新文件夹，在新的 `desktop` 目录重复第 3 步。Git 用户可在原仓库运行 `git pull --ff-only`，再到 `desktop` 目录更新依赖并启动。安装脚本会复用已安装的同一版本。
 3. 用同一个 Windows 账户启动，确认原课程和记录仍在。迁移到另一台电脑时，先退出应用，再将备份放到新账户的同一路径，注意保留目标电脑上已有的档案。
 
 ## 常见问题
@@ -98,6 +101,7 @@ python -m venv .venv
 | 找不到 `python`，或运行后打开 Microsoft Store | 安装 64 位 Python 3.13 并加入 PATH，重新打开 PowerShell。也可用已安装的 `py -3.13` |
 | 找不到 `requirements.txt` 或 `desktop.py` | 用 `Get-Location` 确认当前目录是解压后的 `desktop`，并确认文件已完整解压 |
 | 提示旧版 Mentor 正在使用学习档案 | 从旧版托盘菜单选择「完全退出」，再启动 Mentor-dots |
+| 提示需要安装 OpenMausBot | 安装 Node.js 24 或更新版本，然后在仓库根目录运行 `.\scripts\install-openmausbot.ps1` |
 | 窗口空白或创建失败 | 检查 WebView2 Runtime 是否已安装。保留终端中的报错以便定位 |
 | 默认快捷键无响应 | 在「我的空间」查看实际快捷键。默认组合被占用时会尝试 `Ctrl + Alt + Shift + M`，仍有冲突可手动换键 |
 | 没收到通知 | 检查托盘进程、静默时段、每日通知上限和会话静音设置。完全退出或关机时不会提醒 |
@@ -106,9 +110,9 @@ python -m venv .venv
 
 ## 教师运行环境
 
-在线对话与办公工具需要 Node.js 22.13 或更新版本。首次开发及更新依赖后，在仓库根目录执行
-`npm ci --prefix desktop/tutor-agent`。制作 Windows 发行版前执行同一命令，
-构建会带上 Pi、KaTeX 和 Office Skill。运行发行版的电脑仍需能找到 Node.js。
+Mentor、课程 Dot、备课与后台回顾使用 OpenMausBot。运行环境由安装脚本下载，版本以仓库中的 [固定版本](scripts/openmausbot-revision.txt) 为准。模型密钥仍由桌面程序保管。OpenMausBot 通过本机转发调用模型和本轮获准的 MCP 工具。
+
+公开检索与办公文件任务继续使用 Pi 适配。制作发行包前运行 `npm ci --prefix desktop/tutor-agent`，将 Pi、KaTeX 和 Office Skill 一并带入。发行包的安装脚本与版本文件放在 EXE 旁的 `scripts` 目录。
 
 Mentor 和课程 Dot 的对话都可加载 Apache 2.0 的 [dsh-office](https://github.com/omdsh-dev/dsh-office)，版本由锁文件固定。
 点击输入框的「添加」可以附上本轮文件。生成的 PPTX、DOCX、XLSX 和 PDF 可在消息里打开或另存为。模型按需读取附件；生成文件保存在本机应用目录。

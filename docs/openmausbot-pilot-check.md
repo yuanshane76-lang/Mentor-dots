@@ -1,19 +1,17 @@
 # Mentor-dots · OpenMausBot 候选版验收
 
-**建议保留局部二开。** 本轮用 OpenMausBot 的真实服务跑通了课程 Dot、Mentor 和私有回顾的分工。作答证据能改变下一步行动，已确认课表仍由本人修改。后台回顾也在 Pi 上通过了同一接口的验证。建议先复用回顾和行动卡，继续用 Pi 交付日常教学，把 OpenMausBot 留作隔离候选。当前 Bot 协作仍由 Mentor 的教育服务组织，候选底座的冷启动和每轮开销也更高。
+这份记录保留切换前的对照证据。现在日常版使用 OpenMausBot，直接从 [安装与启动](../INSTALL.md) 进入原来的学习空间。本轮试验用 OpenMausBot 跑通了课程 Dot、Mentor 和私有回顾的分工。作答证据能改变下一步行动，已确认课表仍由本人修改。Pi 对照也通过了同一套后台回顾接口。
 
 ## 怎样打开和复验
 
 在 `Mentor-GitHub` 根目录使用 PowerShell。已有 Mentor 虚拟环境和 Pi 依赖的开发机可直接使用。新环境先按安装说明配置 Python、Node 和 Pi。这里验证的 Node 版本为 `24.14.0`，上游锁定 pnpm `10.33.0`。 [安装说明](../INSTALL.md)
 
 ```powershell
-& .\scripts\check-openmausbot.ps1 -Mode Prepare
+& .\scripts\install-openmausbot.ps1
 & .\scripts\check-openmausbot.ps1 -Mode Check -OutputDirectory (Join-Path $env:TEMP 'mentor-pilot-evidence')
-& .\scripts\check-openmausbot.ps1 -Mode Preview
 ```
 
-- `Prepare` 把固定版本和依赖安装到临时目录。`Check` 使用空档案和本机模型模拟服务，运行结束后回收自己启动的进程。
-- `Preview` 每次打开一个新的隔离档案，可以在该窗口的「模型设置」中配置 DeepSeek 或百炼。真实服务按该账号计费。关闭窗口后应用留在托盘，选择「完全退出」即可释放候选进程及临时档案。日常开发版仍可由 `dev.cmd` 启动。
+- 安装脚本准备日常版和检查共用的固定运行环境。`Check` 使用空档案和本机模型模拟服务，运行结束后回收自己启动的进程。
 - `Walkthrough` 使用系统 Edge 的无界面模式运行真实应用页面，自动快进时钟，依次完成一次出错后被建议复测、一次独立通过后保持安静的流程。可把 Playwright 安装到临时目录，避免改动项目虚拟环境。
 
 ```powershell

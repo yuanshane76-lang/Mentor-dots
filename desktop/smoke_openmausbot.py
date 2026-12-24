@@ -166,7 +166,7 @@ async def exercise(case, page, output):
 
 async def main():
     if not SOURCE:
-        raise ValueError("请设置 MENTOR_OMB_SOURCE 为候选版依赖目录。")
+        raise ValueError("请先安装 OpenMausBot，然后运行 scripts/check-openmausbot.ps1 -Mode Walkthrough。")
     case=PilotFlow()
     output=OUTPUT/"ui"
     output.mkdir(parents=True,exist_ok=True)

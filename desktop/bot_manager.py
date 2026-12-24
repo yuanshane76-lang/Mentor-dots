@@ -13,6 +13,8 @@ from tutor_agent import LESSON_END, split_lesson_reply, teaching_presentation, v
 from learning_review import ReviewTools
 
 INTERACTIVE = {"chat", "startPrepared", "teachPoint", "lesson", "reflect", "hint", "answer", "reveal", "quiz"}
+OFFICE_FORMAT = re.compile(r"(?:PPTX?|Word|DOCX|XLSX?|Excel|PDF|幻灯片|演示文稿|电子表格|文档)", re.I)
+OFFICE_ACTION = re.compile(r"生成|制作|做成|帮我做|做一[个份套]|写一份|创建|修改|编辑|转成|转换|导出|合并|整理成|读回")
 TOOL_LABELS = {
     **RESEARCH_LABELS,
     "plan_work": "制定任务计划",
@@ -158,10 +160,10 @@ class TurnActivity:
 
 
 class BotManager:
-    def __init__(self, app, candidate=None):
+    def __init__(self, app, learning_runtime=None):
         self.app = app
         self.worker = PiWorker()
-        self.candidate = candidate
+        self.learning_runtime = learning_runtime if learning_runtime is not None else self.worker
         self.lanes = defaultdict(threading.Lock)
         self.limit = threading.BoundedSemaphore(3)
         self.activity = {}
@@ -183,11 +185,19 @@ class BotManager:
 
     def close(self):
         self.worker.close()
-        if self.candidate:
-            self.candidate.close()
+        if self.learning_runtime is not self.worker:
+            self.learning_runtime.close()
+
+    def warmup(self):
+        if self.learning_runtime is not self.worker:
+            try:
+                self.learning_runtime.warmup(lambda: not self.app._quitting)
+            except (ValueError, OSError):
+                # Interactive turns report startup failures and can try the service again.
+                pass
 
     def ask(self, connection, context, *, office=False, **callbacks):
-        runtime = self.candidate if self.candidate and not (office or context.get("research")) else self.worker
+        runtime = self.worker if office or context.get("research") else self.learning_runtime
         return runtime.ask(connection, context, **callbacks)
 
     def _stage(self, k, label):
@@ -277,13 +287,13 @@ class BotManager:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("模型设置已更改，请刷新。")
                 self.activity[k] = "正在处理消息" if op == "chat" else "正在准备讲解"
-                office_turn = (turn.get("officeWork") or bool(args.get("attachments")) or
-                               office and re.search(r"(?:PPTX?|Word|DOCX|XLSX?|Excel|PDF|幻灯片|演示文稿|电子表格)",
-                                                    turn["question"], re.I))
-                # Pi supports a search handoff that clears the lesson context first.
-                # The pilot keeps explicit lookups on Pi and offers only learning tools in its lesson turns.
+                question = turn["question"]
+                office_request = (office is not None and "readingPage" not in args
+                                  and OFFICE_FORMAT.search(question) and OFFICE_ACTION.search(question))
+                office_turn = bool(turn.get("officeWork") or args.get("attachments") or office_request)
+                # The research helper starts a clean turn before querying public services.
                 research = ResearchTools() if context.get("research") or (
-                    context.get("searchSkill") and (not self.candidate or office_turn)) else None
+                    context.get("searchSkill") and (self.learning_runtime is self.worker or office_turn)) else None
                 packet = self.ask(connection, context, office=office_turn,
                                          current=current,
                                          mcp=research.request if research else None,

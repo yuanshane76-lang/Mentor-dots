@@ -31,21 +31,23 @@ MINI_TITLE = "Mentor-dots · 学习对话"
 
 
 class Desktop(Studio):
-    def __init__(self, home=HOME, enable=True, *, local_testing=False, pilot_source=None, learning_review=False):
+    def __init__(self, home=HOME, enable=True, *, local_testing=False, openmaus_source=None, learning_review=False):
+        if home == HOME and enable and not local_testing and openmaus_source is None:
+            from maus_worker import installed_source
+            openmaus_source = installed_source()
         super().__init__(home,enable)
         from step_advice import Coaching
         self._coach=Coaching()
         self.require_ai = enable and not local_testing
-        self._school=School(self._library, ai_only=self.require_ai,review=bool(pilot_source or learning_review))
-        candidate=None
-        if pilot_source:
+        self._school=School(self._library, ai_only=self.require_ai,review=bool(openmaus_source or learning_review))
+        runtime = None
+        if openmaus_source:
             from maus_worker import OpenMausWorker
             def name_for(k):
                 room=self._school.call("get",{"k":k})["rooms"].get(k)
                 return room["displayName"] if room else "课程 Dot"
-            candidate=OpenMausWorker(pilot_source,home/"pilot-logs",name_for)
-        self._bots=BotManager(self,candidate)
-        self._pilot=bool(pilot_source)
+            runtime = OpenMausWorker(openmaus_source, home / "runtime-logs", name_for)
+        self._bots = BotManager(self, runtime)
         from course_builder import CourseBuilder
         self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
         from syllabus import Review
@@ -317,8 +319,6 @@ class Desktop(Studio):
                 self._watch.stop()
                 self._update_bar()
             if op=="startup":
-                if self._pilot:
-                    raise ValueError("候选版可以从脚本打开或从托盘退出。")
                 import winreg
                 with winreg.CreateKey(winreg.HKEY_CURRENT_USER,local_reset.RUN_KEY) as registry:
                     if a["value"]:
@@ -519,9 +519,10 @@ class Desktop(Studio):
         win=self._windows["main"]
         win.events.loaded.wait(15)
         win.native.Invoke(Action(self._setup))
-        if not self._sample and not self._pilot:spawn(self._hotkeys)
-        elif self._pilot:self._shortcut="候选版 · 在托盘打开"
+        if not self._sample:spawn(self._hotkeys)
         else:self._shortcut="示例窗口，请用右上角按钮打开小窗"
+        if self.require_ai and not self._sample:
+            spawn(self._bots.warmup)
         spawn(self._watch_loop)
         if ready:spawn(ready,self)
         while not self._quitting:
@@ -633,10 +634,20 @@ elif __name__=="__main__":
         elif any(win32gui.FindWindow(None,title) for title in ("Mentor · 学习导师","Mentor · 我的老师与课程")):
             ctypes.windll.user32.MessageBoxW(None,"旧版 Mentor 正在使用同一份学习档案。请先从旧版托盘菜单选择「完全退出」，再打开 Mentor-dots。","Mentor-dots",0x40)
     else:
+        from maus_worker import installed_source
+        try:
+            source = installed_source()
+        except ValueError as error:
+            ctypes.windll.user32.MessageBoxW(None, str(error), "Mentor-dots", 0x30)
+            sys.exit(1)
         if reset:
             try:
                 local_reset.reset_profile(HOME)
             except (ValueError, OSError) as error:
                 message = str(error) if type(error) is ValueError else "无法完成本地数据重置，请检查回收站和应用权限。"
                 ctypes.windll.user32.MessageBoxW(None, message, "Mentor-dots", 0x30)
-        Desktop().launch()
+        desktop = Desktop(openmaus_source=source)
+        try:
+            desktop.launch()
+        finally:
+            desktop._bots.close()

@@ -5,7 +5,7 @@ import { Socket } from "node:net";
 const token = process.env.MENTOR_OMB_HOST_TOKEN;
 const port = Number(process.env.OMB_PORT);
 const bridgePort = Number(process.env.MENTOR_OMB_BRIDGE_PORT);
-if (!token || !port || !bridgePort) throw Error("Missing Mentor pilot wiring");
+if (!token || !port || !bridgePort) throw Error("Missing Mentor runtime configuration");
 delete process.env.MENTOR_OMB_HOST_TOKEN;
 process.stdin.resume();
 process.stdin.on("end", () => process.exit(0));
@@ -32,7 +32,7 @@ Socket.prototype.connect = function (...args) {
     const option = typeof values[0] === "object" ? values[0] : {port: values[0], host: values[1]};
     if (!option || option.path || option.host !== "127.0.0.1" || ![bridgePort, port].includes(Number(option.port))) {
         // Keep the normal async error contract of net.connect.
-        queueMicrotask(() => this.destroy(Object.assign(Error("Connection outside the Mentor pilot"), {code:"EACCES"})));
+        queueMicrotask(() => this.destroy(Object.assign(Error("Connection outside the Mentor runtime"), {code:"EACCES"})));
         return this;
     }
     return connect.apply(this, args);
