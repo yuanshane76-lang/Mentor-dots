@@ -19,7 +19,7 @@ function draft(){
  let x=S.settings
  dialog('安排全科时间',`<p>只填写可用的时间段，所有学科共用。已过去的时段不再使用。临时指定今天的分钟数可从当前空闲时刻重新计算。</p><div class="grid">${field('每天从','start',x.start,'time')}${field('可用分钟','minutes',x.minutes,'number')}</div>${field('仅今天可用分钟（可留空）','today','','number')}<label>指定日期替换每日空档，每行一条<textarea id="exceptions" placeholder="2027-01-02 20:00 30">${esc(x.exceptions)}</textarea></label><small>日期、开始时间、分钟数用空格分开。0 分钟代表休息日。确认前原课表保持不变。</small>${btn('生成待确认方案',"run('draft',{start:$('start').value,minutes:+$('minutes').value,today:$('today').value===''?null:+$('today').value,exceptions:$('exceptions').value}).then(review)",'ListChecks','p')}`)
 }
-function course(){if(k=='home')return;dialog(c.name+' · 学习节点',outlineEntry(true)+field('考试时间（可留空）','exam',c.exam,'datetime-local')+field('首轮完成日期','due',c.due,'date')+field('考试范围与学习目标（供老师讲解参考）','scope',c.scope) +`<label><input type="checkbox" id="combine" ${c.combine?'checked':''}> 合并排课中跨讲重复的纯文字页</label><small>仅合并正文、目标与任务一致的 PPTX 页面。不会代替勾选完成，也不会合并复测。</small><b>纳入排课的材料</b>`+c.ids.filter(i=>S.docs[i]).map(i=>'<label><input type="checkbox" name="scopeDoc" value="'+i+'" '+((c.excluded||[]).includes(i)?'':'checked')+'>'+esc(S.docs[i].name)+'</label>').join('')+'<small>保存会使待确认的旧方案失效，已确认安排保持不变。</small>'+btn('确认保存',"saveCourse(false)",'Check','p')+btn('保存并查看知识体系',"saveCourse(true)",'BookMarked'))}
+function course(){if(k=='home')return;dialog(c.name+' · 学习节点',outlineEntry(true)+field('考试时间（可留空）','exam',c.exam,'datetime-local')+field('首轮完成日期','due',c.due,'date')+field('考试范围与学习目标（供 Dot 讲解参考）','scope',c.scope) +`<label><input type="checkbox" id="combine" ${c.combine?'checked':''}> 合并排课中跨讲重复的纯文字页</label><small>仅合并正文、目标与任务一致的 PPTX 页面。不会代替勾选完成，也不会合并复测。</small><b>纳入排课的材料</b>`+c.ids.filter(i=>S.docs[i]).map(i=>'<label><input type="checkbox" name="scopeDoc" value="'+i+'" '+((c.excluded||[]).includes(i)?'':'checked')+'>'+esc(S.docs[i].name)+'</label>').join('')+'<small>保存会使待确认的旧方案失效，已确认安排保持不变。</small>'+btn('确认保存',"saveCourse(false)",'Check','p')+btn('保存并查看课程本体',"saveCourse(true)",'BookMarked'))}
 async function saveCourse(open){
  const preview=$('previewMap')?.checked
  await run('course',{exam:$('exam').value,due:$('due').value,scope:$('scope').value,combine:$('combine').checked,excluded:Array.from(document.querySelectorAll('[name=scopeDoc]:not(:checked)'),x=>x.value)})
@@ -34,7 +34,40 @@ function read(){
  if(doc)return readSource({doc,page:1})
  enroll(true)
 }
-function more(){dialog('会话管理',btn('学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('模型设置','modelSettings()','SlidersHorizontal')+btn('修改称呼和头像','editTeacher()','Pencil')+btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen')+(k=='home'?'':btn('学习档案','profile()')+btn('考试节点','course()')+btn('跟我看窗口','follow()')+btn('知识点与复习','mastery()'))+btn(c.mute?'恢复老师消息':'静音这位老师',"run('mute')")+btn(S.silent==S.today?'恢复今日通知':'今天别催',"run('quiet')")+(k!='home'?btn('20 分钟后再提醒我',"run('later')")+btn('作答记录','evidence()')+btn(c.archive?'恢复课程':'归档课程',"run('archive')"):'')+btn('桌面与提醒','prefs()')+btn('清除本会话和作答记录',"if(confirm('清除本会话的消息、草稿、学习档案、作答及该科交互实验记录？保留课程材料和考试日期。'))run('clear')"))}
+function more(){
+ const subject=k!=='home'
+ dialog('会话管理',
+  btn('学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('模型设置','modelSettings()','SlidersHorizontal')+
+  btn('修改称呼和头像','editTeacher()','Pencil')+btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen')+
+  (subject?btn('学习档案','profile()')+btn('考试节点','course()')+btn('跟我看窗口','follow()')+
+   btn('知识点与复习','mastery()'):'')+
+  btn(c.mute?'取消会话静音':'静音此会话',"run('mute')")+
+  btn(S.silent==S.today?'恢复今日通知':'今天别催',"run('quiet')")+
+  (subject?btn('20 分钟后再提醒我',"run('later')")+btn('作答记录','evidence()')+
+   btn(c.archive?'恢复课程':'归档课程',"run('archive')"):'')+
+  btn('桌面与提醒','prefs()')+
+  btn('清除本会话和作答记录',"if(confirm('清除本会话的消息、草稿、学习档案、作答及该科交互实验记录？保留课程材料和考试日期。'))run('clear')")+
+  (subject?`<div class="resetOptions">${btn('删除课程…','confirmCourseRemoval()','Trash2')}</div>`:''))
+}
+function confirmCourseRemoval(){
+ if(k==='home')return
+ const target=k
+ dialog('删除课程',`<p>「${esc(c.name)}」及其 Dot、聊天、学习记录和课表任务将被删除，无法撤销。</p>
+  <p>课件仍保存在「材料与学习空间」，可以重新关联到课程。</p>
+  <div class="quick">${btn('取消','more()','','pill')}
+  <button class="resetConfirm" id="confirmCourseRemoval" type="button">${ico('Trash2',17)}确认删除</button></div>`)
+ const button=$('confirmCourseRemoval')
+ button.onclick=async()=>{
+  button.disabled=true
+  try{
+   if(await run('deleteCourse',{k:target})){
+    info('课程已删除')
+    $('msg').focus({preventScroll:true})
+   }
+  }catch(error){info(error.message)}
+  finally{button.disabled=false}
+ }
+}
 
 function confirmLocalReset(){
  dialog('删除所有本地数据',`<p>课程、导入的材料副本、聊天、学习记录、课表、保存的密钥和设置将移入 Windows 回收站。原始课件文件会保留。</p>
@@ -50,7 +83,7 @@ async function deleteLocalData(){
  catch(e){button.disabled=false;button.textContent='删除并重新打开';info(e.message)}
 }
 function prefs(){
- let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'未连接模型')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 老师主动检查</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}
+ let x=S.settings;dialog('桌面与提醒',btn('模型设置','modelSettings()','SlidersHorizontal')+`<small>${S.background?'托盘已就绪':'托盘准备中'} · ${esc(S.shortcut)} · ${esc(S.model||'未连接模型')}</small><p>关闭窗口后 Mentor-dots 留在系统托盘。完全退出或关机期间不会发送消息。</p>${S.startup===undefined?'':btn(S.startup?'关闭开机启动':'开机启动并最小化到托盘',"run('startup',{value:!S.startup})",'House')}<div class="grid">${field('静默开始','quiet',x.quiet,'time')}${field('静默结束','wake',x.wake,'time')}${field('每日通知上限','limit',x.limit,'number')}${field('小窗快捷键 Ctrl + Alt +','key',x.hotkey)}</div><label><input type="checkbox" id="enabled" ${x.enabled?'checked':''}> 主动跟进学习进度</label><label><input type="checkbox" id="alerts" ${x.alerts?'checked':''}> 桌面通知（需系统允许，间隔至少 60 分钟）</label>${btn('保存设置',"run('settings',{enabled:$('enabled').checked,alerts:$('alerts').checked,quiet:$('quiet').value,wake:$('wake').value,limit:+$('limit').value,hotkey:$('key').value.toUpperCase()})",'Check','p')}${btn('完全退出 Mentor-dots',"rpc('quit')")}
  ${S.canResetLocalData?`<div class="resetOptions">${btn('删除所有本地数据…','confirmLocalReset()','Trash2','outline')}</div>`:''}`)
 }
 function enroll(append=false,files=[],linkedDoc=''){
@@ -59,7 +92,7 @@ function enroll(append=false,files=[],linkedDoc=''){
  const used=new Set(Object.values(S.rooms).flatMap(r=>r.ids))
  const available=Object.keys(S.docs).filter(id=>!used.has(id))
  const identity=append?'':`<label>课程名称<input id="subject" maxlength="40" placeholder="根据文件名自动填写" oninput="quickSummary()"></label>
-  <label>老师称呼<input id="teacherName" maxlength="12" placeholder="自动分配"></label>
+  <label>Dot 称呼（选填）<input id="teacherName" maxlength="12" placeholder="默认使用「课程名 Dot」"></label>
   ${avatarPicker(1+(Object.keys(S.rooms).length-1)%4)}`
  const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])" ${i===linkedDoc?'checked':''}> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
  dialog(append?'追加到 '+c.name:'上传课件',`<div id="quickImport">
@@ -68,16 +101,17 @@ function enroll(append=false,files=[],linkedDoc=''){
    <input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)" aria-label="选择课件">
   </label>
   <div id="queue" aria-live="polite"></div>
+  <details id="uploadGoal">
+   <summary>这次想学到哪？<span id="uploadGoalSummary" class="cut"></span></summary>
+   ${goalFields('goal','custom')}
+  </details>
   ${field('考试时间（选填）','quickExam',append?c.exam||'':'','datetime-local')}
   <details id="quickMore"><summary>更多选项<span id="quickSummary" class="cut"></span></summary>
-   <div class="quickOptions">${existing}${identity}
-    <label>学习目标<select id="goal" onchange="$('custom').hidden=this.value!=='custom'"><option value="auto">自动 · 课件逐点 / 论文速览</option><option value="points">逐点学习</option><option value="overview">论文速览</option><option value="exam">考前自测</option><option value="custom">自定义</option></select></label>
-    <input id="custom" hidden maxlength="400" placeholder="输入学习目标" aria-label="自定义学习目标">
-   </div>
+   <div class="quickOptions">${existing}${identity}</div>
   </details>
   <div class="quickActions">
    <div class="quickRoute"><small id="quickNotice" aria-live="polite"></small><button class="pill" id="quickModel" onclick="modelSettings()" hidden>模型设置</button></div>
-   <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定教学计划</button>
+   <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定学习计划</button>
   </div>
   <div id="quickProgress" hidden tabindex="-1">
    <div role="status" aria-atomic="true"><b id="uploadStatus"></b><span class="cut" id="uploadName"></span><small id="uploadNext"></small></div>
@@ -89,15 +123,22 @@ function enroll(append=false,files=[],linkedDoc=''){
  form.originRoom=k
  form.appending=append
  form.issues=new Map()
- form.oninput=()=>{$('err').textContent='';form.classList.remove('stopped')}
+ form.goalFields=bindGoalFields($('uploadGoal'))
+ form.goalFields.preset.addEventListener('change',quickSummary)
+ form.oninput=()=>{
+  $('err').textContent=''
+  form.classList.remove('stopped')
+  quickSummary()
+ }
  if(append&&c.due)$('quickExam').min=c.due+'T00:00'
  function setRoute(current){
   const {model,providerLabel}=current,online=!!model&&!current.sample
   form.online=online
+  form.shareLearningEvidence=online&&!!current.requiresAI
   form.modelRevision=current.modelRevision
   $('quickModel').hidden=online||!productionLearning()
   $('quickNotice').textContent=online
-    ?`老师会用 ${providerLabel} · ${model} 处理所选课件正文和页码，并使用学习进度摘要制定计划，按量计费。原件和图片留在本机。`
+    ?`Dot 会把所选课件正文、页码和你的学习要求发给 ${providerLabel} · ${model} 来备课，按量计费。${form.shareLearningEvidence?'获准跨课使用的作答摘要也可发送给模型，帮助 Dot 接着讲。你可在学习画像中调整授权。':'模型会用学习进度摘要制定计划。'}原件、图片、跨课原题、答案和私聊留在本机。`
     :productionLearning()?'连接模型后即可上传并备课。':''
   quickSummary()
  }
@@ -120,7 +161,7 @@ function courseNameFromFiles(names,rooms){
  const common=clean(shared.replace(/(?:第\s*\d*|\d+)[章节讲]?\s*$/u,''))
  const title=clean(titles[0].replace(/(?:第\s*\d+\s*[章节讲]|[-_\s]+\d+).*$/u,''))
  const base=Array.from(common.length>=2&&titles.length>1?common:title||titles[0]||stems[0]).slice(0,40)
- const used=new Set(Object.values(rooms).map(r=>r.name))
+ const used=new Set(Object.entries(rooms).filter(([id])=>id!=='home').map(([,r])=>r.name))
  let name=base.join('')
  for(let i=2;used.has(name);i++){
   const suffix=`（${i}）`
@@ -129,8 +170,18 @@ function courseNameFromFiles(names,rooms){
  return name
 }
 function quickSummary(){
- const selected=document.querySelectorAll('#quickImport [name=existing]:checked').length
+ const linked=Array.from(document.querySelectorAll('#quickImport [name=existing]:checked'),el=>S.docs[el.value])
+ const selected=linked.length
  $('quickSummary').textContent=[$('subject')?.value.trim(),selected?'已关联 '+selected+' 份':''].filter(Boolean).join(' · ')
+ const form=$('quickImport'), goal=form.goalFields.selection()
+ const linkedPresets=linked.map(doc=>doc?.goal)
+ const recommended=batch.length
+  ?(batch.every(f=>/\.pptx$/i.test(f.name))&&linkedPresets.every(preset=>preset==='points')?'points':null)
+  :(selected&&S.goalPresets[linkedPresets[0]]&&linkedPresets.every(preset=>preset===linkedPresets[0])?linkedPresets[0]:null)
+ const auto=recommended?'推荐 · '+S.goalPresets[recommended].label:'按材料推荐'
+ form.goalFields.preset.options[0].textContent=auto
+ $('uploadGoalSummary').textContent=(goal.preset==='auto'?auto:S.goalPresets[goal.preset]?.label||'自己写')+
+  (goal.detail&&goal.preset?' · 已补充':'')
  $('quickSubmit').disabled=(!batch.length&&!selected)||(productionLearning()&&!$('quickImport').online)
 }
 function addFiles(fs){
@@ -172,18 +223,22 @@ async function upload(append){
  const name=subject?.value.trim()
  const exam=$('quickExam'),date=exam.value
  if(!exam.reportValidity())return
- const opts={goal:$('goal').value,custom:$('custom').value.trim(),minutes:30,start:S.today}
- if(opts.goal==='custom'&&!opts.custom){
-  $('quickMore').open=true;$('custom').hidden=false;$('custom').focus()
-  return info('请填写自定义学习目标，或选择自动。')
+ const goal=form.goalFields.selection()
+ if(!goal.preset&&!goal.detail){
+  $('uploadGoal').open=true
+  form.goalFields.focus()
+  return info('请写下自己的学习目标，或选择一个预设。')
  }
+ const opts={goal:goal.preset||'custom',custom:goal.preset?'':goal.detail,
+             goal_detail:goal.preset?goal.detail:'',minutes:30,start:S.today}
  const args={k:owner,ids,nickname:$('teacherName')?.value.trim()||'',avatar:+($('avatarIndex')?.value||0),
-             quick:true,cloud:form.online,modelRevision:form.modelRevision}
+             quick:true,cloud:form.online,modelRevision:form.modelRevision,
+             shareLearningEvidence:form.shareLearningEvidence,learningGoal:goal}
  if(date&&(!append||date!==exam.defaultValue))args.exam=date
  const progress=$('quickProgress'),stop=$('stopUpload')
- const elements=Array.from($('modal').querySelectorAll('button:enabled:not(#stopUpload),select:enabled,input:enabled'))
+ const elements=Array.from($('modal').querySelectorAll('button:enabled:not(#stopUpload),select:enabled,input:enabled,textarea:enabled'))
  let stopped=false,retryFocus=$('quickSubmit')
- const stage=(msg,file='',next='解析后，老师会在对话中制定教学计划。扫描页可能需要较长时间。')=>{
+ const stage=(msg,file='',next='导入后，Dot 会在对话中更新学习计划的进度。扫描页可能需要较长时间。')=>{
   $('uploadStatus').textContent=msg
   $('uploadName').textContent=$('uploadName').title=file
   $('uploadNext').textContent=next
@@ -212,7 +267,7 @@ async function upload(append){
   const associated=ids.map(id=>current.docs[id].name)
   if(!append){
    args.name=name
-   if(!autoName&&(Array.from(name).length>40||Object.values(current.rooms).some(r=>r.name===name))){
+   if(!autoName&&(Array.from(name).length>40||Object.entries(current.rooms).some(([id,r])=>id!=='home'&&r.name===name))){
     $('quickMore').open=true
     retryFocus=subject
     return info('请在更多选项里修改课程名称，或在同名课程中追加。')
@@ -240,7 +295,7 @@ async function upload(append){
     transfer=''
     const assigned=owners.get(r.id)
     if(assigned||ids.includes(r.id)){
-     const reason=assigned?'已归入「'+current.rooms[assigned].name+'」，可在原老师处继续学习。':'本批重复文件'
+     const reason=assigned?'已归入「'+current.rooms[assigned].name+'」，可在原课程继续学习。':'本批重复文件'
      form.issues.set(f,reason)
      omitted.push(f.name+' · '+reason)
     }else{
@@ -268,7 +323,7 @@ async function upload(append){
   if(!form.isConnected||form.originRoom!==k||!$('modal').open)return
   if(autoName)args.name=courseNameFromFiles([...loaded,...associated],current.rooms)
   stop.hidden=true
-  stage('正在交给学科老师','',`${ids.length} 份课件已就绪。即将在对话中显示备课进度。`)
+  stage('正在为课程添加课件','',`${ids.length} 份课件已就绪。即将在对话中显示备课进度。`)
   await run('enroll',{...args,notes:[...omitted,...errors]})
   if(!$('modal').open){
    batch=[]

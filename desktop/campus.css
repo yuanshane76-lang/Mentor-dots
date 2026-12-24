@@ -197,10 +197,70 @@ header button.plain{padding:5px}
 #bar .pill{padding:4px 10px;font-size:12px}
 #modeStatus{color:#72767b;font-size:12px}
 .liveReply{white-space:pre-wrap;overflow-wrap:anywhere}
+.liveReply:not([hidden])::after{content:"";display:inline-block;width:2px;height:.95em;margin-inline-start:3px;background:#828781;vertical-align:-.08em}
+.turnTimeline{margin:0 0 12px;border:1px solid #e1e4e0;border-radius:11px;background:#fafbf9;color:#343a36;font-size:13px}
+.turnTimeline summary{cursor:pointer;padding:9px 12px;line-height:1.4}
+.turnTimeline summary small{display:inline;margin-left:6px}
+.turnTimeline>ul{list-style:none;margin:0;padding:0 10px 8px}
+.toolRow{padding:7px 3px;border-top:1px solid #eff0ee;overflow-wrap:anywhere}
+.toolRow>div,.modelThinking>summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.toolRow>div small,.modelThinking>summary small{margin-left:auto;white-space:nowrap}
+.turnTimeline .modelThinking>summary{list-style:none;margin:-5px -3px;padding:7px 3px;border-radius:6px}
+.modelThinking>summary::-webkit-details-marker{display:none}
+.modelThinking>summary:hover{background:#eff1ef}
+.modelThinking>summary svg{color:#737a81}
+.modelThinking[open]>summary svg{transform:rotate(90deg)}
+.reasoningText{margin:11px 0 3px 3px;padding:0 10px 0 12px;max-height:min(36vh,320px);overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;color:#505a67;border-left:2px solid #d9e0ee;user-select:text;scrollbar-width:thin}
+.reasoningText:empty{display:none}
+.toolDot{width:6px;height:6px;border-radius:50%;background:#638273;flex:none}
+.thinkingRow .toolDot{background:#858da8}
+.toolRunning .toolDot{background:#376dce;outline:3px solid #e1eafd}
+.toolFailed .toolDot{background:#a75439}
+.toolSubject,.toolRow p{color:#68706b}
+.toolRow p,.toolRow ol{margin:4px 0 0 13px}
+.toolRow ol{padding-left:18px}
+.thoughtDetail{margin:6px 0 0 13px;padding-left:8px;border-left:2px solid #d9e0ee}
+.turnTimeline .thoughtDetail summary,.thoughtDetail summary{padding:4px 0;color:#485773}
+.thoughtDetail p,.toolRow .thoughtDetail p{margin:3px 0 7px;white-space:pre-wrap;color:#505a67}
+.teachingVisual{margin:12px 0 14px;padding:12px;border:1px solid #dce5e2;border-radius:12px;background:#f6faf9}
+.teachingVisual figcaption{margin-bottom:10px;color:#234942;font-size:14px;font-weight:650}
+.teachingVisual ol{display:flex;list-style:none;gap:23px;margin:0;padding:0}
+.teachingVisual li{position:relative;flex:1;min-width:0;display:flex}
+.teachingVisual li>div{flex:1;min-width:0;padding:8px 10px;border:1px solid #dce5e2;border-radius:9px;background:#fff}
+.teachingVisual li b{display:block;font-size:13px;line-height:1.45;color:#214842}
+.teachingVisual li p{font-size:12px;line-height:1.55;margin:4px 0 0;color:#566661}
+.teachingArrow{position:absolute;top:50%;right:-20px;transform:translateY(-50%);color:#507a6f;font-size:16px}
+.teachingArrow::before{content:"→"}
+.teachingCompare ol{gap:9px;flex-wrap:wrap}
+.teachingCompare li{flex:1 1 135px}
+.teachingCompare li>div{border-top:2px solid #648779}
+.teachingCompare li:nth-child(even)>div{border-top-color:#8396b4}
+@container(max-width:600px){
+ .teachingFlow ol{display:grid;gap:21px}
+ .teachingArrow{top:auto;bottom:-20px;right:50%;transform:translateX(50%)}
+ .teachingArrow::before{content:"↓"}
+}
+.officeAttachments,.userFiles{display:flex;gap:6px;flex-wrap:wrap;white-space:normal}
+.officeAttachments{padding:0 4px 7px}
+.userFiles{margin-top:6px}
+.fileBadge{min-width:0;max-width:100%;display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #dedfe0;border-radius:7px;background:#fafafa;color:#565d5b;font-size:12px;overflow-wrap:anywhere}
+.fileBadge svg{flex:none}
+.fileBadge>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fileBadge button{border:0;background:none;padding:1px;display:inline-flex;color:inherit;cursor:pointer}
+.artifactList{display:grid;gap:7px;margin-top:10px}
+.officeArtifact{display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px;padding:8px 10px;border:1px solid #dedfe0;border-radius:10px}
+.officeArtifact>div{flex:1;min-width:80px}
+.officeArtifact b{display:block;overflow-wrap:anywhere;font-size:13px}
+.officeArtifact small{font-size:11px}
+.officeArtifact .plain{min-height:28px;font-size:12px;padding:2px 4px}
+#tools #stopReply{flex:none;border-radius:50%;width:35px;height:35px;color:white;background:#202323;display:grid;place-items:center}
+#stopReply[hidden],#send[hidden],.officeAttachments[hidden],.liveStatus[hidden]{display:none}
+#stopReply span{width:11px;height:11px;border-radius:2px;background:currentColor}
 .liveTurn .liveStatus{color:var(--mute)}
 .waiting .name .face,.waiting .person.active .face{animation:think .95s ease infinite}
 .waiting .name .pupils{transform:translate(-3px,-3px)}
 .waiting #messages button,.waiting #tools button{pointer-events:none}
+.waiting #tools #stopReply{pointer-events:auto}
 #archives{margin-top:14px}
 summary{cursor:pointer;font-size:13px;color:#64666b;padding:8px}
 .cut,.pname span,.name span,.name strong,.pname b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -208,7 +268,7 @@ summary{cursor:pointer;font-size:13px;color:#64666b;padding:8px}
 .name{flex-shrink:1}
 .name span{max-width:28cqw}
 .name strong{max-width:22cqw}
-.pname b{max-width:48%}
+.pname:has(span) b{max-width:48%}
 .pname span{flex:1}
 #drawer .preview .face{margin:0}
 #drawer .dsub{margin-top:6px}
@@ -219,7 +279,26 @@ summary{cursor:pointer;font-size:13px;color:#64666b;padding:8px}
 .card .pill,.card .outline,.card .p,.task,.tag{font-size:13px}
 .card h2{font-size:16px}
 .drawerBody>.spread h2{font-size:14px}
+.lessonFocus{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:0 0 9px;min-width:0}
+.lessonFocus strong{font-size:16px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.lessonSourceLink{display:inline-flex;text-align:left;align-items:center;gap:6px;color:var(--mute);padding:2px 0;font-size:12px;line-height:1.4;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.lessonSourceLink svg{flex:none}
+.lessonSourceLink:hover{color:#18191a;text-decoration:underline}
 .bodyText{white-space:pre-wrap;line-height:1.85}
+.webCite{font-size:.8em;vertical-align:.15em;color:#275a91;text-decoration:none;white-space:nowrap}
+.webSources{display:grid;margin:12px 0 6px;gap:2px;white-space:normal}
+.webSources>small{margin-bottom:3px}
+.webSource{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;text-decoration:none;color:#354253;font-size:13px}
+.webSource b,.webSource small{font-weight:400;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.webSource span,.webSource svg{color:#687989}
+.webSource:hover,.webSource:focus-visible,.webCite:hover{background:#f2f5f8}
+.webSource:hover b,.webCite:hover{text-decoration:underline}
+@media(max-width:800px){.webSource{grid-template-columns:auto minmax(0,1fr) auto;row-gap:1px}.webSource small{grid-column:2}.webSource svg{grid-column:3;grid-row:1/3}}
+.lessonTable{max-width:100%;margin:8px 0;overflow-x:auto;border:1px solid var(--line);border-radius:10px;white-space:normal}
+.lessonTable table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
+.lessonTable th,.lessonTable td{padding:8px 12px;min-width:5em;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.lessonTable th{background:#f6f7f7;font-weight:600}
+.lessonTable td{border-top:1px solid var(--line)}
 .words small,.card small,.sub,#form small,.drawerBody small{display:block;color:var(--mute);font-size:12.5px;line-height:1.65}
 .words>.bodyText+small{margin-top:6px}
 .outline,.p,.flat{font-size:14px;line-height:21px;padding:8px 13px;border-radius:12px;gap:7px}

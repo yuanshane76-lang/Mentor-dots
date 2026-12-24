@@ -101,3 +101,32 @@
 .studyNote{padding:12px 0;border-bottom:1px solid #e8e8ea;overflow-wrap:anywhere}
 .studyNote summary{cursor:pointer;line-height:1.6}
 .studyNote textarea{display:block;width:100%;min-height:76px;font:inherit;border:1px solid #dedee0;border-radius:10px;padding:9px}
+.lessonBasis{margin-top:6px}
+.lessonBasis .link{font-size:12.5px;color:#555c60;flex-wrap:wrap;text-align:left}
+.lessonSharing summary{font-weight:600;cursor:pointer;margin-bottom:8px}
+.lessonSharing label{display:flex;align-items:flex-start;gap:8px;margin:10px 0;color:var(--txt);overflow-wrap:anywhere}
+.lessonSharing label input{width:auto;flex:none;margin-top:3px}
+.learningClaim .quick{flex-wrap:wrap}
+.learningClaim textarea{margin-top:8px}
+.claimBasis,.lessonExperience .folioItem{overflow-wrap:anywhere}
+.goalDone{margin-bottom:10px;color:#28644e}
+.goalFields{display:grid;gap:6px;min-width:0}
+.goalHint{color:var(--mute);line-height:1.5}
+.goalExtra summary{cursor:pointer;color:#43464b;font-size:13px}
+#form .goalExtra textarea{height:auto;min-height:62px;resize:vertical;margin-top:6px}
+#modal[open]:has(#learningGoalEditor){display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+#modal:has(#learningGoalEditor)>#form{min-height:0}
+#modal:has(#learningGoalEditor)>#err:empty{display:none}
+#learningGoalEditor{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+#learningGoalEditor .goalInputs{overflow:auto;min-height:0;padding:3px 4px 5px;margin-inline:-4px}
+#learningGoalEditor .goalFields{margin-bottom:12px}
+#learningGoalEditor .goalActions{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:480px){
+ #learningGoalEditor .goalActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #saveIntent{grid-column:1/-1;grid-row:1}
+ #learningGoalEditor .goalActions .pill{font-size:12px;padding:6px 8px}
+}
+.goalProgress{display:grid;gap:8px;overflow-wrap:anywhere}
+.goalProgress small,.planGoal small{display:block;color:var(--mute)}
+.goalProgress p{margin:0}
+.planGoal{display:grid;gap:3px;overflow-wrap:anywhere}

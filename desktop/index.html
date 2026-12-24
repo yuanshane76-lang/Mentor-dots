@@ -33,7 +33,7 @@ dialog{border:1px solid #e5e5e6;box-shadow:0 14px 38px #1112}
 #modelWarning:empty{display:none}
 </style><body class="hideTeam"><aside id="side"></aside><header id="head"></header><div id="layout"><main id="main"></main><section id="team"></section></div><dialog id="modal"></dialog><div id="toast" role="status"></div><script>
 const icons=/*ICONS*/{}, el=id=>document.getElementById(id),I=k=>'<svg class="ico" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+icons[k]+'</svg>', safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),btn=(k,a,label)=>'<button title="'+label+'" aria-label="'+label+'" onclick="'+a+'">'+I(k)+'</button>'
-const roles=['主导师','授课导师','诊断师','出题师','评估师'],names=['星野','知夏','小析','阿策','衡一'],colors=['#ec9b22','#457dea','#289d6a','#d55e86','#8b6ac7'],jobs=['协调学习任务与复练顺序','讲解原理，按需给出提示','区分数值比较和区间规则','生成可复算的单峰函数','独立核验试探值与保留区间'],levels=['未验证','已讲解','辅助完成','独立通过','迁移通过','延迟复测通过'],statuses={assisted:'提示后完成',shown:'教师示范',independent:'独立答对',open:'待验证',superseded:'已由新题验证'}
+const roles=['学习安排','概念讲解','错因分析','生成练习','作答核验'],names=['星野','Dot','小析','阿策','衡一'],colors=['#ec9b22','#457dea','#289d6a','#d55e86','#8b6ac7'],jobs=['协调学习任务与复练顺序','讲解原理，按需给出提示','区分数值比较和区间规则','生成可复算的单峰函数','独立核验试探值与保留区间'],levels=['未验证','已讲解','辅助完成','独立通过','迁移通过','延迟复测通过'],statuses={assisted:'提示后完成',shown:'演示已查看',independent:'独立答对',open:'待验证',superseded:'已由新题验证'}
 let state,locked=false,timer
 // Both views share one WebView. A course experiment may be local-only even
 // when the main window has an active model for reading and planning.
@@ -171,11 +171,11 @@ return '<div class="scale"><small>点出较大的函数值</small><div>'+a.map((
 function focusLab(){if(document.body.classList.contains("studying"))closeLibrary();window.scrollTo({top:0,behavior:'smooth'});el('modal').close();el('chart').animate([{opacity:.4},{opacity:1}],{duration:410})}
 function render(){
 let {spec:s,points:p}=state
-el('head').innerHTML=`<div class="row">${btn('PanelLeft',"document.body.classList.toggle('hideNav')",'切换课程栏')}<span class="division"></span>高级运筹学 ${I('ChevronRight')}<b>一维搜索方法</b></div><div class="row"><button onclick="show('settings')"><span id="labModel"></span></button><span class="division"></span>${btn('PanelRight',"document.body.classList.toggle('hideTeam')",'切换导师团队')}</div>`
+el('head').innerHTML=`<div class="row">${btn('PanelLeft',"document.body.classList.toggle('hideNav')",'切换课程栏')}<span class="division"></span>高级运筹学 ${I('ChevronRight')}<b>一维搜索方法</b></div><div class="row"><button onclick="show('settings')"><span id="labModel"></span></button><span class="division"></span>${btn('PanelRight',"document.body.classList.toggle('hideTeam')",'切换实验面板')}</div>`
 let intro=s.turn==1?'我们来做一次区间搜索。观察两个试探点的函数值，试着判断下一步应该保留哪段区间。':'区间已经缩小了。留意上轮保留下来的试探点，再比较这两个函数值。'
 let choices=[['L','A','左',s.a,p.y],['R','B','右',p.x,s.b]]
 el('main').innerHTML=`<div><div class="title"><h1>黄金分割法</h1><span class="pill">${label('FlaskConical','交互实验')}</span>${btn('Bookmark',"act('bookmark')",state.bookmark?'取消收藏':'收藏本节')}</div><div class="subtitle">${s.series?'自编变式 '+s.series:'讲义第 31 页 · 原题'}<i></i>第 ${s.turn} 轮迭代<i></i>停止条件 L ≤ 0.04</div></div>
-<div class="tutor">${avatar(1)}<div><h3>知夏<small>授课导师</small></h3><p>${intro}</p></div></div>
+<div class="tutor">${avatar(1)}<div><h3>Dot<small>概念讲解</small></h3><p>${intro}</p></div></div>
 <div class="lab"><div class="labtop spread"><div class="eqwrap"><span class="equation">f(x) = ${s.h==null?'e<sup>x</sup> − 5x':'(x − '+s.h+')² − 4'}</span><span class="domain">x ∈ [${num(s.a)}, ${num(s.b)}]</span></div><button class="link" onclick="show('principle')">${label('BookOpen','查看原理')}</button></div>
 <div class="chart" id="chart"><svg></svg></div>
 <div class="question"><div class="spread"><span>${state.done?'本轮保留区间':'要寻找极小值，下一步保留哪个区间？'}</span><small>α ≈ 0.618</small></div>
@@ -183,7 +183,7 @@ el('main').innerHTML=`<div><div class="title"><h1>黄金分割法</h1><span clas
 ${state.feedback?`<div class="response">${avatar(state.speaker)}<div><b>${names[state.speaker]} · ${roles[state.speaker]}</b>${safe(state.feedback)}</div></div>${state.choice&&!state.done?numberLine(p):""}`:''}</div></div>
 <div class="spread"><div class="actions">${!state.done?`<button onclick="act('hint')" ${state.hint>=4?'disabled':''}>${label('Lightbulb',state.hint?'再给个提示':'给我提示')}</button><button onclick="act('show')">${label('Eye','查看解答')}</button>`:''}<button onclick="act('new')">${label('RefreshCw','换道题')}</button></div>
 ${state.done?`<button class="primary" onclick="act('${s.turn>=7?'new':'next'}')">${s.turn>=7?'完成 · 再练一题':'下一轮迭代'} ${I('ArrowRight')}</button>`:`<small>提示 ${state.hint} / 4</small>`}</div>
-<div class="compose"><form onsubmit="event.preventDefault();ask()"><span class="accent">${I('Sparkles')}</span><input id="msg" aria-label="追问导师" maxlength="400" placeholder="问问导师，例如：为什么这个点能复用？"><button class="primary" title="发送">${I('ArrowUp')}</button></form><div class="foot">${label('HardDrive','进度已保存在本机')}　·　<span id="modelFoot"></span></div></div>`
+<div class="compose"><form onsubmit="event.preventDefault();ask()"><span class="accent">${I('Sparkles')}</span><input id="msg" aria-label="继续提问" maxlength="400" placeholder="问 Dot，例如：为什么这个点能复用？"><button class="primary" title="发送">${I('ArrowUp')}</button></form><div class="foot">${label('HardDrive','进度已保存在本机')}　·　<span id="modelFoot"></span></div></div>`
 
 paintModel()
 if(state.bookmark)el('main').querySelector('.title button svg').setAttribute('fill','#617ea8')
@@ -193,7 +193,7 @@ const watch=new ResizeObserver(()=>graph())
 function timeline(n){return state.logs.slice(0,n).map(([t,i,msg,src])=>`<div class="event" style="--color:${colors[i]}"><div class="spread"><b>${names[i]}${n>4?' · '+safe(src):''}</b><small>${new Date(t*1000).toTimeString().slice(0,5)}</small></div><p>${safe(msg)}</p></div>`).join('')}
 function team(){
 const active=state.done?4:state.speaker, jobsNow=['统筹本节学习',state.done?'已完成讲解':'引导你完成本轮',state.choice&&!state.done?'已定位待查步骤':'等待作答分析','已准备本轮题目',state.done?'本轮已核验':'已复算两点数值']
-el('team').innerHTML=`<div class="spread"><h2 class="row">${I('UsersRound')}导师团队</h2><span class="count">5 个角色</span></div><div class="people">${roles.map((r,i)=>`<button class="person" onclick="show('p${i}')">${avatar(i,i==active)}<div class="grow"><b>${names[i]}</b><span class="tag" style="background:${colors[i]}16;color:${['#3271d5','#346ebc','#157f70','#a36419','#aa487a'][i]}">${r}</span><small>${jobsNow[i]}</small></div>${I('ChevronRight')}</button>`).join('')}</div><div class="spread section"><h3 class="row">${I('Activity')}协作动态</h3><button class="link" onclick="show('all')">全部 ${I('ChevronRight')}</button></div><div class="timeline">${timeline(4)}</div>
+el('team').innerHTML=`<div class="spread"><h2 class="row">${I('UsersRound')}实验分工</h2><span class="count">5 个角色</span></div><div class="people">${roles.map((r,i)=>`<button class="person" onclick="show('p${i}')">${avatar(i,i==active)}<div class="grow"><b>${names[i]}</b><span class="tag" style="background:${colors[i]}16;color:${['#3271d5','#346ebc','#157f70','#a36419','#aa487a'][i]}">${r}</span><small>${jobsNow[i]}</small></div>${I('ChevronRight')}</button>`).join('')}</div><div class="spread section"><h3 class="row">${I('Activity')}协作动态</h3><button class="link" onclick="show('all')">全部 ${I('ChevronRight')}</button></div><div class="timeline">${timeline(4)}</div>
 <div class="status"><div class="spread"><b>区间取舍</b><small class="accent">M${state.level} · ${levels[state.level]}</small></div><div class="progress">${[1,2,3,4,5].map(i=>'<div class="'+(state.level>=i?'fill':'')+'"></div>').join('')}</div><p>${state.level>=3?'已在无提示下答对，继续巩固。':'独立答对新题后更新掌握等级。'}</p></div>`}
 function dialog(title,content){el('modal').innerHTML=`<div class="spread"><h2>${title}</h2>${btn('X',"el('modal').close()",'关闭')}</div>${content}`;el('modal').showModal()}
 function lesson(i){dialog(['单峰函数','','Fibonacci 搜索法','牛顿法'][i],'<p>'+['在当前区间内，函数先严格下降再严格上升。若两个试探点都在谷底右边，左点一定比右点低。黄金分割法利用这个事实排除一段区间。','','通过相邻 Fibonacci 数的比值选择试探点，适用于提前限定计算次数的情形。随着次数增加，试探比例会趋近黄金比例。','若二阶导数非零，可以用 x − f′(x)/f″(x) 作为下一次试探。它依赖局部曲率，起点选择会影响收敛。'][i]+'</p><small>概念速览 · 本版交互实验开放黄金分割法</small>')}
@@ -221,15 +221,15 @@ let revision=''
 try{
 if(['new','chat','choose'].includes(op)){
 const [title,detail,count]={
- new:['换一道题','将新题的区间端点发给出题导师，生成候选试题。',1],
- chat:['追问导师',`将当前题目、完成状态和你的追问发给授课导师。“${arg}”`,1],
- choose:['核对本轮作答',`将题目、试探值、你的选择（保留${arg==='L'?'左':'右'}侧）、提示次数和判题结果发给导师，核验答案并给出下一步建议。`,3]
+ new:['换一道题','使用新区间的端点生成候选练习。',1],
+ chat:['继续提问',`结合当前题目和完成状态回答你的追问。“${arg}”`,1],
+ choose:['核对本轮作答',`将题目、试探值、你的选择（保留${arg==='L'?'左':'右'}侧）、提示次数和判题结果用于核验答案并给出下一步建议。`,3]
 }[op]
 const approved=await authorizeModel(title,detail,count,'确认发送',true)
 if(!approved)return
 revision=approved.revision
 if(approved.model){
-el('toast').textContent={new:'阿策正在出题，衡一将复算验证…',chat:'知夏正在组织讲解…',choose:'衡一与小析并行核验，星野随后汇总…'}[op]
+el('toast').textContent={new:'正在生成并核对练习…',chat:'Dot 正在准备讲解…',choose:'正在核对作答…'}[op]
 document.querySelectorAll('.person').forEach((b,i)=>{if(({new:[3],chat:[1],choose:[2,4]})[op].includes(i)){b.classList.add('working');b.querySelector('small').textContent='正在处理…'}})
 }
 }

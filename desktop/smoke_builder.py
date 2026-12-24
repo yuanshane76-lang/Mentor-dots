@@ -108,7 +108,9 @@ def main():
               patch.object(app, "infer", side_effect=simulate),
               patch("materials.cloud_parse", side_effect=no_network),
               patch("socket.create_connection", side_effect=no_network)):
-            api = Preview(Path(home))
+            # This fixture starts with older materials that only have a local index.
+            # The production import path is exercised by smoke_quick_import.py.
+            api = Preview(Path(home), local_testing=True)
             course = seed(api)
             api.launch(lambda desktop: exercise(desktop, output, course, report))
             if not getattr(api, "passed", False):

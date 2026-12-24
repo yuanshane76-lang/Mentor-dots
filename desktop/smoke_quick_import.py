@@ -22,6 +22,7 @@ def exercise(api, output, report, started, resume):
     tour = Tour(api, output, False)
     js, wait = tour.js, tour.wait
     wait("typeof S !== 'undefined' && !!S && !!S.model && !!document.querySelector('.welcome')")
+    assert js("$('top').querySelector('.name strong').textContent") == "Mentor"
     entries = []
     for n, (_title, pages) in enumerate(LESSONS, 1):
         data = base64.b64encode(deck(pages)).decode("ascii")
@@ -51,6 +52,8 @@ def exercise(api, output, report, started, resume):
             raise AssertionError("No preparation request after upload")
         course = js("k")
         assert js("c.exam") == exam
+        assert js("$('top').querySelector('.name strong').textContent === c.name + ' Dot'")
+        assert "Dot 正在制定学习计划" in js("$('preparationCard').textContent")
         assert js("!!c.name && !!$('preparationCard').textContent.trim()")
         assert not js("qaInterruptions")
         tour.shot("preparing")
@@ -75,6 +78,18 @@ def exercise(api, output, report, started, resume):
     assert js("S.plan.length===0 && S.version===0")
     assert len(js("qaInterruptions")) == 1
     tour.shot("schedule")
+    js("$('modal').close()")
+    wait("!$('modal').open")
+    js("void courseMap()")
+    wait("!!$('topicList') && $('title').textContent === '课程本体'")
+    js("showNetwork()")
+    wait("!!$('nodeProof')?.querySelector('button[onclick^=viewConceptEvidence]')")
+    node = js("syllabusView.netNode.id")
+    js("$('nodeProof').querySelector('button[onclick^=viewConceptEvidence]').click()")
+    wait("!!$('folioPoints')?.querySelector('details[open] .pointBody')")
+    assert js("folioData.courses[folioIndex].points[+$('folioPoints').querySelector('details[open]').dataset.index].graphId") == node
+    assert js("$('folioPoints').textContent.includes('暂无作答证据')")
+    assert js("$('folioPoints').textContent.includes('课件出处')")
     expected = dict(extract=2, extract_review=2, combine=1, combine_review=1)
     if Counter(report["calls"]) != expected:
         raise AssertionError("Unexpected model stages or duplicate preparation on room switch")

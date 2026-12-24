@@ -180,7 +180,7 @@ class CourseBuilder:
     def _start(self, k, a, editing):
         view = self.school.call("courseMap",dict(k=k))
         check(not view["archive"] and view["files"],"请先恢复课程或添加课件。")
-        check(view["revision"]==a.get("revision"),"知识体系已更新，请刷新。")
+        check(view["revision"]==a.get("revision"),"课程本体已更新，请刷新。")
         lib = self.school.lib
         docs = {f["id"]:(lib.get(f["id"]), self.school.pages(f["id"])) for f in view["files"]}
         j = Session(k,view["revision"],self.status(),docs,view["files"])

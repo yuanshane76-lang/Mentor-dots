@@ -18,6 +18,8 @@ _CREDIT = re.compile(r"^(?:主讲|授课|讲师|作者|课程编号|任课教师
 _ABSTRACT = re.compile(r"^\s*(?:abstract|摘\s*要)\s*(?:[.:：—-]\s*(?P<body>.*))?\s*$", re.I)
 _BODY = re.compile(r"[。？！?!；，,=<>≤≥]|必须|满足|定义为|表示|用于|是指|如果|(?:\bis\b|\bare\b|\bif\b)", re.I)
 _VISUAL = re.compile(r"如图|下图|图中|读图|见表|如下表|图\s*\d+|figure\s*\d+|[\ufffd\ue000-\uf8ff]|[=≤≥]\s*$", re.I)
+_SENTENCE_END = re.compile(r"[.!?。！？][\"'”’）)]*$")
+_NEW_ITEM = re.compile(r"^(?:[•●▪]|[-*]\s|\d+[.)]\s)")
 
 
 def _rows(doc, pages, page):
@@ -69,6 +71,30 @@ def _rows(doc, pages, page):
     if first_body is not None and not has_abstract and doc.get("goal") != "custom":
         rows = [(i, text) for i, text in rows if i >= first_body or bank.detect(text) != "recall"]
     return rows
+
+
+def paper_span(doc, pages, page, index):
+    """Keep wrapped prose together without moving a cited page or its starting line."""
+    if doc.get("ext") != "pdf" or doc.get("deck") or doc.get("goal") != "overview":
+        return None
+    lines = []
+    for offset, raw in _rows(doc, pages, page):
+        if offset < index:
+            continue
+        line = raw.strip()
+        if offset != index + len(lines) or (lines and _NEW_ITEM.match(line)):
+            break
+        lines.append(line)
+        if len(lines) == 5 or _SENTENCE_END.search(line):
+            break
+    if lines:
+        return index + len(lines) - 1, " ".join(lines)[:800]
+
+
+def continuation(doc, pages, page, index):
+    """Resolve the next point identically for a preview and a student's click."""
+    span = paper_span(doc, pages, page, index)
+    return preview(doc, pages, page, (span[0] if span else index) + 1)
 
 
 def preview(doc, pages, page=1, i=0, *, anchor=False):

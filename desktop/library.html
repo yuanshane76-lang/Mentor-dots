@@ -166,13 +166,13 @@ function drawPlan(){
 let work=el('work'),d=current;work.scrollTop=0
 if(aiLibrary()){
  if(!d){
-  work.innerHTML=`<div class="blank"><h1>还没有课件</h1><button class="primary" onclick="el('materialFile').click()">上传给 AI 老师</button></div>`
+  work.innerHTML=`<div class="blank"><h1>还没有课件</h1><button class="primary" onclick="el('materialFile').click()">上传课件</button></div>`
   return
  }
  const owner=parent.materialOwner(d.id)
  work.innerHTML=`<small>${d.count} 页</small><h1>${safe(d.name)}</h1>
  ${(d.parseWarnings||[]).map(s=>`<p class="l-status">${safe(s)}</p>`).join("")}
- <div class="planbuttons"><button class="primary" onclick="parent.studyMaterial(current.id)">${owner?'打开课程课件':'交给 AI 老师'}</button>
+ <div class="planbuttons"><button class="primary" onclick="parent.studyMaterial(current.id)">${owner?'打开课程课件':'添加到课程'}</button>
  <button onclick="learnTask(null,1)">查看原页</button><button onclick="deletePlan()">移除材料</button></div>`
  return
 }
@@ -205,7 +205,7 @@ el('work').innerHTML=`<div class="spread navpages"><button onclick="drawPlan()">
 ${r.ocr?'<small>本机 OCR 提取，请核对原件中的数字、公式和缩写。</small>':r.unreadable?'<small>本页没有识别到可靠正文，请核对原件。</small>':''}
 <section class="sheet">${r.image?`<img alt="PDF 第 ${num} 页" onclick="this.classList.toggle('zoom')" src="data:image/jpeg;base64,${r.image}">`:`<small>第 ${num} 张幻灯片 · 文字视图</small>${r.lines.map(x=>'<p>'+safe(x)+'</p>').join('')||'未提取到文字，请核对原件。'}`}</section>
 ${t?`<div class="spread"><small>完成标记代表学习进度，不计作独立掌握。</small><button class="primary" ${d.paused||num!==t.page?'disabled':''} onclick="updateDoc('done',{index:${i}},false)">${t.done?'标为待学':'完成本项'}</button></div>`:''}
-<div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">问导师</button></div><small>已关联的课程在老师私聊中继续。<span id="coachMode"></span></small><p id="coachA"></p></div>`
+<div class="sheet"><div class="row">${avatar(1)}<b>按本页讲解</b></div><div class="coachBox"><input id="coachQ" placeholder="我看不懂这一页的第二个公式" maxlength="500"><button class="primary" onclick="askPage(this)">提问</button></div><small>已关联的课程在课程对话中继续。<span id="coachMode"></span></small><p id="coachA"></p></div>`
 paintModel()
 el('work').scrollTop=0
 }catch(e){fail(e)}
@@ -221,7 +221,7 @@ if(window!==parent){
 }else if(pywebview.api.desk){
 const r=await pywebview.api.desk('pageChat',{doc:doc.id,page,question})
 if(r.error)throw Error(r.error)
-if(r.assigned){out.textContent='已交给本学科老师，请在私聊中继续。';return}
+if(r.assigned){out.textContent='已添加到这门课，请在私聊中继续。';return}
 }
 if(!b.isConnected)return
 const approved=await authorizeModel('按本页讲解',

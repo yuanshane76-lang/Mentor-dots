@@ -5,6 +5,7 @@ import app,teaching,hashlib
 import sys
 import json
 import os
+from shutil import copyfile
 import threading
 import time
 import traceback
@@ -25,16 +26,26 @@ def spawn(fn,*args):
 
 AI_ACTIONS = INTERACTIVE | {"reviewPoint", "draft", "other", "enroll", "prepareExisting",
                             "retryPreparation", "buildStart", "buildRun", "mapPreview", "mapReview"}
+MAIN_TITLE = "Mentor-dots · 学习空间"
+MINI_TITLE = "Mentor-dots · 学习对话"
 
 
 class Desktop(Studio):
-    def __init__(self, home=HOME, enable=True, *, local_testing=False):
+    def __init__(self, home=HOME, enable=True, *, local_testing=False, pilot_source=None, learning_review=False):
         super().__init__(home,enable)
         from step_advice import Coaching
         self._coach=Coaching()
         self.require_ai = enable and not local_testing
-        self._school=School(self._library, ai_only=self.require_ai)
-        self._bots=BotManager(self)
+        self._school=School(self._library, ai_only=self.require_ai,review=bool(pilot_source or learning_review))
+        candidate=None
+        if pilot_source:
+            from maus_worker import OpenMausWorker
+            def name_for(k):
+                room=self._school.call("get",{"k":k})["rooms"].get(k)
+                return room["displayName"] if room else "课程 Dot"
+            candidate=OpenMausWorker(pilot_source,home/"pilot-logs",name_for)
+        self._bots=BotManager(self,candidate)
+        self._pilot=bool(pilot_source)
         from course_builder import CourseBuilder
         self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
         from syllabus import Review
@@ -81,7 +92,7 @@ class Desktop(Studio):
                 if not current() or self._connection is None:
                     raise ValueError("模型设置已变化，请重新备课。")
                 connection = self._connection
-            return self._bots.worker.ask(connection, context, current=current, mcp=mcp)
+            return self._bots.ask(connection, context, current=current, mcp=mcp)
 
     def workspace_page(self):
         return page().replace('<body class="hideTeam">','<body class="hideTeam embedded">',1).replace(
@@ -103,11 +114,32 @@ class Desktop(Studio):
 
     def desk(self,op,a):
         try:
+            if op in ("_reviewBegin","_reviewFinish"):
+                raise ValueError("这是后台学习回顾操作。")
+            if op=="reviewTarget":
+                return self._school.call(op,a)
             if self._resetting and op != "resetLocalData":
                 raise ValueError("正在重置本地数据。")
             k=a.get("k","home")
             if op == "teacherActivity":
                 return self._bots.activity_for(k, a.get("clientTurn"))
+            if op == "stopTeacher":
+                return {"stopped": self._bots.stop(k, a.get("clientTurn"))}
+            if op in ("openOfficeFile", "saveOfficeFile"):
+                source = self._school.office_file(k, a.get("id"))
+                try:
+                    if op == "openOfficeFile":
+                        os.startfile(str(source))
+                    else:
+                        view = self._windows["mini" if a.get("mini") is True else "main"]
+                        destination = view.create_file_dialog(webview.FileDialog.SAVE, save_filename=source.name)
+                        if destination:
+                            target = Path(destination[0])
+                            if target.resolve() != source.resolve():
+                                copyfile(source, target)
+                except OSError:
+                    raise ValueError("无法打开或保存文件，请检查系统关联或目标目录。") from None
+                return {}
             if op in ("answerScratch","saveSplitWidths"):return self._school.call(op,a)
             if op.startswith("_") or op in ("lessonModel","finishPiLesson"):
                 raise ValueError("内部操作")
@@ -153,12 +185,14 @@ class Desktop(Studio):
                 return self._builder.call(op,k,a)
             if op=="portrait":
                 return self._school.call("portrait")
+            if op=="learningContext":
+                return self._school.call(op,a)
             if op in ("mapPreview","mapReview","stepPreview","stepCoach","preview","ai"):
                 route=self.model_status()
                 model=route["model"]
                 version=route["revision"]
                 send=self._sender(version)
-            if op in ("clear","archive","resetMap") or op=="enroll" and k!="home":
+            if op in ("clear","archive","deleteCourse","resetMap") or op=="enroll" and k!="home":
                 self._review.revoke(k)
                 self._builder.revoke(k)
             if op in ("courseMap","resetMap"):
@@ -232,13 +266,13 @@ class Desktop(Studio):
                 return {"assigned":True}
             if op=="lab":
                 if self.require_ai:
-                    raise ValueError("请在老师对话中生成本课练习。")
-                r=self._school.call("get",a)["rooms"][k]
-                ref=r["next"]
-                if not ref or k=="home":raise ValueError("请先选定相关课程和页面。")
-                lines=self._school.pages(ref["doc"])[ref["page"]-1]
-                if teaching.bank.detect(" ".join(lines))!="branch":raise ValueError("请选择黄金分割或单峰函数所在页。")
+                    raise ValueError("请在课程对话中生成本课练习。")
                 with self._lab_lock:
+                    r=self._school.call("get",a)["rooms"].get(k)
+                    ref=r["next"] if r else None
+                    if not ref or k=="home":raise ValueError("请先选定相关课程和页面。")
+                    lines=self._school.pages(ref["doc"])[ref["page"]-1]
+                    if teaching.bank.detect(" ".join(lines))!="branch":raise ValueError("请选择黄金分割或单峰函数所在页。")
                     self._lab=(k,ref,Studio(self._home/"labs"/k,False))
                 op="get"
             if op in ("stepPreview","stepCoach"):
@@ -283,6 +317,8 @@ class Desktop(Studio):
                 self._watch.stop()
                 self._update_bar()
             if op=="startup":
+                if self._pilot:
+                    raise ValueError("候选版可以从脚本打开或从托盘退出。")
                 import winreg
                 with winreg.CreateKey(winreg.HKEY_CURRENT_USER,local_reset.RUN_KEY) as registry:
                     if a["value"]:
@@ -304,14 +340,26 @@ class Desktop(Studio):
             if op=="quit":
                 spawn(self._exit)
                 return {}
-            if op in ("clear","archive"):
+            if op in ("clear","archive","deleteCourse"):
                 with self._lab_lock:
                     state=self._school.call(op,a)
                     if self._lab and self._lab[0]==k:
                         self._lab=None
-                with self._grants_lock:self._grants.clear()
+                with self._grants_lock:
+                    if op=="deleteCourse":
+                        self._grants={token:grant for token,grant in self._grants.items() if grant[1]!=k}
+                    else:
+                        self._grants.clear()
+                if op=="deleteCourse":
+                    if self._notified==k:self._notified="home"
+                    watch=self._watch.session
+                    if watch and watch["k"]==k:
+                        self._watch.stop()
+                        self._update_bar()
             elif op in INTERACTIVE and self.model_status()["teachers"] and not self._sample:
                 state=self._bots.run(op,a)
+                if state.get("interrupted"):
+                    return state
             else:state=self._school.call(op,a)
             if quick and a["cloud"]:
                 owner=state["selected"]
@@ -407,13 +455,13 @@ class Desktop(Studio):
         SystemEvents.SessionSwitch+=lock
         tray=F.NotifyIcon()
         tray.Icon=Icon(app.APP_ICON)
-        tray.Text="Mentor-dots · 我的老师与课程"
+        tray.Text=MAIN_TITLE
         menu=F.ContextMenuStrip()
         def add(label,fn):
             item=menu.Items.Add(label)
             item.Click+=lambda *_:spawn(fn)
         add("打开 Mentor-dots",lambda:self._open("main"))
-        add("老师私聊",lambda:self._open("mini"))
+        add("学习对话",lambda:self._open("mini"))
         add("暂停 / 恢复跟课",lambda:self.desk("hold",{}))
         add("停止跟课",lambda:self.desk("stop",{}))
         add("切换今日免打扰",lambda:self.desk("quiet",{}))
@@ -471,7 +519,8 @@ class Desktop(Studio):
         win=self._windows["main"]
         win.events.loaded.wait(15)
         win.native.Invoke(Action(self._setup))
-        if not self._sample:spawn(self._hotkeys)
+        if not self._sample and not self._pilot:spawn(self._hotkeys)
+        elif self._pilot:self._shortcut="候选版 · 在托盘打开"
         else:self._shortcut="示例窗口，请用右上角按钮打开小窗"
         spawn(self._watch_loop)
         if ready:spawn(ready,self)
@@ -485,7 +534,8 @@ class Desktop(Studio):
                     self._tray.Text=("示例 · " if self._sample else "")+f"Mentor-dots · {count} 条未读"+(" · 今日免打扰" if state["silent"]==state["today"] else "")
                     if self._watch.session:
                         s=self._watch.session
-                        if s["doc"] not in state["docs"] or state["rooms"][s["k"]]["archive"]:
+                        subject=state["rooms"].get(s["k"])
+                        if s["doc"] not in state["docs"] or not subject or subject["archive"]:
                             self._watch.stop();self._update_bar()
             except Exception:traceback.print_exc()
             time.sleep(6)
@@ -494,7 +544,7 @@ class Desktop(Studio):
         app.configure_taskbar()
         template=app.ui_template("campus.html")
         self._windows={}
-        for key,title,w,h in [("main","Mentor-dots · 我的老师与课程",1280,840),("mini","Mentor-dots · 老师私聊",480,670)]:
+        for key,title,w,h in [("main",MAIN_TITLE,1280,840),("mini",MINI_TITLE,480,670)]:
             window=webview.create_window(title+(" · 示例" if self._sample else ""),html=template.replace("VIEW_MODE",key),
                 js_api=self,width=w,height=h,min_size=(380,480) if key=="mini" else (800,610),
                 hidden=key!="main" or bool(ready) or "--tray" in sys.argv,text_select=True,background_color="#FFFFFF")
@@ -576,7 +626,7 @@ elif __name__=="__main__":
     # Keep the legacy lock while all versions share the same student database.
     handle=win32event.CreateMutex(None,False,"Local\\MentorTutorDesktopV2")
     if win32api.GetLastError()==183:
-        h=win32gui.FindWindow(None,"Mentor-dots · 我的老师与课程")
+        h=win32gui.FindWindow(None,MAIN_TITLE) or win32gui.FindWindow(None,"Mentor-dots · 我的老师与课程")
         if h:
             win32gui.ShowWindow(h,win32con.SW_RESTORE)
             win32gui.SetForegroundWindow(h)

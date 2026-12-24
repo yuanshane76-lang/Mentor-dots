@@ -218,7 +218,7 @@ async function askFromWorkspace(doc,page,question){
  if(!owner)return false
  if(S.rooms[owner].quiz)throw Error('请先答完或暂放这门课的练习。')
  if(k!==owner)await selectRoom(owner)
- if(k!==owner||$('msg').value.trim())throw Error('老师对话里还有一条未发送的消息，请先处理那条草稿。')
+ if(k!==owner||$('msg').value.trim())throw Error('当前会话里还有一条未发送的消息，请先处理那条草稿。')
  await readSource({doc,page})
  attachReaderPage()
  $('msg').value=question

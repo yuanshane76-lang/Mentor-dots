@@ -152,3 +152,43 @@ class Continuity(unittest.TestCase):
         other=open_lab(api,f.b)
         self.assertEqual(other["qid"],sessions[f.b]["qid"])
         self.assertEqual(other["level"],3)
+
+    def test_delete_course_removes_its_state_and_releases_material(self):
+        from contextlib import closing
+        from desktop import Desktop
+        import sqlite3
+
+        f=self.f
+        api=Desktop(f.lib.db.parent,False)
+        api._school.simulated_time=f.now
+        for _ in range(2):
+            plan=f.call("draft",minutes=60)["proposal"]
+            f.call("approve",id=plan["id"])
+        f.call("setLearningIntent",k=f.a,mode="course",text="掌握黄金分割",revision=0)
+        f.call("scratch",k=f.a,revision=0,text="课程草稿")
+        f.call("draft",minutes=45)
+        before=f.call()
+        course=before["rooms"][f.a]
+        doc=course["ids"][0]
+        self.assertEqual({t["k"] for t in before["plan"]},{f.a,f.b})
+        self.assertIsNotNone(before["proposal"])
+
+        state=api.desk("deleteCourse",dict(k=f.a))
+        self.assertNotIn("error",state)
+        self.assertEqual(state["selected"],"home")
+        self.assertEqual(set(state["rooms"]),{"home",f.b})
+        self.assertEqual(state["plan"],[t for t in before["plan"] if t["k"]==f.b])
+        self.assertIsNone(state["proposal"])
+        self.assertFalse(any(t["k"]==f.a for entry in state["history"] for t in entry["plan"]))
+        self.assertIn(doc,state["docs"])
+        self.assertIn("error",api.desk("deleteCourse",dict(k="home")))
+
+        f.school=School(f.lib)
+        self.assertNotIn(f.a,f.call("get",k=f.a)["rooms"])
+        self.assertFalse(f.call("_prepare",k=f.a,job="an-old-job"))
+        self.assertEqual(f.call("deleteCourse",k=f.a)["selected"],"home")
+        with closing(sqlite3.connect(f.school.path)) as db:
+            for table in ("lm_intent","course_maps","preparation_checkpoints"):
+                self.assertIsNone(db.execute(f"SELECT 1 FROM {table} WHERE course=?",(f.a,)).fetchone())
+        rebuilt=f.call("enroll",name=course["name"],ids=[doc])
+        self.assertNotEqual(rebuilt["selected"],f.a)

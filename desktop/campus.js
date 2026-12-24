@@ -6,6 +6,8 @@ const iconBtn=(label,fn,icon,id='',n=18)=>`<button ${id?'id="'+id+'"':''} class=
 const field=(title,id,v='',type='text')=>`<label>${title}<input type="${type}" id="${id}" value="${esc(v)}"></label>`
 const blank='<span class="spacer"></span>'
 let S,k='home',c,stamp='',timer,busy=false,batch=[],tag=0,panel='',pending=''
+let activeTurn=null
+const officeUploads=new Map(), openTimelines=new Map()
 function info(t){
  clearTimeout(timer)
  if($('modal').open)$('err').textContent=t
@@ -23,29 +25,86 @@ const modelOperations=new Set([...teacherOperations,'reviewPoint','draft','other
 function productionLearning(){return !!S?.requiresAI}
 function ensureTeacherModel(){
  if(!productionLearning()||lessonOnline())return true
- void modelSettings('连接模型后即可使用 AI 老师。')
+ void modelSettings('连接模型后，就可以开始学习。')
  return false
 }
-function liveTurn(text=''){
+function userBubble(text, files=[]){
+ return '<div class="mine">'+esc(text)+fileBadges(files)+'</div>'
+}
+function liveTurn(text='',files=[]){
  const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('')
- const node=document.createElement('div')
- node.className='liveTurn'
- node.innerHTML=(text?`<div class="mine">${esc(text)}</div>`:'')+
-  message('<div class="bodyText liveReply" hidden></div><small class="liveStatus" role="status">老师正在组织回复…</small>')
- $('messages').append(node)
+ const template=document.createElement('template')
+ template.innerHTML=(text?userBubble(text,files):'')+
+  message('<div class="liveFocus"></div><div class="liveTimeline"></div><div class="liveVisual"></div><div class="bodyText liveReply" hidden></div><small class="liveStatus" role="status">正在等待回复…</small>')
+ const node=template.content.lastElementChild
+ const user=text?template.content.firstElementChild:null
+ node.classList.add('liveTurn')
+ if(user)user.dataset.sending=''
+ $('messages').append(template.content)
  const stream=$('stream')
- if(text)stream.scrollTop=stream.scrollHeight
- return {id,node,reply:node.querySelector('.liveReply'),status:node.querySelector('.liveStatus')}
+ if(user)stream.scrollTop=stream.scrollHeight
+ return {id,node,reply:node.querySelector('.liveReply'),status:node.querySelector('.liveStatus'),
+  focus:node.querySelector('.liveFocus'),timeline:node.querySelector('.liveTimeline'),visual:node.querySelector('.liveVisual'),
+  text:'',focusKey:'',timelineKey:'',visualKey:'',room:k,
+  remove(){user?.remove();node.remove()}}
 }
 function showTeacherProgress(turn, snapshot){
- if(!turn.node.isConnected||(!snapshot.text&&turn.reply.textContent))return
- const text=snapshot.text||'', label=snapshot.status||'老师正在组织回复'
+ if(!turn.node.isConnected||!snapshot.active)return
+ if(!turn.active){turn.active=true;status()}
+ if(snapshot.stale||snapshot.stopped){
+  turn.reply.replaceChildren()
+  turn.focus.replaceChildren()
+  turn.visual.replaceChildren()
+  turn.reply.hidden=true
+  turn.status.hidden=false
+  turn.status.textContent=snapshot.stale?'学习依据已更新，正在结束这次回复…':'正在停止…'
+  return
+ }
+ const text=snapshot.text||'', label=snapshot.status||'正在回复'
  const box=$('stream'),atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<70
- if(turn.reply.textContent!==text)turn.reply.textContent=text
+ if(turn.text!==text){turn.reply.innerHTML=lessonBody(text);turn.text=text}
  turn.reply.hidden=!text
- const status=text?'正在回复…':label+'…'
- if(turn.status.textContent!==status)turn.status.textContent=status
+ const topic=snapshot.lessonTopic||snapshot.presentation?.topic
+ const focusKey=JSON.stringify([topic,snapshot.lessonSource])
+ if(turn.focusKey!==focusKey){
+  turn.focus.innerHTML=topic?lessonFocus(topic,snapshot.lessonSource):''
+  turn.focusKey=focusKey
+ }
+ const rows=snapshot.timeline||[], approach=snapshot.presentation?.approach
+ const timelineKey=JSON.stringify([rows,approach],(key,value)=>key==='reasoning'?undefined:value)
+ const reading=thinkingPositions(turn.timeline)
+ if(turn.timelineKey!==timelineKey){
+  const focus=turn.timeline.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.turn:null
+  turn.timeline.querySelectorAll('details[data-turn]').forEach(rememberTimeline)
+  turn.timeline.innerHTML=timelineMarkup(rows,turn.id,true,approach)
+  if(focus)[...turn.timeline.querySelectorAll('details[data-turn]')].find(el=>el.dataset.turn===focus)
+   ?.querySelector('summary')?.focus({preventScroll:true})
+  turn.timelineKey=timelineKey
+ }
+ for(const node of turn.timeline.querySelectorAll('.reasoningText')){
+  const item=rows[Number(node.dataset.index)]
+  if(item?.status!=='running')continue
+  const value=thinkingText(item)
+  if(node.textContent!==value)node.textContent=value
+ }
+ restoreThinkingPositions(turn.timeline,reading)
+ const visualKey=JSON.stringify(snapshot.presentation?.figure)
+ if(turn.visualKey!==visualKey){
+  turn.visual.innerHTML=teachingVisual(snapshot.presentation?.figure)
+  turn.visualKey=visualKey
+ }
+ turn.status.hidden=!!text||rows.some(row=>row.status==='running')
+ if(turn.status.textContent!==label+'…')turn.status.textContent=label+'…'
  if(atEnd)box.scrollTop=box.scrollHeight
+}
+async function stopReply(){
+ const turn=activeTurn
+ if(!turn?.active||turn.stopping)return
+ turn.stopping=true;status()
+ try{
+  if(!(await rpc('stopTeacher',{k:turn.room,clientTurn:turn.id})).stopped)turn.stopping=false
+ }catch(error){turn.stopping=false;info(error.message)}
+ finally{status()}
 }
 const rpc=async(op,a={})=>{
  let r=await pywebview.api.desk(op,{k,...a})
@@ -55,13 +114,15 @@ const rpc=async(op,a={})=>{
 function resizeInput(){
  const el=$('msg')
  el.style.height='auto';el.style.height=el.scrollHeight+'px'
- if($('send'))$('send').disabled=!el.value.trim()||busy||!!pending
+ if($('send'))$('send').disabled=(!el.value.trim()&&!officeUploads.get(k)?.length)||busy||!!pending
 }
 function status(){
  $('app').classList.toggle('waiting',!!pending)
  $('chat').setAttribute('aria-busy',String(!!pending))
- const online=pending==='ai'||(lessonOnline()&&['lesson','startPrepared','teachPoint','chat','hint','answer','reflect','reveal','quiz'].includes(pending))
- if($('modeStatus'))$('modeStatus').textContent=online?(k==='home'?'正在核对各科进度…':'老师正在组织讲解…'):pending?'处理中…':''
+ const live=!!activeTurn
+ if($('modeStatus'))$('modeStatus').textContent=pending&&!live?(pending==='chat'?'正在发送…':'处理中…'):''
+ if($('stopReply')){$('stopReply').hidden=!activeTurn?.active;$('stopReply').disabled=!!activeTurn?.stopping}
+ if($('send'))$('send').hidden=!!activeTurn?.active
  resizeInput()
 }
 async function run(op,a={},close=true,turn=null){
@@ -73,33 +134,32 @@ async function run(op,a={},close=true,turn=null){
  const room=k
  let activity
  if(streaming){
-  turn=turn||liveTurn()
+  turn=turn||liveTurn(op==='lesson'&&!c.quiz?a.text:'')
+  activeTurn=turn
   a={...a,clientTurn:turn.id}
   const poll=async()=>{
    if(n!==tag||!pending)return
    try{
     const snapshot=await rpc('teacherActivity',{k:a.k||room,clientTurn:turn.id})
-    if(n===tag&&pending&&snapshot.text!==undefined)showTeacherProgress(turn,snapshot)
+    if(n===tag&&pending)showTeacherProgress(turn,snapshot)
    }catch{}
    if(n===tag&&pending)activity=setTimeout(poll,110)
   }
   activity=setTimeout(poll,110)
  }
  try{
-  if(!await flushAnswer())return
+  if(op!=='deleteCourse'&&!(await flushAnswer()))return
   if(op==='answer'&&a.typed!=null&&answerEditor?.id===a.id)a.inputRevision=answerEditor.revision
-  if(op!=='chat'&&op!=='clear'&&!(await flushDraft()))return
+  if(op!=='chat'&&op!=='clear'&&op!=='deleteCourse'&&!(await flushDraft()))return
   const r=await rpc(op,a)
   if(n!==tag)return
+  if(r.interrupted)return false
   if(close)$('modal').close()
-  if(k!==r.selected){
-   closeLearningPane(false);attachedPage=null
-   k=r.selected;syncComposer(r.rooms[k],true)
-   dismiss()
-  }
+  switchRoom(r)
   if(['quiz','reviewPoint','visit','select','resume','lesson','startPrepared','teachPoint','reflect','draft','approve','reject'].includes(op))dismiss()
   if(op==='answer'&&a.id)discardAnswer(a.id)
   if(op==='chat'||op==='clear')syncComposer(r.rooms[k],true)
+  turn?.timeline.querySelectorAll('details[data-turn]').forEach(rememberTimeline)
   S=r;paint(true)
   if(op==='archive'&&c.archive)closeLearningPane()
   if(op==='visit')void readSource({...a,task:r.readingTask})
@@ -108,8 +168,18 @@ async function run(op,a={},close=true,turn=null){
   if(['quiz','resume','reviewPoint','answer','hint'].includes(op)&&$('blank'))$('blank').focus({preventScroll:true})
   return true
  }finally{
-  clearTimeout(activity);clearTimeout(notify);pending='';turn?.node.remove();status()
+  clearTimeout(activity);clearTimeout(notify);pending='';activeTurn=null;turn?.remove();status()
  }
+}
+function switchRoom(state){
+ if(k===state.selected)return
+ if(!state.rooms[k]){
+  officeUploads.delete(k)
+  if(answerEditor?.room===k)discardAnswer(answerEditor.id)
+ }
+ closeLearningPane(false);attachedPage=null
+ k=state.selected;syncComposer(state.rooms[k],true)
+ dismiss()
 }
 async function selectRoom(id){
  if(busy||pending)return
@@ -124,15 +194,17 @@ async function pollRooms(){
  }
 }
 async function refresh(){
- if(busy||pending||dirty||answerEditing()||$('modal').open)return
+ if(busy||pending||$('modal').open)return
  let id=tag, r=await rpc('get')
- if(id!==tag||busy||pending||dirty||answerEditing()||$('modal').open)return
+ if(id!==tag||busy||pending||$('modal').open)return
+ if(r.rooms[k]&&(dirty||answerEditing()))return
  if(sign(r)!==stamp){
   const first=!S
   if(first){
    if(r.sample)k=r.sample
    splitWidths=r.splitWidths||{}
   }
+  if(!r.rooms[k])switchRoom(r)
   S=r;syncComposer(S.rooms[k]);paint(false)
   if(first&&!mini)($(r.sample?'blank':'msg')||$('msg')).focus()
  }
@@ -141,14 +213,14 @@ async function refresh(){
 function identity(id){
  const r=S.rooms[id],index=Object.keys(S.rooms).indexOf(id)
  const avatar=r.avatar??(id==='home'?0:1+(index-1)%4)
- return {avatar,name:r.nickname||['林老师','周老师','陈老师','Mia','许老师'][avatar],role:r.name}
+ return {avatar,name:r.displayName,role:id==='home'?'学习计划':r.nickname?r.name:''}
 }
 const av=(id,size=37)=>face(identity(id).avatar,size)
 function stateOf(id){
  const r=S.rooms[id]
  if(r.archive)return '已归档'
  if(S.activity?.[id])return S.activity[id]+'…'
- if(r.preparation?.phase==='running')return '正在制定教学计划…'
+ if(r.preparation?.phase==='running')return '正在制定学习计划…'
  if(r.mute)return '已静音'
  if(S.watch?.k===id)return S.watch.paused?'跟课已暂停':'正在跟课'
  if(id==='home')return S.proposal?'在等你确认调整':'统筹学习时间和考试节点'
@@ -171,9 +243,9 @@ function person(id){
  const phase=r.preparation?.phase
  const preparationLabel=last?.preparation&&last.preparation===r.preparation?.id&&productionLearning()
    ?({failed:'AI 备课未完成',stopped:'备课已停止',local:'等待 AI 备课'}[phase]||last.text):last?.text
- const snippet=S.activity?.[id]?state:phase==='running'?'正在制定教学计划…':r.quiz?r.quiz.q:preparationLabel||state
- return `<button class="person ${r.preparation?.phase==='running'?'planning':''} ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc(name+' · '+role+' · '+state)}">
-  ${av(id,49)}<span class="pinfo"><span class="pname"><b>${esc(name)}</b><span>${esc(role)}</span><time>${time}</time></span>
+ const snippet=S.activity?.[id]?state:phase==='running'?'正在制定学习计划…':r.quiz?r.quiz.q:preparationLabel||state
+ return `<button class="person ${r.preparation?.phase==='running'?'planning':''} ${id===k?'active':''} ${r.unread&&id!==k?'new':''}" aria-current="${id===k}" onclick="selectRoom('${id}')" title="${esc([name,role,state].filter(Boolean).join(' · '))}">
+  ${av(id,49)}<span class="pinfo"><span class="pname"><b>${esc(name)}</b>${role?'<span>'+esc(role)+'</span>':''}<time>${time}</time></span>
   <span class="subline"><span class="state">${esc(state)}</span><span class="snip">${esc(snippet)}</span></span></span></button>`
 }
 function roster(){
@@ -186,7 +258,7 @@ function roster(){
  const closed=ids.filter(i=>S.rooms[i].archive),opened=$('archives')?.open||term
  $('roster').innerHTML=ids.filter(i=>!S.rooms[i].archive).map(person).join('')+
  (closed.length?`<details id="archives" ${opened?'open':''}><summary>归档课程 · ${closed.length}</summary>${closed.map(person).join('')}</details>`:'')+
- (ids.length?'':'<p class="note center">没有匹配的老师或消息</p>')
+ (ids.length?'':'<p class="note center">没有匹配的会话或消息</p>')
  $('nav').innerHTML=`<button class="nav" onclick="togglePanel('plan')">${ico('ListChecks',20)}学习计划<span>${S.proposal?'有待确认方案':''}</span></button>
   ${btn('学习画像',"openPortrait()",'ChartNoAxesCombined','nav')}
   ${btn('学习记录',"togglePanel('records')",'BookMarked','nav')}
@@ -197,9 +269,9 @@ function roster(){
 function head(){
  const home=k==='home',w=S.watch,{name,role}=identity(k)
  const switchSize=iconBtn(mini?'打开主窗口':'打开私聊小窗',"run('open',{mode:'"+(mini?'main':'mini')+"'})",'Expand')
- $('top').innerHTML=iconBtn('展开老师列表','fold()','PanelLeft','show',19)+
-  `<button class="name" onclick="togglePanel('profile')" title="老师资料">${av(k,38)}<strong>${esc(name)}</strong><span>${esc(role)}</span>${ico('ChevronDown',15)}</button>${blank}
-  <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'课表':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'课表':'课件'}</span></button>
+ $('top').innerHTML=iconBtn('展开会话列表','fold()','PanelLeft','show',19)+
+  `<button class="name" onclick="togglePanel('profile')" title="会话资料">${av(k,38)}<strong>${esc(name)}</strong>${role?'<span>'+esc(role)+'</span>':''}${ico('ChevronDown',15)}</button>${blank}
+  <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'学习计划':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'学习计划':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
  if(S.sample){
@@ -208,27 +280,180 @@ function head(){
  }
  $('msg').disabled=false;$('msg').placeholder='发消息给'+name+'…'
  paintAttachedPage()
- $('tools').innerHTML=iconBtn(home?'创建学科老师':'课件与跟课',home?'enroll()':"togglePanel('docs')",'Plus','',21)+
+ $('tools').innerHTML=iconBtn('添加','composerPlus()','Plus','',21)+
  `<button class="plain" onclick="${home?'planMenu()':'learnMenu()'}">${ico(home?'ListChecks':'BookOpen',16)}${home?'学习安排':'引导学习'}${ico('ChevronDown',14)}</button>
- ${home?'':btn('小测','practice()','Pencil','plain')}${blank}<small id="modeStatus" role="status"></small>${iconBtn('发送','send()','ArrowUp','send',21)}`
+ ${home?'':btn('小测','practice()','Pencil','plain')}${blank}<small id="modeStatus" role="status"></small>${iconBtn('发送','send()','ArrowUp','send',21)}
+ <button id="stopReply" class="icon" aria-label="停止回复" title="停止回复" onclick="stopReply()" hidden><span></span></button>`
+ paintOfficeUploads()
  resizeInput()
 }
 function planMenu(){
- dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('创建学科老师','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
+ dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('新建课程','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
 }
 function learnMenu(){
- dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程知识体系','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'老师会结合本课画像和近期作答。':'连接模型后即可使用 AI 老师。')+'</small>')
+ const goal=!S.sample&&!c.archive?btn('调整学习目标','learningGoal()','Target'):''
+ dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+goal+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程本体','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'Dot 会根据你卡住的地方和近期作答调整讲解。':'连接模型后，就可以开始学习。')+'</small>')
+}
+
+function composerPlus(){
+ const current=k==='home'?btn('新建课程','enroll()','BookOpen'):btn('课件与跟课',"$('modal').close();togglePanel('docs')",'FolderOpen')
+ const lookup=!S.sample&&!officeUploads.get(k)?.length&&attachedPage?.room!==k
+  ?btn('联网检索','insertSearch()','Search')+'<small>公开关键词会发给 Exa、arXiv 或 GitHub。Exa 限流时改用 Bing 搜索，Jina Reader 读取结果页。</small>':''
+ dialog('添加',(S.sample?'':btn('添加对话附件','pickOfficeUploads()','Paperclip','p'))+lookup+current)
+}
+function insertSearch(){
+ $('modal').close()
+ const input=$('msg'),prefix='联网检索 '
+ if(!input.value.startsWith(prefix)){
+  if(input.value.length+prefix.length>input.maxLength){info('请先缩短要检索的内容。');return}
+  input.value=prefix+input.value
+  markDraft()
+ }
+ input.focus()
+ input.setSelectionRange(input.value.length,input.value.length)
+}
+function pickOfficeUploads(){
+ $('modal').close()
+ $('officePicker').click()
+}
+function addOfficeUploads(selected){
+ const files=[...selected]
+ $('officePicker').value=''
+ if(!files.length||busy||pending)return
+ const combined=[...(officeUploads.get(k)||[]),...files]
+ if(combined.length>4||combined.reduce((size,file)=>size+file.size,0)>20*1024*1024){
+  info('每条消息最多可添加 4 个附件，总大小不超过 20 MB。');return
+ }
+ if(files.some(file=>!file.size||!/[.](pptx|docx|xlsx|pdf|png|jpe?g)$/i.test(file.name))){
+  info('请选择 PPTX、DOCX、XLSX、PDF 或 PNG、JPG 文件。');return
+ }
+ officeUploads.set(k,combined)
+ paintOfficeUploads();resizeInput();$('msg').focus({preventScroll:true})
+}
+function removeOfficeUpload(index){
+ if(busy||pending)return
+ officeUploads.set(k,(officeUploads.get(k)||[]).filter((_,i)=>i!==index))
+ paintOfficeUploads();resizeInput()
+}
+function paintOfficeUploads(){
+ const files=officeUploads.get(k)||[], box=$('officeAttachments')
+ box.hidden=!files.length
+ box.innerHTML=files.map((file,i)=>`<span class="fileBadge">${ico('FileText',15)}<span title="${esc(file.name)}">${esc(file.name)}</span>
+  <button type="button" aria-label="移除 ${esc(file.name)}" onclick="removeOfficeUpload(${i})">${ico('X',14)}</button></span>`).join('')
+}
+function encodeOfficeUpload(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader()
+  reader.onload=()=>resolve({name:file.name,data:String(reader.result).split(',',2)[1]})
+  reader.onerror=()=>reject(Error('无法读取附件，请重新添加。'))
+  reader.readAsDataURL(file)
+ })
+}
+function fileBadges(files){
+ return files?.length?`<div class="userFiles">${files.map(file=>`<span class="fileBadge">${ico('FileText',15)}${esc(file.name)}</span>`).join('')}</div>`:''
+}
+function artifactMarkup(files){
+ if(!files?.length)return ''
+ return `<div class="artifactList">${files.map(file=>{
+  const id=JSON.stringify(file.id), size=file.size<1024?'小于 1 KB':Math.ceil(file.size/1024)+' KB'
+  return `<div class="officeArtifact">${ico('FileText',20)}<div><b title="${esc(file.name)}">${esc(file.name)}</b><small>${size}</small></div>
+   ${btn('打开','officeFile("openOfficeFile",'+id+')','ExternalLink','plain')}
+   ${btn('另存为','officeFile("saveOfficeFile",'+id+')','Download','plain')}</div>`
+ }).join('')}</div>`
+}
+async function officeFile(action,id){
+ try{await rpc(action,{id,mini})}catch(error){info(error.message)}
+}
+function thoughtMarkup(approach,id){
+ if(!approach)return ''
+ const key=id?id+':thought':''
+ return `<details class="thoughtDetail" data-turn="${esc(key)}" ${openTimelines.get(key)?'open':''} ontoggle="rememberTimeline(this)">
+  <summary>讲解思路</summary><p>${lessonMarkup(approach)}</p></details>`
+}
+function thinkingText(item){
+ if(item.reasoning)return item.reasoning
+ if(item.truncated)return ''
+ if(item.status==='running')return '正在等待模型返回思考内容…'
+ return item.reasoning==null?'这条历史消息只记录了耗时，未保存思考内容。':'模型本次没有返回可显示的思考内容。'
+}
+function thinkingPositions(root){
+ const positions=new Map()
+ for(const node of root.querySelectorAll('.modelThinking[open] .reasoningText')){
+  if(!node.clientHeight)continue
+  const follow=node.scrollHeight-node.clientHeight-node.scrollTop<8
+  positions.set(node.parentElement.dataset.turn,follow?'end':node.scrollTop)
+ }
+ return positions
+}
+function restoreThinkingPositions(root,positions){
+ if(!positions.size)return
+ for(const node of root.querySelectorAll('.modelThinking[open] .reasoningText')){
+  const pos=positions.get(node.parentElement.dataset.turn)
+  if(pos!==undefined)node.scrollTop=pos==='end'?node.scrollHeight:pos
+ }
+}
+function timelineMarkup(items,id,live=false,approach){
+ if(!items?.length)return thoughtMarkup(approach,id)
+ const states={running:'进行中',done:'完成',failed:'失败',staged:'已登记'}
+ const open=openTimelines.get(id)??live
+ const calls=items.filter(item=>item.kind!=='thinking'&&item.kind!=='plan').length
+ const phase=items.some(item=>item.kind==='thinking'&&item.status==='running')?'思考中':
+  items.some(item=>item.status==='running')?'执行中':items.some(item=>item.status==='failed')?'有工具未完成':''
+ const heading=[calls?calls+' 次工具调用':'',phase].filter(Boolean).join(' · ')
+ const thinkingIndex=items.findIndex(item=>item.kind==='thinking')
+ const thoughtIndex=thinkingIndex<0?items.findIndex(item=>item.tool==='present_lesson'):thinkingIndex
+ const rows=items.map((item,index)=>{
+  const thinking=item.kind==='thinking',running=item.status==='running'
+  const status=thinking?(running?'思考中':'已思考'):states[item.status]||'完成'
+  const time=typeof item.seconds==='number'&&(thinking||item.seconds>=1)
+   ?' · '+(item.seconds>0?item.seconds+' 秒':'不到 1 秒'):''
+  const label=`<span class="toolDot"></span><b title="${esc(item.tool||item.label)}">${esc(item.label)}</b>
+    ${item.subject?`<span class="toolSubject">${esc(item.subject)}</span>`:''}<small>${status}${time}</small>`
+  const key=id?id+':thinking:'+index:''
+  const row=thinking?`<details class="modelThinking" data-turn="${esc(key)}" ${openTimelines.get(key)?'open':''} ontoggle="rememberTimeline(this)">
+    <summary>${label}${ico('ChevronRight',15)}</summary>
+    <div class="reasoningText" data-index="${index}" tabindex="0">${esc(thinkingText(item))}</div>
+    ${item.truncated?'<small>本轮思考内容较长，仅保留前 32,000 个字符。</small>':''}
+   </details>`:`<div>${label}</div>`
+  return `<li class="toolRow ${thinking?'thinkingRow':''} ${running?'toolRunning':item.status==='failed'?'toolFailed':''}">
+   ${row}
+   ${index===thoughtIndex?thoughtMarkup(approach,id):''}
+   ${item.summary&&item.summary!==item.subject?`<p>${esc(item.summary)}</p>`:''}
+   ${item.steps?.length?`<ol>${item.steps.map(step=>'<li>'+esc(step)+'</li>').join('')}</ol>`:''}</li>`
+ }).join('')
+ return `<details class="turnTimeline" data-turn="${esc(id||'')}" ${open?'open':''} ontoggle="rememberTimeline(this)">
+  <summary>思考与执行 ${heading?`<small>${heading}</small>`:''}</summary>
+  <ul>${rows}${thoughtIndex<0&&approach?`<li class="toolRow">${thoughtMarkup(approach,id)}</li>`:''}</ul></details>`
+}
+function rememberTimeline(details){
+ if(!details.isConnected||!details.dataset.turn)return
+ if(openTimelines.size>200)openTimelines.delete(openTimelines.keys().next().value)
+ openTimelines.set(details.dataset.turn,details.open)
 }
 
 
 function stampFor(at){return `<div class="stamp">${at.startsWith(S.today)?'今天':at.slice(0,10)}　${at.slice(11,16)}</div>`}
 const message=(body,extra='')=>`<div class="msg">${av(k)}<div class="words">${body}${extra}</div></div>`
-const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建学科','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['模型设置','modelSettings()']}[act])
+const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建课程','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['模型设置','modelSettings()']}[act])
+
+async function followStudyReview(id){
+ try{
+  const next=await rpc('reviewTarget',{k:'home',id})
+  await selectRoom(next.course)
+  if(k!==next.course)return
+  await run('select',{doc:next.doc,page:next.page},false)
+  await readSource(next)
+  if(next.action==='practice'&&!c.quiz){
+   if(next.concept)await run('reviewPoint',{concept:next.concept})
+   else await run('quiz')
+  }
+ }catch(error){info(error.message)}
+}
 function welcome(){
  return `<div class="hero sheet welcome" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
   <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
   <h2>今天想从哪门课开始？</h2>
-  <p>拖入同一门课的 PDF 或 PPTX，老师会整理知识点、安排学习计划。考试时间可以稍后再填。</p>
+  <p>拖入同一门课的 PDF 或 PPTX，Dot 会梳理知识点，帮你安排怎么学。考试时间可以稍后再填。</p>
   <div class="quick">${btn('导入课件','enroll()','Plus','p')}</div>
   ${btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link')}</div>`
 }
@@ -240,7 +465,8 @@ function proposal(p){
  <div class="quick">${btn('对比并确认','review()','ListChecks','p')}${opBtn('保留原计划','reject',{id:p.id})}</div></div>`
 }
 function thread(scroll){
- const home=k==='home',p=home&&S.proposal,q=c.quiz,first=home&&Object.keys(S.rooms).length===1
+ const home=k==='home',p=home&&S.proposal,q=c.quiz
+ const first=home&&Object.keys(S.rooms).length===1&&!c.messages.some(msg=>msg.mine)
  let prev='',html=''
  const messages=visibleMessages(c)
  for(const [i,m] of messages.entries()){
@@ -252,15 +478,34 @@ function thread(scroll){
    html+=message(preparationCard(c.preparation))
    continue
   }
-  if(m.mine){html+=`<div class="mine">${esc(m.text)}</div>`;continue}
+  if(last&&!home&&!c.archive&&m.goalUpdate&&c.goalBrief){
+   html+=message(goalProgressCard())
+   continue
+  }
+  if(m.mine){html+=userBubble(m.text,m.attachments);continue}
   let extra=m.reason?`<small>${esc(m.reason)}</small>`:''
-  if(last&&!q&&!p&&!first&&action&&!m.lessonStep&&!m.lessonEnd&&!(c.reviews.length&&(m.practiceConcept||m.action==='reviews')))extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('知识体系','courseMap()','BookMarked','pill'):''):''}</div>`
+  if(home&&m.studyReview){
+   const id=JSON.stringify(m.studyReview.id)
+   extra+=`<div class="quick">${btn(m.studyReview.action==='practice'?'去练习':'打开学习位置',`followStudyReview(${id})`,'ArrowRight','pill')}
+    ${btn('稍后',`run('dismissReview',{id:${id},later:true})`,'Clock3','pill')}
+    ${btn('忽略',`run('dismissReview',{id:${id}})`,'X','pill')}</div>`
+  }
+  if(!home&&!c.archive&&m.learning){
+   const claimId=m.learning.claims?.[0]
+   if(claimId||m.learning.related?.length){
+    const open='openPortrait(k, "", '+JSON.stringify(claimId||true)+')'
+    extra+=`<div class="lessonBasis">${btn(claimId?'查看 Dot 的判断':'查看可参考的经历',open,'BookOpen','link')}</div>`
+   }
+  }
+  if(last&&!q&&!p&&!first&&action&&!m.lessonStep&&!m.lessonEnd&&!(c.reviews.length&&(m.practiceConcept||m.action==='reviews')))extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('课程本体','courseMap()','BookMarked','pill'):''):''}</div>`
   if(last&&!home&&!q&&!c.archive&&!c.preparation&&c.ids.length&&c.outline?.mode!=='wiki'&&!c.outline?.checked&&!S.sample&&m.action==='read'){
    extra+=existingPlanAction()
   }
   if(last&&!home&&!q&&!c.archive&&(m.lessonStep||m.lessonEnd))extra+=stepActions(m)
-  if(m.botReply)extra=stepDemo(m.demo)+extra+lessonDetails(m)
-  html+=message(`<div class="bodyText">${m.botReply?lessonMarkup(m.text):esc(m.text)}</div>`,extra)
+  const web=m.botReply?webResults(m):{}
+  if(m.botReply)extra=(web.html||'')+artifactMarkup(m.artifacts)+stepDemo(m.demo)+extra+lessonDetails(m)
+  html+=message(lessonFocus(m.lessonTopic||m.presentation?.topic,m.lessonSource)+timelineMarkup(m.timeline,m.turnId,false,m.presentation?.approach)+teachingVisual(m.presentation?.figure)+
+   `<div class="bodyText">${m.botReply?lessonBody(m.text,web.sources):esc(m.text)}</div>`,extra)
  }
  if(first)html+=welcome()
  if(p)html+=proposal(p)
@@ -270,7 +515,9 @@ function thread(scroll){
  if(!html)html=message(home?'告诉我你今天有多少空闲时间。':'准备好后，我们从上次的位置继续。',btn(home?'安排时间':'继续讲',home?'draft()':"run('lesson')",'Play','pill'))
  const box=$('stream'),end=box.scrollHeight-box.scrollTop-box.clientHeight<70
  const old=$('blank'),focus=old&&document.activeElement===old,pos=old?.selectionStart
+ const reading=thinkingPositions($('messages'))
  $('messages').innerHTML=html
+ restoreThinkingPositions($('messages'),reading)
  if(!$('blank')&&answerEditor)discardAnswer(answerEditor.id)
  if($('blank')){
   bindAnswer($('blank'),q,c.answerInput)
@@ -321,12 +568,12 @@ function showPanel(key){
     return `<button class="preview" onclick="pick('${i}')">${ico('FileText')}<div>${esc(d.name)}<small>${d.count} 页 · 已完成 ${d.done}/${d.total} 项${d.paused?' · 暂停中':''}${d.ocr?' · OCR '+d.ocr+' 页':''}${d.missing?' · '+d.missing+' 页待核对':''}</small></div>${ico('ChevronRight',15)}</button>`
    }).join('')+btn('追加材料','enroll(true)','Plus')+btn('跟我看窗口','follow()','Eye')+btn('管理学习规划',"run('open',{mode:'study'})",'FolderOpen')
  }else if(key==='profile'){
-  title='老师资料'
+  title='会话资料'
   body=`<div class="profile center">${av(k,93)}<h2>${esc(name)} · ${esc(role)}</h2><p class="note">${esc(stateOf(k))}</p></div>${btn('修改称呼和头像','editTeacher()','Pencil')}`+
   (home?`<div class="block">我会根据你的考试日期和空闲时间安排各科复习，调整课表前请你确认。</div>${btn('学习计划',"showPanel('plan')",'ListChecks')}${btn('桌面与提醒','prefs()','Settings')}`:
   `<div class="block"><b>学习偏好</b><p>${esc([c.profile.background,c.profile.style,c.profile.depth].filter(Boolean).join(' · '))}</p>${btn('编辑学习档案','profile()','Pencil','pill')}</div>
   <div class="block"><b>课程目标</b><p>${esc(c.profile.goal||c.scope||'尚未设置')}</p><p>考试 · ${c.exam.replace('T',' ')||'未设置'}<br>首轮完成 · ${c.due||'未设置'}</p>${btn('编辑考试节点','course()','Target','pill')}</div>
-  ${btn('查看学习记录',"showPanel('records')",'BookMarked')}${btn('请班主任排课','draft()','ListChecks')}`)
+  ${btn('查看学习记录',"showPanel('records')",'BookMarked')}${btn('请 Mentor 安排时间','draft()','ListChecks')}`)
  }else{
   title='学习记录'
   body=home?`<div class="dsub">各科学习进度</div>`+ids.filter(i=>!S.rooms[i].archive).map(i=>{
@@ -340,7 +587,7 @@ function showPanel(key){
 }
 function editTeacher(){
  const {name,avatar}=identity(k)
- dialog('称呼和头像',field('老师称呼','nickname',name)+avatarPicker(avatar)+btn('保存',"run('identity',{nickname:$('nickname').value,avatar:+$('avatarIndex').value})",'Check','p'))
+ dialog('称呼和头像',field('会话称呼','nickname',name)+avatarPicker(avatar)+btn('保存',"run('identity',{nickname:$('nickname').value,avatar:+$('avatarIndex').value})",'Check','p'))
 }
 function avatarPicker(i){
  return `<input id="avatarIndex" type="hidden" value="${i}"><div class="avatars">${[0,1,2,3,4].map(a=>`<button aria-label="头像 ${a+1}" aria-pressed="${i===a}" class="${i===a?'on':''}" onclick="chooseAvatar(${a})">${face(a,47)}</button>`).join('')}</div>`
@@ -350,32 +597,44 @@ function chooseAvatar(i){
  document.querySelectorAll('.avatars button').forEach((b,j)=>{b.classList.toggle('on',i===j);b.setAttribute('aria-pressed',String(i===j))})
 }
 async function send(){
- const input=$('msg'),original=input.value,q=original.trim()
+ const input=$('msg'),original=input.value,room=k,files=officeUploads.get(room)||[]
+ const q=original.trim()||(files.length?'请查看我上传的附件。':'')
  if(!q||busy||pending)return
+ if(q==='联网检索'){info('输入想查的公开内容。');input.focus();return}
+ if(q.startsWith('联网检索 ')&&(files.length||attachedPage?.room===room)){
+  info('请单独发送公开检索词，先移除附件或课件引用。');return
+ }
  if(!ensureTeacherModel())return
- const turn=liveTurn(q)
+ const readingPage=attachedPage?.room===room?attachedPage:null
+ const preview=readingPage?`《${S.docs[readingPage.doc]?.name}》第 ${readingPage.page} 页\n${q}`:q
+ const turn=liveTurn(preview,files)
  busy=true;input.readOnly=true;resizeInput()
  let committed=false
  try{
   if(!(await flushDraft()))return
   input.value='';resizeInput()
-  const readingPage=attachedPage?.room===k?attachedPage:null
-  committed=await run('chat',{text:q,draftVersion:baseVersion,...(readingPage?{readingPage}:{})},true,turn)
-  if(committed&&readingPage)clearAttachedPage()
+  const attachments=await Promise.all(files.map(encodeOfficeUpload))
+  committed=await run('chat',{text:q,draftVersion:baseVersion,...(readingPage?{readingPage}:{}),
+   ...(attachments.length?{attachments}:{})},true,turn)
+  if(committed){
+   officeUploads.delete(room);paintOfficeUploads()
+   if(readingPage)clearAttachedPage()
+  }
  }catch(error){info(error.message)}
  finally{
   if(!committed&&!input.value)input.value=original
-  turn.node.remove()
+  turn.remove()
   busy=false;input.readOnly=false;status()
  }
 }
 $('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();send()}}
 $('msg').oninput=markDraft
+$('officePicker').onchange=event=>addOfficeUploads(event.target.files)
 $('msg').onblur=()=>{if(!busy&&!pending&&dirty)saveComposer()}
 $('search').oninput=roster
 $('modal').oncancel=e=>{if(busy||pending)e.preventDefault()}
 $('cancel').innerHTML=ico('X')
-$('barActions').innerHTML=iconBtn('创建学科老师','enroll()','Pencil')+iconBtn('切换老师列表','fold()','PanelLeft')
+$('barActions').innerHTML=iconBtn('新建课程','enroll()','Pencil')+iconBtn('切换会话列表','fold()','PanelLeft')
 document.addEventListener('keydown',e=>{
  if($('modal').open)return
  if(e.key==='Escape'){if(paneView)closeLearningPane();else dismiss()}

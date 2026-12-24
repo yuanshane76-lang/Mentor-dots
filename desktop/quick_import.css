@@ -24,7 +24,8 @@
 #quickImport summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:#43464b;white-space:nowrap}
 #quickImport summary:before{content:'';width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(-45deg)}
 #quickImport details[open] summary:before{transform:rotate(45deg)}
-#quickSummary{color:var(--mute);margin-left:auto;min-width:0}
+#quickSummary,#uploadGoalSummary{color:var(--mute);margin-left:auto;min-width:0}
+#uploadGoal>.goalFields{padding-top:9px}
 .quickOptions{padding-top:12px;gap:10px}
 .quickExisting{display:grid;gap:6px;max-height:140px;overflow:auto;font-size:13px}
 .quickActions{gap:10px;position:sticky;bottom:0;background:white;border-top:1px solid var(--line);padding:12px 0 4px}

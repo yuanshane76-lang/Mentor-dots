@@ -16,7 +16,7 @@ function drawModels(data, name, feedback=''){
   dialog('模型设置','<p>示例课仅在本地运行。请回到正式窗口配置 DeepSeek 或阿里云百炼。</p>')
   return
  }
- dialog('模型设置',`<div class="cloudState">${ico(route.model?'Cpu':'CloudOff',16)}<span>AI 老师 · ${esc(current)}</span>
+ dialog('模型设置',`<div class="cloudState">${ico(route.model?'Cpu':'CloudOff',16)}<span>模型连接 · ${esc(current)}</span>
   </div>
   <div class="modelTabs" aria-label="模型服务">${Object.entries(x.providers).map(([id,p])=>
    `<button aria-pressed="${id===name}" data-provider="${id}">${esc(p.label)}${p.configured?ico('Check',14):''}</button>`).join('')}</div>
@@ -31,7 +31,7 @@ function drawModels(data, name, feedback=''){
    <option value="" ${provider.models.includes(provider.model)?'':'selected'}>自定义模型名称</option></select>
    <input id="customModel" aria-label="自定义模型名称" placeholder="输入该服务支持的对话模型 ID" maxlength="128" autocomplete="off"
     ${provider.models.includes(provider.model)?'hidden':''} value="${provider.models.includes(provider.model)?'':esc(provider.model)}"></div>
-  <small>启用后，学科老师会按需使用本课程的课件摘录、学习记录和近期对话，班主任使用各科进度摘要和日程。托盘运行时也会跟进到期任务，每天至多 6 轮，每轮最多 4 次请求，按用量计费。</small>
+  <small>启用后，Dot 会按需使用本课程的课件摘录、学习记录、近期对话和获准跨课使用的作答摘要。Mentor 使用各科进度摘要和日程。托盘运行时也会跟进到期任务，每天至多 6 轮，每轮最多 4 次请求，按用量计费。</small>
   <small class="securityCopy">${ico('ShieldCheck',16)}<span>密钥仅由本机 Windows 账户加密保存。保存不发送请求。测试只发送「请只回复 OK」，可能产生一次调用费用。</span></small>
   <div class="modelActions">${selected?'<button id="probeModel" class="outline">测试连接</button>':''}
    <button class="p" id="saveModel">保存并启用</button></div>
@@ -78,7 +78,7 @@ function drawModels(data, name, feedback=''){
   const model=select.value||modelInput.value.trim()
   if(!model)return info('请填入模型名称。')
   if(!box.value.trim()&&!provider.configured)return info('请先填写密钥或选择使用环境变量。')
-  return submit({provider:name,apiKey:box.value.trim(),enabled:true,model},'AI 老师已启用。')
+  return submit({provider:name,apiKey:box.value.trim(),enabled:true,model},'模型已启用。')
  }
  if($('probeModel'))$('probeModel').onclick=()=>submit(null)
  if($('clearSecret'))$('clearSecret').onclick=()=>{
@@ -97,7 +97,137 @@ $('modal').addEventListener('close',()=>{
 })
 
 
-// A read-only local notebook. Rebuild from the ledger on open or manual refresh.
+function goalFields(selectId,detailId,preset='auto',detail=''){
+ const selection=preset||'custom'
+ const option=(value,label)=>'<option value="'+esc(value)+'"'+(selection===value?' selected':'')+'>'+esc(label)+'</option>'
+ return `<div class="goalFields">
+  <select id="${selectId}" class="goalPreset" aria-label="学习目标">
+   ${option('auto','按材料推荐')}
+   ${Object.entries(S.goalPresets).map(([value,goal])=>option(value,goal.label)).join('')}
+   ${option('custom','自己写')}
+  </select>
+  <small class="goalHint" aria-live="polite"></small>
+  <details class="goalExtra"${selection==='custom'||detail?' open':''}>
+   <summary></summary>
+   <textarea id="${detailId}" maxlength="400" rows="2"></textarea>
+  </details>
+ </div>`
+}
+
+function bindGoalFields(container,text=''){
+ const preset=container.querySelector('.goalPreset')
+ const details=container.querySelector('.goalExtra')
+ const detail=details.querySelector('textarea')
+ detail.value=text
+ const render=()=>{
+  const custom=preset.value==='custom'
+  const label=custom?'自己的学习目标':'补充要求（选填）'
+  details.querySelector('summary').textContent=label
+  detail.setAttribute('aria-label',label)
+  detail.placeholder=custom?'例如，周五面试前能讲清这篇论文的方法和取舍。':
+   '例如，只看第 3 章，优先复习我容易做错的题。'
+  container.querySelector('.goalHint').textContent=S.goalPresets[preset.value]?.strategy||
+   (custom?'可以写想学到的程度、时间或材料范围。':'根据课件和论文的类型推荐学习方式。')
+ }
+ preset.addEventListener('change',()=>{
+  render()
+  if(preset.value==='custom'){
+   details.open=true
+   detail.focus()
+  }
+ })
+ render()
+ return {
+  preset, detail,
+  selection:()=>({preset:preset.value==='custom'?'':preset.value,detail:detail.value.trim()}),
+  focus:()=>{details.open=true;detail.focus()},
+ }
+}
+
+let goalRequest=0
+async function learningGoal(course=k){
+ if(course==='home'||!S.rooms[course]||S.rooms[course].archive||S.sample||busy||pending)return
+ const n=++goalRequest, origin=k, roomTag=tag, previous=$('form').firstChild
+ const wasOpen=$('modal').open
+ const data=await rpc('learningContext',{k:course})
+ if(n!==goalRequest||k!==origin||tag!==roomTag||$('form').firstChild!==previous||$('modal').open!==wasOpen)return
+ const intent=data.intent||{}, finished=!!intent.finished, saved=intent.mode==='course'
+ dialog('这次想学到哪',`<div id="learningGoalEditor">
+  <div class="goalInputs">
+   ${finished?'<div class="goalDone">这次学习已结束。</div>':''}
+   ${goalFields('intentPreset','intentText',intent.selection,intent.detail)}
+   <label for="intentMode">应用范围</label>
+   <select id="intentMode"><option value="session">这次学习</option><option value="course" ${saved?'selected':''}>以后学习这门课</option></select>
+  </div>
+  <div class="quick goalActions">
+   ${intent.mode!=='material'?'<button id="clearIntent" class="pill">'+(intent.mode==='session'?'恢复课程目标':'恢复材料目标')+'</button>':''}
+   <button id="finishIntent" class="pill">${finished?'继续这个目标':'这次学到这里'}</button>
+   <button id="saveIntent" class="p">保存目标</button>
+  </div></div>`)
+ const editor=$('learningGoalEditor')
+ const fields=bindGoalFields(editor,intent.detail)
+ async function submit(mode){
+  if(busy||pending)return info('请等本次回复完成。')
+  const goal=fields.selection()
+  const saving=mode==='session'||mode==='course'
+  if(saving&&!goal.preset&&!goal.detail){
+   fields.focus()
+   return info('请写下你想学到哪一步。')
+  }
+  const buttons=[...editor.querySelectorAll('button')]
+  const editingTag=tag
+  buttons.forEach(button=>button.disabled=true)
+  try{
+   const state=await rpc('setLearningIntent',{k:course,mode,revision:intent.revision??0,
+    ...(saving?{text:goal.detail,preset:goal.preset}:{})})
+   if($('learningGoalEditor')===editor&&$('modal').open){
+    $('modal').close()
+    info(({finish:'已结束这次学习',resume:'继续这个目标',restore:'已恢复课程目标',default:'已恢复材料目标'})[mode]||'已更新学习目标')
+   }
+   if(k===course&&tag===editingTag&&!busy&&!pending&&!$('modal').open){
+    S=state
+    paint(true)
+   }else await refresh()
+  }catch(e){
+   if($('learningGoalEditor')===editor&&$('modal').open)info(e.message)
+  }finally{buttons.forEach(button=>button.disabled=false)}
+ }
+ $('saveIntent').onclick=()=>submit($('intentMode').value)
+ $('finishIntent').onclick=()=>submit(finished?'resume':'finish')
+ if($('clearIntent'))$('clearIntent').onclick=()=>submit(intent.mode==='session'?'restore':'default')
+}
+
+function goalProgressCard(){
+ const goal=c.goalBrief
+ if(goal.finished)return `<div class="goalProgress"><b>这次学习已结束</b><div class="quick">
+  ${btn('调整目标','learningGoal()','Target','pill')}</div></div>`
+ const review=goal.preset==='exam'&&c.reviews[0]
+ const opening=c.opening
+ let step=goal.strategy||'请 Dot 按你的目标继续讲解。',action=''
+ if(c.quiz){
+  step='先完成当前练习，后面的讲解会沿用新目标。'
+ }else if(c.preparation?.phase==='running'||!c.next){
+  step=c.preparation?.phase==='running'?'备课完成后，Dot 会按这个目标继续。':'添加材料后，Dot 可以据此安排下一步。'
+ }else if(review){
+  step='先复测「'+review.concept+'」，看看这次能否独立做对。'
+  action=lessonButton('开始复测','reviewPoint',{concept:review.concept},'p')
+ }else if(goal.preset==='exam'){
+  step='先用一道题找出最值得复习的地方。'
+  action=lessonButton('做一道摸底题','quiz',{},'p')
+ }else if(opening&&!opening.missing){
+  action=lessonButton('按目标开始','startPrepared',{uid:opening.uid,job:c.preparation.id},'p')
+ }else{
+  action=lessonButton('按目标继续','lesson',{},'p')
+ }
+ return `<div class="goalProgress" aria-label="更新后的学习目标">
+  <b>${esc(goal.text||'按材料推荐')}</b>
+  <div><small>接下来</small><p>${esc(step)}</p></div>
+  <div><small>学到什么程度就够</small><p>${esc(goal.finish_condition)}</p></div>
+  ${action?`<div class="quick">${action}</div>`:''}
+ </div>`
+}
+
+// The notebook reads local evidence on demand. Sending it to a model has its own scope.
 let folioData=null, folioIndex=-1, folioEpoch=0, folioLimit=40
 const folioTime=t=>esc((t||'').replace('T',' '))
 const folioTotal=(verified,total)=>!total?'<b aria-label="暂无记录">—</b>':`<b>${verified}</b><span> / ${total}</span>`
@@ -105,25 +235,34 @@ const folioBar=summary=>`<div class="coverage" role="img" aria-label="${summary.
  <i style="width:${100*summary.mastered/(summary.topics||1)}%"></i>
  <i style="width:${100*(summary.verified-summary.mastered)/(summary.topics||1)}%"></i></div>`
 const folioName=p=>esc(p.name.replace(/^(专项|原文回忆) · /,''))
-async function openPortrait(course='home'){
+async function openPortrait(course='home',conceptId='',learningFocus=false){
  const n=++folioEpoch
  if(pending||busy)return info('请等待本次操作完成。')
  const data=await rpc('portrait')
  if(n!==folioEpoch)return
  folioData=data
  dialog('学习画像',`<div class="folio">
-  <nav id="folioNav" aria-label="画像目录"></nav><article id="folioPage"></article></div>`)
+  <nav id="folioNav" aria-label="课程掌握目录"></nav><article id="folioPage"></article></div>`)
  const nav=$('folioNav')
  nav.innerHTML=`<button data-course="-1">${ico('Layers3',16)}全科概览</button><small>我的课程 · ${data.courses.length}</small>`+
  data.courses.map((v,i)=>`<button data-course="${i}">${S.rooms[v.k]?av(v.k,22):ico('BookOpen',17)}<span class="cut" title="${esc(v.name)}">${esc(v.name)}</span>
   ${v.summary.reviewDue?`<em>${v.summary.reviewDue} 到期</em>`:''}</button>`).join('')
  for(const el of nav.querySelectorAll('button'))el.onclick=()=>folioPage(+el.dataset.course)
- folioPage(data.courses.findIndex(v=>v.k===course))
+ const index=data.courses.findIndex(v=>v.k===course)
+ folioPage(index,learningFocus)
+ if(!conceptId||index<0)return
+ const point=data.courses[index].points.findIndex(p=>p.graphId===conceptId)
+ if(point<0)return
+ $('folioSearch').value=data.courses[index].points[point].name
+ folioPoints(false,conceptId)
+ const entry=$('folioPoints').querySelector('.pointEntry')
+ entry.open=true
+ entry.querySelector('summary').focus()
 }
 $('modal').addEventListener('close',()=>{
  if(!$('modal').open&&$('folioPage')){folioEpoch++;folioData=null;$('form').replaceChildren()}
 })
-function folioPage(index){
+function folioPage(index,learningFocus=false){
  const data=folioData, subject=data.courses[index], group=subject||data
  folioIndex=index
  const page=$('folioPage'), summary=group.summary
@@ -145,12 +284,12 @@ function folioPage(index){
  <div>${folioTotal(summary.special.verified,summary.special.topics)}<small>专项独立验证</small></div>
  <div><b>${summary.mastered}</b><small>间隔复测通过</small></div>
  <div><b>${summary.reviewDue}</b><small>到期复测</small></div></div>`+
- (subject?folioProfile(subject)+folioNotes(subject):folioOverview(data))+
+ (subject?'<div id="folioLearning"></div>'+folioProfile(subject)+folioNotes(subject):folioOverview(data))+
  `<section class="folioSection"><h3>从作答看学习情况</h3>${folioObservations(subject)}
  <p>${summary.attempts?`课内和专项累计作答 <b>${summary.attempts}</b> 次，其中独立答对 <b>${summary.independent}</b> 次，借助提示作答 <b>${summary.helped}</b> 次。`:'还没有课内或专项作答记录。完成一道题后，这里会记录是否借助提示。'}
  ${summary.reading.attempts?`另有 ${summary.reading.attempts} 次原文回忆，单独记录。`:''}</p></section>`+
  folioAdvice(group.advice,subject)+
- (subject?`<section class="folioSection"><div class="spread"><h3>知识点与证据</h3>${btn('去练习','folioPractice()','Pencil','pill')}</div>
+ (subject?`<section class="folioSection"><div class="spread"><h3>概念掌握与作答证据</h3>${btn('去练习','folioPractice()','Pencil','pill')}</div>
  <div class="folioTools"><input type="search" id="folioSearch" placeholder="查找知识点" aria-label="查找知识点">
  <select id="folioFilter" aria-label="筛选记录"><option value="all">全部记录</option><option value="due">复测到期</option>
  <option value="retry">待独立验证</option><option value="pass">已独立通过</option><option value="class">课内知识点</option>
@@ -162,8 +301,80 @@ function folioPage(index){
  if(subject){
   $('folioSearch').oninput=$('folioFilter').onchange=()=>folioPoints()
   folioPoints()
+  if(!S.sample)void folioLearning(subject,$('folioLearning'),learningFocus)
  }
  page.scrollTop=0
+}
+async function folioLearning(subject,box,focus=false){
+ const epoch=folioEpoch
+ const live=()=>folioEpoch===epoch&&$('modal').open&&$('folioLearning')===box
+ let data
+ try{data=await rpc('learningContext',{k:subject.k})}
+ catch(e){
+  if(live())box.textContent=e.message
+  return
+ }
+ if(!live())return
+ const goal=data.intent||{}
+ const claims=(data.claims||[]).filter(row=>row.state!=='forgotten')
+ const related=data.related||[]
+ const sharing=data.sharing||[]
+ box.innerHTML=`<section class="folioSection">
+  <div class="spread"><h3>这次的学习目标</h3>${btn('调整目标','learningGoal('+JSON.stringify(subject.k)+')','Target','pill')}</div>
+  <p>${esc(goal.text||'沿用材料的学习目标')}${goal.finished?' · 已结束这次学习':''}</p>
+  ${goal.mode==='session'?'<small>仅应用于这次学习。</small>':''}
+  ${data.target&&data.target!==goal.text?`<small>当前关注 · ${esc(data.target)}</small>`:''}
+  ${goal.finish_condition?`<small>这次学到哪 · ${esc(goal.finish_condition)}</small>`:''}
+ </section>
+ ${related.length?`<section class="folioSection lessonExperience"><h3>可参考的学习经历</h3>${related.map(row=>{
+  const src=[row.sourceTitle,row.page?'第 '+row.page+' 页':'',row.at?.replace('T',' ')].filter(Boolean)
+  const origin=row.course&&S.rooms[row.course]&&row.course!==subject.k
+   ?btn('查看该课作答','openPortrait('+JSON.stringify(row.course)+','+JSON.stringify(row.graphId||'')+')','BookOpen','link'):''
+  return `<div class="folioItem"><b>${esc(row.label||row.observed)}</b>
+   <small>${esc(row.status||'曾独立完成')}${src.length?' · '+src.map(s=>esc(s)).join(' · '):''}</small>${origin}</div>`
+ }).join('')}</section>`:''}
+ ${claims.length?`<section class="folioSection"><h3>Dot 的判断</h3>
+  ${claims.map((row,i)=>`<details class="studyNote learningClaim" data-index="${i}">
+   <summary>${({withdrawn:'已撤回',superseded:'已修正',corrected:'已由你更正',outdated:'依据已有变化'})[row.state]||'待核实'} · ${esc(row.text)}</summary>
+   ${row.basis?`<p class="claimBasis">${esc(row.basis)}</p>`:''}
+   ${['active','corrected'].includes(row.state)?`<textarea rows="2" maxlength="220" aria-label="修正 Dot 的判断"></textarea>
+   <div class="quick"><button class="p" data-action="edit">保存修正</button>
+    <button class="pill" data-action="withdraw">撤回判断</button><button class="pill" data-action="forget">忘记判断</button></div>`:
+    '<div class="quick"><button class="pill" data-action="forget">忘记判断</button></div>'}
+  </details>`).join('')}</section>`:''}
+ ${sharing.length?`<details class="folioSection lessonSharing"><summary>跨课程使用学习经历</summary>
+  <small>允许 Dot 将这些课件上的相关作答摘要发给模型。</small>
+  ${sharing.map((row,i)=>`<label><input type="checkbox" data-sharing="${i}" ${row.enabled?'checked':''}> <span>${esc(row.title)}</span></label>`).join('')}
+ </details>`:''}`
+ for(const details of box.querySelectorAll('.learningClaim')){
+  const row=claims[Number(details.dataset.index)]
+  if(focus===row.id){details.open=true;details.scrollIntoView({block:'center'});details.querySelector('summary').focus()}
+  for(const button of details.querySelectorAll('[data-action]')){
+   button.onclick=async()=>{
+    if(busy||pending)return info('请等本次回复完成。')
+    const action=button.dataset.action, text=details.querySelector('textarea')?.value.trim()
+    if(action==='edit'&&!text)return info('写下你希望 Dot 采用的理解。')
+    const actions=[...details.querySelectorAll('button')]
+    actions.forEach(el=>el.disabled=true)
+    try{
+     await rpc('correctLearningClaim',{k:subject.k,id:row.id,revision:row.revision,action,...(action==='edit'?{text}:{})})
+     if(live())await folioLearning(subject,box)
+    }catch(e){if(live())info(e.message)}
+    finally{actions.forEach(el=>el.disabled=false)}
+   }
+  }
+ }
+ for(const input of box.querySelectorAll('[data-sharing]')){
+  const row=sharing[Number(input.dataset.sharing)]
+  input.onchange=async()=>{
+   const enabled=input.checked
+   input.disabled=true
+   try{await rpc('setLearningSharing',{k:subject.k,doc:row.doc,enabled})}
+   catch(e){input.checked=!enabled;if(live())info(e.message)}
+   finally{input.disabled=false}
+  }
+ }
+ if(focus===true)box.querySelector('.lessonExperience')?.scrollIntoView({block:'start'})
 }
 function folioObservations(subject){
  const courses=subject?[subject]:folioData.courses
@@ -201,7 +412,7 @@ function folioOverview(data){
 }
 function folioNotes(v){
  if(!v.notes?.length)return ''
- return '<section class="folioSection"><h3>老师记下的学习难点</h3><small>仅供后续讲解参考。修订或忘记后，会重新建立本课对话上下文，聊天记录和成绩保留。</small>'+
+ return '<section class="folioSection"><h3>Dot 记下的学习难点</h3><small>仅供后续讲解参考。修订或忘记后，会重新建立本课对话上下文，聊天记录和成绩保留。</small>'+
  v.notes.map((r,i)=>`<details class="studyNote"><summary>${esc(r.kind)} · ${esc(r.text)}</summary>
  <small>${esc(r.name)} · 第 ${r.page} 页 · ${folioTime(r.at)}</small>
  <p>${esc(r.point)}</p><textarea maxlength="220" aria-label="修订教学记录" id="note-${i}">${esc(r.text)}</textarea>
@@ -216,7 +427,7 @@ async function reviseNote(i,forget){
 }
 function folioProfile(v){
  const p=v.profile
- const fields=[['学习目标',p.goal],['现有基础',p.background],['讲解偏好',p.style],['讲解深度',p.depth],['考试范围',v.scope]]
+ const fields=[['课程偏好',p.goal],['现有基础',p.background],['讲解偏好',p.style],['讲解深度',p.depth],['考试范围',v.scope]]
  return `<section class="folioSection"><h3>我的学习偏好</h3><dl>`+
  fields.map(([name,text])=>`<dt>${name}</dt><dd>${esc(text)||'<span>尚未填写</span>'}</dd>`).join('')+'</dl></section>'
 }
@@ -234,11 +445,12 @@ function folioAdvice(advice,subject){
    <p>${a.concept?esc(a.concept)+' · ':''}${esc(a.reason)}</p></div>${btn(action,jump,'ArrowRight','pill')}</div>`
  }).join('')+'</section>'
 }
-function folioPoints(more=false){
+function folioPoints(more=false,conceptId=''){
  const subject=folioData.courses[folioIndex], box=$('folioPoints')
  const term=$('folioSearch').value.trim().toLowerCase(), filter=$('folioFilter').value
  const rows=[]
  subject.points.forEach((p,i)=>{
+  if(conceptId&&p.graphId!==conceptId)return
   if(term&&!p.name.toLowerCase().includes(term))return
   if(!({all:true,due:p.reviewDue,retry:!p.recall&&p.level<3,pass:!p.recall&&p.level>=3,
    class:!p.special&&!p.recall,special:p.special,recall:p.recall})[filter])return
@@ -274,6 +486,7 @@ function folioEvidence(p,index){
   ${p.due?`<p>复测时间　${folioTime(p.due)}</p>`:''}
   ${p.intervalAt&&p.intervalAt!==p.due?`<p>最早间隔验证　${folioTime(p.intervalAt)}</p>`:''}
   ${history||'<p>暂无作答证据。</p>'}
+  ${p.refs.length?'<small>课件出处</small>':''}
   ${p.refs.map((r,j)=>btn((S.docs[r.doc]?.name||'课件')+' · 第 '+r.page+' 页','folioSource('+index+','+j+')','FileText','link folioRef')).join('')}
   ${p.refCount>p.refs.length?`<small>共 ${p.refCount} 个出处，列出前 ${p.refs.length} 个。</small>`:''}
   ${p.canReview?btn('换题验证','folioReview('+folioIndex+','+index+')','Repeat2','outline'):''}</div>`

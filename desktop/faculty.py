@@ -123,7 +123,7 @@ def publish(bids,materials,windows,reverse=False):
         if ((key,uid) in used or bool(t.get("review"))!=due
                 or end-start!=timedelta(minutes=t["minutes"])
                 or plan and plan[-1]["end"]>start.isoformat(timespec="minutes")):
-            raise ValueError("老师提交的时段有冲突，请重新排课。")
+            raise ValueError("学习时段有冲突，请重新排课。")
         used.add((key,uid))
         allocations[key]=allocations.get(key,0)+t["minutes"]
         plan.append(dict(k=key,review=due,concept=t.get("concept",""),uid=uid,
@@ -167,5 +167,5 @@ def acknowledge(rooms,old_plan,plan,proposal_id,version,at,enabled,say):
             changes="、".join(f"{label} {n} 项" for label,n in (("新增",add),("调整",moved),("移出",drop)) if n)
             first=min((a for a,_ in now.values()),default=None)
             tail=f"下次在 {first[5:].replace('T',' ')}。" if first else "本轮没有排入任务。"
-            say(subject,f"收到第 {version} 版课表，{changes}。{tail}",action="agenda",reason="你确认后，班主任只同步了本科安排")
+            say(subject,f"收到第 {version} 版课表，{changes}。{tail}",action="agenda",reason="来自 Mentor · 已同步你确认的本课安排")
     return receipts

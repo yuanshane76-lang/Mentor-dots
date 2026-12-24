@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';script-src 'unsafe-inline' 'unsafe-eval'; img-src data:;frame-src 'self' about:;connect-src 'none'">
-<title>Mentor-dots · 我的老师</title>
+<title>Mentor-dots · 学习空间</title>
 <style>/*IDENTITY_CSS*/
 /*CAMPUS_CSS*/
 /*RETURN_CSS*/
@@ -18,21 +18,21 @@
 </head>
 <body class="VIEW_MODE">
 <div id="app">
-  <aside id="left" aria-label="老师列表">
+  <aside id="left" aria-label="会话列表">
     <div class="brand">
       <div class="logo"><!--MARK-->Mentor-dots</div>
       <div id="barActions" class="row" style="gap:3px"></div>
     </div>
     <div class="search">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15.3 15.3 5 5"/></svg>
-      <input type="search" id="search" aria-label="搜索老师或消息" placeholder="搜索"><kbd>Ctrl K</kbd>
+      <input type="search" id="search" aria-label="搜索会话或消息" placeholder="搜索"><kbd>Ctrl K</kbd>
     </div>
     <nav id="roster"></nav>
     <div class="navbox" id="nav"></div>
   </aside>
   <div class="paneDivider" id="teacherDivider" role="separator" tabindex="0"
-       aria-label="调整老师列表宽度" aria-orientation="vertical" aria-controls="left"
-       title="拖动调整老师列表宽度，双击恢复默认"></div>
+       aria-label="调整会话列表宽度" aria-orientation="vertical" aria-controls="left"
+       title="拖动调整会话列表宽度，双击恢复默认"></div>
   <main id="chat">
     <header id="top"></header>
     <div id="bar"></div>
@@ -40,6 +40,8 @@
     <footer><div class="content">
       <div class="compose">
         <div id="sourceContext" hidden></div>
+        <div id="officeAttachments" class="officeAttachments" aria-label="本轮附件" hidden></div>
+        <input type="file" id="officePicker" multiple hidden accept=".pptx,.docx,.xlsx,.pdf,.png,.jpg,.jpeg">
         <textarea aria-label="输入消息" id="msg" rows="1" maxlength="800" disabled placeholder="正在加载本机课程…"></textarea>
         <div id="tools"></div>
       </div>

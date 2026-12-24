@@ -150,7 +150,7 @@ def exercise(api, output):
                 tools=["show_steps"],usage=dict(input=100,output=20,calls=1))
     finish_reply = Event()
 
-    def stream_reply(connection, context, *, current, progress, delta):
+    def stream_reply(connection, context, *, current, progress, delta, **_options):
         delta("先看只做一步", True)
         if not finish_reply.wait(12):
             raise AssertionError("App did not display the partial reply")
@@ -162,7 +162,7 @@ def exercise(api, output):
             $('msg').value = '没看懂，请换个例子';
             markDraft();
             void send();
-            document.querySelector('.liveTurn .mine')?.textContent === '没看懂，请换个例子'
+            document.querySelector('#messages > .mine[data-sending]')?.textContent === '没看懂，请换个例子'
         }""")
         try:
             wait("pending==='chat' && document.querySelector('.liveReply')?.textContent==='先看只做一步'")

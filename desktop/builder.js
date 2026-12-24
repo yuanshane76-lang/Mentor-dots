@@ -46,7 +46,7 @@ function prepHome(){
   <p>按连续原页提取概念和学习目标，再跨讲合并、找出先修关系。每轮都由同一模型另开对话核对，最后在本机校验引文。</p>
   ${p.model?`<small>最多 ${p.maxCalls} 次按量计费请求，不含手动重试和单页识图。发送下列正文、页码、目标与生成的候选及引用。正文可能含个人信息，不附带原文件、文件名和作答记录。</small>`:'<small>请在模型设置中连接 DeepSeek 或百炼，再重新进入备课。</small>'}
   <details><summary>逐批查看将发送的文字</summary><div class="prepExcerpts">${p.groups.map((g,i)=>`<details><summary>${i+1}　${esc(prepName(p,g.doc))} · 第 ${g.start}–${g.end} 页</summary><pre>${esc(g.rows.map(r=>'P'+r.page+'  '+r.text).join('\n'))}</pre></details>`).join('')}</div></details></section>
-  <div class="prepFoot">${btn('返回知识网络','stopPrep()','','pill')}<button class="p" id="beginAuthor" onclick="authorRun()" ${!p.groups.length||!p.model?'disabled':''}>确认发送，生成草稿</button></div>
+  <div class="prepFoot">${btn('返回课程本体','stopPrep()','','pill')}<button class="p" id="beginAuthor" onclick="authorRun()" ${!p.groups.length||!p.model?'disabled':''}>确认发送，生成草稿</button></div>
   <small>${p.groups.length?'草稿在本窗口内保留，关闭即放弃。本次确认只生成草稿，课表照旧。':'没有可用正文，请先核对原页并补充文字。'}</small>`)
 }
 function prepFlag(i){
@@ -114,7 +114,7 @@ async function authorRun(){
  try{
   while(isPrep(p)){
    const g=p.groups[p.index]
-   prepDialog('正在备课',`<div class="prepHead"><b>${g?'拆解与复核 · 第 '+(p.index+1)+' / '+p.groups.length+' 批':'跨材料整合与独立复核'}</b><span>02　整理知识网络</span></div>
+   prepDialog('正在备课',`<div class="prepHead"><b>${g?'拆解与复核 · 第 '+(p.index+1)+' / '+p.groups.length+' 批':'跨材料整合与独立复核'}</b><span>02　整理概念与先修关系</span></div>
    <progress value="${p.index}" max="${p.groups.length+1}"></progress>
    <p>${g?esc(prepName(p,g.doc))+' · 第 '+g.start+'–'+g.end+' 页':'检查同义概念、直接先修证据和建议顺序。'}</p>
    <small>已提取 ${p.count||0} 个候选。停止后不再发出下一次请求，已发出的请求可能计费。</small>${btn('停止并返回','stopPrep()')}`)
@@ -140,7 +140,7 @@ function showDraft(){
   <div class="draftLayout"><nav id="draftKeys"></nav><div id="draftReader"></div></div>
   <details class="draftLinks" ${g.suggestions.length?'open':''}><summary>学习顺序　·　建议勾选后才纳入排课</summary><div id="courseEdges"></div>
   <div class="addLink"><select aria-label="先学" id="fromTopic"></select><span>→</span><select aria-label="后学" id="toTopic"></select>${btn('添加先修','addLink()','','pill')}</div></details>
-  <div class="prepFoot">${btn('放弃更改','stopPrep()','','pill')}<small>替换本课知识网络，作答和已确认课表保留。未确认的排课草案将失效。</small><button class="p" id="applyWiki" onclick="applyWiki()">确认采用 Wiki</button></div>`)
+  <div class="prepFoot">${btn('放弃更改','stopPrep()','','pill')}<small>更新课程本体，作答和已确认课表保留。未确认的排课草案将失效。</small><button class="p" id="applyWiki" onclick="applyWiki()">确认采用</button></div>`)
  draftKeys();draftPoint(0);draftEdges()
 }
 function draftKeys(){
@@ -199,13 +199,13 @@ async function applyWiki(){
 function routeHead(v){
  const network=v.network, next=network?.next, a=network?.summary
  if(!a||!a.topics)return ''
- return `<div class="routeHead"><div><b>${next?esc(({review:'到期复测',verify:'独立检验',transfer:'变式练习',learn:'建议先学'})[next.kind])+'　·　'+esc(next.label):c.quiz?'先完成当前练习':'学习进度'}</b><small>${next?esc(next.reason)+'　':''}已独立验证 ${a.verified} / ${a.topics}　·　已掌握 ${a.mastered}　·　待复测 ${a.reviewDue}</small></div>
- <div class="mapButtons">${next?btn(next.canReview?'去复测':'从这里学','learnNext()','Play','pill'):''}${!v.archive?btn('制定学习计划','planWiki()','ListChecks','pill'):''}${btn('学习画像','openPortrait(k)','','pill')}</div></div>`
+ return `<div class="routeHead"><div><b>${next?'学习路径 · '+esc(({review:'到期复测',verify:'独立检验',transfer:'变式练习',learn:'建议先学'})[next.kind])+'　·　'+esc(next.label):c.quiz?'先完成当前练习':'概念掌握进度'}</b><small>${next?esc(next.reason)+'　':''}已独立验证 ${a.verified} / ${a.topics}　·　已掌握 ${a.mastered}　·　待复测 ${a.reviewDue}</small></div>
+ <div class="mapButtons">${next?btn(next.canReview?'去复测':'从这里学','learnNext()','Play','pill'):''}${!v.archive?btn('安排学习时间','planWiki()','ListChecks','pill'):''}${btn('学习画像','openPortrait(k)','','pill')}</div></div>`
 }
 function planWiki(){
  draft()
  const v=syllabusView
- $('form').insertAdjacentHTML('afterbegin',`<div class="routeHead"><div><b>${esc(c.name)}　·　交给班主任试排</b><small>${v.graph.edges.length} 条已记录的先修关系　·　${v.network.summary.reviewDue} 个到期复测　·　${esc(c.due||c.exam?.slice(0,10)||'未设截止时间')}</small><small>保持原页任务和预计时长，先修和复测优先。和其他科共用时间，确认前不改课表。</small></div>${btn('学习节点','course()','','pill')}</div>`)
+ $('form').insertAdjacentHTML('afterbegin',`<div class="routeHead"><div><b>${esc(c.name)}　·　请 Mentor 安排学习时间</b><small>${v.graph.edges.length} 条已记录的先修关系　·　${v.network.summary.reviewDue} 个到期复测　·　${esc(c.due||c.exam?.slice(0,10)||'未设截止时间')}</small><small>保持原页任务和预计时长，先修和复测优先。和其他科共用时间，确认前不改课表。</small></div>${btn('学习节点','course()','','pill')}</div>`)
 }
 function learnNext(){
  const v=syllabusView,n=v.network.next
@@ -221,10 +221,16 @@ function topicNetwork(v,n,edges){
   return btn(t.label,'jumpTopic('+t.i+')','','pill')
  }).join('')
  const left=group(true),right=group(false)
- return `<div class="pathState"><small>${esc(point.label)}　·　作答 ${point.attempts} 次　·　独立答对 ${point.independent} 次</small><small>${esc(point.reason)}</small>
+ return `<div class="pathState"><small>掌握状态 · ${esc(point.label)}　·　作答 ${point.attempts} 次　·　独立答对 ${point.independent} 次</small><small>${esc(point.reason)}</small>
+ ${v.archive?'':btn('查看作答证据','viewConceptEvidence('+n.i+')','NotebookPen','pill')}
  ${left||right?`<div class="pathNodes">${left?`<div>${left}</div><span>→</span>`:''}<b>${esc(n.label)}</b>${right?`<span>→</span><div>${right}</div>`:''}</div>`:''}</div>`
 }
 
+
+function viewConceptEvidence(i){
+ const v=syllabusView
+ if(k===v.owner&&v.nodes[i])return openPortrait(v.owner,v.nodes[i].id)
+}
 
 // Focus on one connected part at a time. Independent chapters are groups, not made-up edges.
 function showNetwork(focus=null){
@@ -235,9 +241,9 @@ function showNetwork(focus=null){
   v.neighbors.get(e.before)?.after.push(e)
   v.neighbors.get(e.after)?.before.push(e)
  }
- dialog('全课知识网络',`<div class="syllabus">
- <div class="prepHead"><div><b>${esc(c.name)}</b><small>${v.nodes.length} 个节点 · ${v.graph.edges.length} 条先修关系 · ${v.nodes.filter(n=>n.shared>1).length} 个跨讲概念</small></div>
- <div class="mapButtons">${btn('查看原页与解释','showWikiPoint()','','pill')}${v.archive?'':btn('制定学习计划','planWiki()','','p')}</div></div>
+ dialog('课程本体 · 概念关系图',`<div class="syllabus">
+ <div class="prepHead"><div><b>${esc(c.name)}</b><small>${v.nodes.length} 个概念 · ${v.graph.edges.length} 条先修关系 · ${v.nodes.filter(n=>n.shared>1).length} 个跨讲概念</small></div>
+ <div class="mapButtons">${btn('查看原页与解释','showWikiPoint()','','pill')}${v.archive?'':btn('安排学习时间','planWiki()','','p')}</div></div>
  <div class="networkCanvas"><div class="nodeBrowser"><input id="findNode" type="search" placeholder="定位知识点" oninput="networkList()" aria-label="定位知识点"><div id="nodeTree"></div></div>
  <div class="netCenter"><div id="nodePath"></div><div id="nodeProof"></div></div></div>
  <small>实线为有原文依据的先修，虚线为已采纳的建议或手动顺序。同章和同页只表明出处，不代表先修。</small></div>`)
@@ -266,7 +272,7 @@ function networkPoint(i){
  const related=v.neighbors.get(n.id)
  const branch=before=>{
   const edges=before?related.before:related.after
-  return `<div class="netColumn"><small>${before?'先修':'后续'}　${edges.length}</small>${edges.map(e=>{
+  return `<div class="netColumn"><small>${before?'先修概念':'后续概念'}　${edges.length}</small>${edges.map(e=>{
    const t=v.topics.get(before?e.before:e.after)
    return `<button class="netLink ${before?'up':'down'} ${e.suggested?'advised':''}" title="${esc(e.reason)}" onclick="networkPoint(${t.i})">${esc(t.label)}<small>${esc(v.network.points[t.id].label)}</small></button>`
   }).join('')||'<small>暂无已确认关系</small>'}</div>`
@@ -277,7 +283,7 @@ function networkPoint(i){
  $('nodeProof').innerHTML=`<b>${esc(n.goal||n.label)}</b>
  <p>${esc(r.reason)}</p><small>独立答对 ${r.independent} 次　·　使用提示 ${r.helped} 次　·　涉及 ${n.shared} 份材料 · ${n.refs.length} 处原文</small>
  <div class="netSources">${[...new Set(n.refs.map(ref=>`<small>${esc(v.byId.get(ref.doc).name)} · 第 ${ref.page} 页</small>`))].join('')}</div>
- <div class="mapButtons">${btn('查看证据','showWikiPoint()','BookOpen','pill')}${r.eligible&&!c.quiz&&!v.archive?btn(r.canReview?'去复测':'讲这一点','learnNetworkPoint()','Play','p'):''}</div>
+ <div class="mapButtons">${btn('查看课件出处','showWikiPoint()','BookOpen','pill')}${v.archive?'':btn('查看作答证据','viewConceptEvidence('+n.i+')','NotebookPen','pill')}${r.eligible&&!c.quiz&&!v.archive?btn(r.canReview?'去复测':'讲这一点','learnNetworkPoint()','Play','p'):''}</div>
  ${others.length?`<div class="netPeers"><small>${esc(chapter)}　·　同组概念</small>${others.map(t=>btn(t.label,'networkPoint('+t.i+')','','pill')).join('')}</div>`:''}`
 }
 async function showWikiPoint(){

@@ -3,20 +3,20 @@
 let syllabusView,reviewTicket
 function outlineEntry(tiny){
  const o=c.outline
- const text=productionLearning()&&o?.mode!=='wiki'?'等待老师整理':o?`${o.mode==='wiki'?'课程 Wiki':o.mode?'本地候选':'旧索引 · 打开后更新'} · ${o.topics} 项 · ${o.shared} 个跨材料 · ${o.links} 条学习顺序`:'按原页整理中英文术语与先修关系'
+ const text=productionLearning()&&o?.mode!=='wiki'?'等待 Dot 整理':o?`${o.mode==='wiki'?'已整理':o.mode?'本地候选':'旧索引 · 打开后更新'} · ${o.topics} 个概念 · ${o.shared} 个跨材料 · ${o.links} 条先修关系`:'按原页整理概念、别名与先修关系'
  if(tiny)return `<small>${esc(text)} · 课件中可查看</small>${!productionLearning()&&!S.sample&&c.ids.length&&!c.archive?'<label><input type="checkbox" id="previewMap"> 保存后进入 AI 备课，确认才发送</label>':''}`
- return `<button class="outlineEntry" onclick="courseMap()">${ico('BookMarked',20)}<span><b>知识网络与学习计划</b><small>${esc(text)}</small></span>${ico('ChevronRight',16)}</button>`
+ return `<button class="outlineEntry" onclick="courseMap()">${ico('BookMarked',20)}<span><b>课程本体</b><small>${esc(text)}</small></span>${ico('ChevronRight',16)}</button>`
 }
 function handoffs(p,open=false){
  if(!p.team)return ''
- return `<details class="exchange" ${open?'open':''}><summary>老师协作 · ${p.team.reports.length} 科已提交需求</summary>
- <small>学科老师只交接任务编号、时长、复测需求和截止时间。确认后，各科只收到自己的变更。</small>
+ return `<details class="exchange" ${open?'open':''}><summary>课程协作 · ${p.team.reports.length} 科已提交需求</summary>
+ <small>课程 Dot 只向 Mentor 提交任务编号、时长、复测需求和截止时间。确认后，各科只收到自己的变更。</small>
  ${p.team.reports.map(r=>`<div class="reportRow"><div><b>${esc(S.rooms[r.k].name)}</b><small>${r.cutoff?esc(r.cutoff.replace('T',' '))+' 前':'未设截止时间'} · ${r.reviews} 项复测${r.promoted?' · 前置 '+r.promoted+' 项先修':''}${r.combined?' · 合并 '+r.combined+' 页重复任务':''}</small></div><div>今天 ${r.today} 分钟<small>全程排入 ${r.allocated} / ${r.requested} 分钟</small>${r.remaining?`<small class="note">还缺 ${r.remaining} 分钟</small>`:''}</div></div>`).join('')}</details>`
 }
 function receiptPanel(){
  const team=S.coordination
  if(!team||team.version!==S.version||!team.receipts.length)return ''
- return `<details class="exchange"><summary>老师回执 · 第 ${team.version} 版</summary>${team.receipts.map(r=>`<div class="reportRow"><div>${esc(S.rooms[r.k]?.name)}<small>新增 ${r.added}　调整 ${r.moved}　移出 ${r.removed}</small></div><small>${r.notified?'已同步到会话':'仅同步课表'}</small></div>`).join('')}</details>`
+ return `<details class="exchange"><summary>同步到各科的安排 · 第 ${team.version} 版</summary>${team.receipts.map(r=>`<div class="reportRow"><div>${esc(S.rooms[r.k]?.name)}<small>新增 ${r.added}　调整 ${r.moved}　移出 ${r.removed}</small></div><small>${r.notified?'已同步到会话':'仅同步课表'}</small></div>`).join('')}</details>`
 }
 async function courseMap(reset=false){
  if(reviewTicket)await cancelReview()
@@ -27,9 +27,9 @@ async function courseMap(reset=false){
  const {graph:g,files}=data,wiki=g.mode==='wiki'
  if(productionLearning()&&!wiki){
   const phase=c.preparation?.phase
-  const action=phase==='running'?'老师正在备课，完成后会在对话中更新。':
-    ['failed','stopped'].includes(phase)?btn('返回老师对话',"$('modal').close()",'MessageCircle','p'):existingPlanAction()
-  dialog('知识网络',`<p>老师完成 AI 备课后，这里会显示知识点和学习顺序。</p>${action}`)
+  const action=phase==='running'?'Dot 正在制定学习计划，完成后会在对话中更新。':
+    ['failed','stopped'].includes(phase)?btn('返回课程对话',"$('modal').close()",'MessageCircle','p'):existingPlanAction()
+  dialog('课程本体',`<p>Dot 整理完成后，这里会显示课程概念、先修关系和课件出处。</p>${action}`)
   return
  }
  const byId=new Map(files.map((d,i)=>[d.id,{...d,n:i+1}]))
@@ -43,9 +43,9 @@ async function courseMap(reset=false){
  const pages=files.reduce((s,d)=>s+d.pages,0)
  const ai=!wiki&&S.model&&!data.archive&&!S.sample&&nodes.length>reviewed
  const title=esc(c.name)
- dialog(wiki?'课程 Wiki · 知识网络':'课程知识体系',`<div class="syllabus">
- <div class="syllabusTop"><div><strong>${title}</strong><small>${files.length} 份材料　${pages} 页　·　${nodes.length} ${wiki?'个知识点':'条本地候选'}　${shared} 个跨材料　${g.edges.length} 条学习顺序</small></div>
- <div class="mapButtons">${nodes.length?btn('全课网络','showNetwork()','','pill'):''}${wiki&&!data.archive?btn('编辑','openBuilder(true)','','pill'):''}${!S.sample&&!data.archive&&files.length&&c.preparation?.phase!=='running'?btn(wiki?'重新备课':'手动备课','openBuilder()','','p'):''}</div></div>
+ dialog('课程本体',`<div class="syllabus">
+ <div class="syllabusTop"><div><strong>${title}</strong><small>${files.length} 份材料　${pages} 页　·　${nodes.length} ${wiki?'个概念':'个候选概念'}　${shared} 个跨材料　${g.edges.length} 条先修关系</small></div>
+ <div class="mapButtons">${nodes.length?btn('概念关系图','showNetwork()','','pill'):''}${wiki&&!data.archive?btn('编辑','openBuilder(true)','','pill'):''}${!S.sample&&!data.archive&&files.length&&c.preparation?.phase!=='running'?btn(wiki?'重新备课':'手动备课','openBuilder()','','p'):''}</div></div>
  ${!wiki&&!S.sample&&!c.preparation&&!data.archive&&files.length&&!c.outline?.checked?existingPlanAction():''}
  ${routeHead(syllabusView)}
  ${warnings.length?`<details class="mapNotice"><summary>${warnings.length} 条需核对的解析或术语提示</summary>${warnings.map(w=>`<small>${esc(w)}</small>`).join('')}</details>`:''}
@@ -54,7 +54,7 @@ async function courseMap(reset=false){
  <select id="mapType" aria-label="筛选关联" onchange="filterTopics()"><option value="">全部知识点</option><option value="shared">跨材料</option><option value="link">有先修关系</option><option value="ai">有概念解释</option><option value="due">到期复测</option><option value="learn">待验证</option></select></div>
  <div class="mapGrid"><div id="topicList" aria-label="知识点目录"></div><article id="topicDetail" aria-live="polite"></article></div>
  <div class="prepFoot"><small>${wiki?((g.automatic?'自动备课 · ':'已确认 · ')+esc(g.objective||'课程学习目标见各知识点')):'本地候选仅供核对，备课将从原页重新提取。'}　阅读不计入掌握。</small>${ai?btn('逐条校订','mapPreview(1)','','pill'):''}${!productionLearning()&&(wiki||g.audits?.length||reviewed)?btn('重建索引','resetMap()','','pill'):''}</div>
- ${g.audits?.length?`<details class="exchange"><summary>AI 校订记录 · 最近 ${g.audits.length} 批</summary>${g.audits.map((a,i)=>`<small>第 ${i+1} 批 · 学科老师提出 ${a.proposed} 条，教研复核否决 ${a.vetoed} 条，本地校验拒绝 ${a.rejected} 条。保留短释 ${a.noted} 条、合并 ${a.merged} 组、加入先修 ${a.added} 条。</small>`).join('')}</details>`:''}
+ ${g.audits?.length?`<details class="exchange"><summary>AI 校订记录 · 最近 ${g.audits.length} 批</summary>${g.audits.map((a,i)=>`<small>第 ${i+1} 批 · Dot 提出 ${a.proposed} 条，独立复核排除 ${a.vetoed} 条，本地校验拒绝 ${a.rejected} 条。保留短释 ${a.noted} 条、合并 ${a.merged} 组、加入先修 ${a.added} 条。</small>`).join('')}</details>`:''}
  </div>`)
  filterTopics()
 }
@@ -97,14 +97,14 @@ function topicDetail(i,count=12){
  const main=$('mapFile').value
  const refs=[...n.refs].sort((a,b)=>Number(b.doc===main)-Number(a.doc===main))
  const top=count>12?el.scrollTop:0
- el.innerHTML=`<small>知识点　/　${n.shared} 份材料　·　${n.refs.length} 处原页</small><h2>${esc(n.label)}</h2>
- ${n.aliases.length?`<p class="altNames">${esc(n.aliases.join('　/　'))}</p>`:''}
+ el.innerHTML=`<small>概念　/　${n.shared} 份材料　·　${n.refs.length} 处出处</small><h2>${esc(n.label)}</h2>
+ ${n.aliases.length?`<p class="altNames">别名　${esc(n.aliases.join('　/　'))}</p>`:''}
  ${topicNetwork(v,n,edges)}
  ${n.summary?`<div class="mapNote"><b>${esc(n.goal)}</b><p>${esc(n.summary)}</p><small>${n.edited?'已手动编辑':n.local?'本地原页':v.graph.automatic?'AI 自动备课 · 可编辑':'经确认的备课稿'} · ${esc(n.chapter)}</small></div>`:''}
  ${n.note?`<div class="mapNote">${esc(n.note.summary)}<small>AI 短释 · 待核对　依据「${esc(n.note.quote)}」</small></div>`:''}
  ${edges.map(e=>{
   const pre=e.after===n.id,t=v.topics.get(pre?e.before:e.after)
-  return `<div class="edge">${pre?'先学':'后续'}　${btn(t.label,'jumpTopic('+t.i+')','ArrowRight','pill')}<small>${esc(e.reason)} · ${e.suggested?(e.manual?'自行指定':'已采纳的教学建议'):esc(v.byId.get(e.doc)?.name)+' 第 '+e.page+' 页'}</small></div>`
+  return `<div class="edge">${pre?'先修概念':'后续概念'}　${btn(t.label,'jumpTopic('+t.i+')','ArrowRight','pill')}<small>${esc(e.reason)} · ${e.suggested?(e.manual?'自行指定':'已采纳的教学建议'):esc(v.byId.get(e.doc)?.name)+' 第 '+e.page+' 页'}</small></div>`
  }).join('')}
  ${refs.slice(0,count).map(r=>{
    const d=v.byId.get(r.doc),due=c.reviews?.some(q=>q.doc===r.doc&&q.page===r.page)
@@ -129,7 +129,7 @@ async function mapPreview(limit){
  reviewTicket={...p,owner:v.owner}
  const count=p.groups.reduce((sum,g)=>sum+g.length,0)
  dialog('预览 AI 校订',`<div class="mapConsent"><b>${esc(p.providerLabel)} · ${esc(p.model)} · ${count} 个知识点</b>
- <p>先请学科老师提取术语、先修关系与中文短释，再由同一模型在独立对话中核对。最后在本机检查引用。不会修改课表或掌握记录。</p>
+ <p>先由 Dot 提取术语、先修关系与中文短释，再由同一模型在独立对话中核对。最后在本机检查引用。不会修改课表或掌握记录。</p>
  <label>本次校订范围<select onchange="mapPreview(+this.value)">${[[1,'下一批'],[4,'最多四批'],[0,'全部未补充短释的知识点']].map(([id,s])=>`<option value="${id}" ${limit===id?'selected':''}>${s}</option>`).join('')}</select></label>
  <p>共 ${p.groups.length} 批，最多 ${p.maxCalls} 次按量计费请求。发送下列编号、术语、别名和原文片段，复核时还会发送第一轮建议。请检查摘录是否包含私人内容。</p>
  <details><summary>检查全部出站摘录</summary><pre>${esc(JSON.stringify(p.groups,null,2))}</pre></details>
@@ -157,6 +157,6 @@ async function reviewMap(){
  }catch(e){
   if(p!==reviewTicket)return
   await cancelReview()
-  output.innerHTML=`<small>${esc(e.message)}</small>${btn('返回知识网络','courseMap()')}`
+  output.innerHTML=`<small>${esc(e.message)}</small>${btn('返回课程本体','courseMap()')}`
  }
 }

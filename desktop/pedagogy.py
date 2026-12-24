@@ -253,7 +253,7 @@ def tutor_note(profile, doc, topic, intent, tip):
             if intent=="detail":
                 tip += "\n" + example[1]
         elif intent=="detail":
-            tip = "这句话没有足够的已知条件来推算结果。可在核对原页后，选择是否授权老师根据本页解答。"
+            tip = "这句话没有足够的已知条件来推算结果。可在核对原页后，选择是否授权 Dot 参考本页解答。"
         else:
             tip = "把这句话拆成两部分。先告诉我，句中哪个词或符号让你停住了？"
         if intent=="stuck":

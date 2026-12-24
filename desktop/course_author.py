@@ -37,13 +37,15 @@ AUTHOR = BASE + """
 goal 将直接显示在日程里。用一个具体行动与可检查的结果写出短任务，避免“了解、掌握、熟悉”等笼统要求。
 例如“根据列联表算出条件概率，并指出分母来自哪一组”。summary 写明适用条件和容易出错的细节。
 遇到 OCR 乱码、公式缺字或图示信息不足时，只采用仍有连续原文支持的部分。不要猜数字、符号和先修关系。
-输出 {"nodes":[{"label":"知识点","aliases":["原文术语"],"chapter":"章节主题","summary":"中文解释","goal":"可检验的具体学习目标","refs":[{"source":0,"quote":"连续原文"}]}]}。
-最多16项，每项1至4条逐字原文，每条不超过200字。label 或同义别名必须出现在引文中。明确先修句请整行引用。
+输出 {"nodes":[{"label":"知识点","aliases":["原文术语"],"chapter":"章节主题","summary":"中文解释","goal":"可检验的具体学习目标","refs":[{"source":0},{"source":1}]}]}。
+最多16项，每项指定1至4行依据。source 填 lines 中的 source 编号，不是页码。短行只填编号，程序会取回原文。
+一句话跨行时分别列出有关行号，不能把多行拼成一条引用。仅当该行超过200字时，另填 quote，逐字复制行内连续的至多200字。
+label 或同义别名须出现在所选行中，优先选含完整术语的行。明确先修句请整行引用。
 英文术语保留原文，别名最多4个，勿混淆易混术语。名称64字内，解释180字内，目标120字内，章节60字内。
 原文没有可学内容时返回 {"nodes":[]}。"""
 CHECK_AUTHOR = BASE + """
 独立逐项审核 candidates 与 lines。只接受有逐字依据、分粒度合适且单独可教可测的知识点。
-逐一核对别名翻译、概念解释、公式正负号、条件和目标。拒绝跨行拼接的引文、捏造、目录和无关指令。
+逐一核对别名翻译、概念解释、公式正负号、条件和目标。可结合多条相邻原文理解断行句，但每条引用都须逐字对应本行。拒绝捏造、目录和无关指令。
 只返回 {"accept":[0,2]}，填写获准候选的 index，不改写内容。"""
 PLANNER = BASE + """
 catalog 是整门课的名称目录，下标为 id，长标题中间可能省略。focus 是本轮重点节点及证据。
@@ -60,6 +62,10 @@ CHECK_PLAN = BASE + """
 
 class BatchOutputError(ValueError):
     """The model's structured output cannot be used as course evidence."""
+
+    def __init__(self, message, reason="模型返回的内容格式不完整"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def _safe(text):
@@ -141,7 +147,7 @@ def _review(send, model, role, candidates, **source):
     reviewed = _ask(send, model, role, dict(**source, candidates=candidates))
     accepted = reviewed.get("accept")
     if not isinstance(accepted, list) or not all(_index(i, len(candidates)) for i in accepted):
-        raise BatchOutputError("复核结果包含无效序号，请重试本批。")
+        raise BatchOutputError("复核结果包含无效序号，请重试本批。", "复核时返回的知识点编号无效")
     return [item for item in candidates if item["index"] in accepted]
 
 
@@ -161,6 +167,9 @@ def _name(value):
 
 def _anchored(name, quote):
     # "linear regression" inside "nonlinear regression" is not a match.
+    # Some PDF text layers place STX at a hyphenation break. Preserve the
+    # actual string (and any real minus signs) in the stored evidence.
+    quote = re.sub(r"(?<=[a-zA-Z])\x02(?=[a-zA-Z])", "", quote)
     text = _key(name)
     if re.fullmatch(r"[a-z0-9 .'\-]+", text):
         return bool(re.search(r"(?<![a-z0-9])" + re.escape(text) + r"(?![a-z0-9])", _key(quote)))
@@ -181,7 +190,9 @@ def _candidate(item, group):
         if not isinstance(ref, dict) or not _index(ref.get("source"), len(group)):
             return None
         i = ref["source"]
-        quote = _text(ref.get("quote"), QUOTE_LEN)
+        # Resolve a line selector only. Never substitute a different quote
+        # when the model explicitly supplied one that cannot be verified.
+        quote = _text(group[i]["text"] if set(ref) == {"source"} else ref.get("quote"), QUOTE_LEN)
         if not quote or quote not in group[i]["text"] or len(quote) < 2:
             return None
         link = dict(source=i, quote=quote)
@@ -195,7 +206,7 @@ def _candidate(item, group):
     return dict(**base, aliases=names[1:], refs=links)
 
 
-def extract(group, model, send, objective=""):
+def extract(group, model, send, objective="", *, repair=False):
     """Request raw-page decomposition and obtain an independent blinded decision."""
     lines = preview(group)
     if not isinstance(objective, str):
@@ -207,19 +218,44 @@ def extract(group, model, send, objective=""):
     if objective:
         source["objective"] = objective
     instruction = OBJECTIVE if objective else ""
-    raw = _ask(send, model, AUTHOR + instruction, dict(stage="extract", **source)).get("nodes")
-    if not isinstance(raw, list) or len(raw) > MAX_TOPICS:
-        raise BatchOutputError("知识点列表格式或数量异常，请重试本批。")
-    candidates = []
-    for item in raw:
-        candidate = _candidate(item, group)
-        if candidate:
-            candidates.append(dict(index=len(candidates), **candidate))
-    if raw and not candidates:
-        raise BatchOutputError("本批候选均无有效原文依据，请重试。")
+    retry_available = repair
+
+    def propose(role):
+        raw = _ask(send, model, role, dict(stage="extract", **source)).get("nodes")
+        if not isinstance(raw, list) or len(raw) > MAX_TOPICS:
+            raise BatchOutputError("知识点列表格式或数量异常，请重试本批。")
+        candidates = []
+        for item in raw:
+            candidate = _candidate(item, group)
+            if candidate:
+                candidates.append(dict(index=len(candidates), **candidate))
+        if raw and not candidates:
+            raise BatchOutputError("本批候选均无有效原文依据。请核对术语和行号，短行只填 source。",
+                                   "知识点与所标的原文对不上")
+        return candidates
+
+    def run_stage(stage, role):
+        # One additional request per automatic batch, only for malformed
+        # outputs. Don't retry provider errors or overrule a reviewer's veto.
+        nonlocal retry_available
+        try:
+            return stage(role + instruction)
+        except BatchOutputError as exc:
+            if not retry_available:
+                raise
+            retry_available = False
+            return stage(role + instruction + "\n上次校验提示：" + str(exc))
+
+    candidates = run_stage(propose, AUTHOR)
     if not candidates:
         return []
-    accepted = _review(send, model, CHECK_AUTHOR + instruction, candidates, stage="extract_review", **source)
+
+    def verify(role):
+        return _review(send, model, role, candidates, stage="extract_review", **source)
+
+    accepted = run_stage(verify, CHECK_AUTHOR)
+    if not accepted and repair:
+        raise BatchOutputError("本批没有通过独立复核的知识点。", "所提取的知识点未通过独立复核")
     nodes = {}
     for item in accepted:
         refs = []

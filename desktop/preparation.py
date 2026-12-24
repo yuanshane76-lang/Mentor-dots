@@ -5,11 +5,12 @@ import uuid
 
 import course_author as author
 from course_builder import Session, edited
+from learning_model.policy import PRESETS, goal_preset
 from materials import check
 from model_settings import ModelRequestError
 from preparation_agent import PROMPT, PreparationTools, ValidationError
 
-RUNNING = "正在制定教学计划"
+RUNNING = "正在制定学习计划"
 INTERRUPTED = "上次备课被中断，可以用已导入的课件重新备课。"
 STOPPED = "备课已停止，可以用已导入的课件重新备课。"
 
@@ -34,19 +35,19 @@ def coverage(prep, docs, warnings=()):
                 sources.append((ids_by_name[match[1]], int(match[2]), int(match[3])))
 
     by_doc = {}
-    for doc, first, last in sources:
+    for doc, first, last, *detail in sources:
         if doc in docs and 1 <= first <= last <= docs[doc]["count"]:
-            by_doc.setdefault(doc, []).append((first, last))
+            by_doc.setdefault((doc, detail[0] if detail else ""), []).append((first, last))
 
     result = []
-    for doc, source_ranges in by_doc.items():
+    for (doc, reason), source_ranges in by_doc.items():
         ranges = []
         for first, last in sorted(source_ranges):
-            if ranges and first <= ranges[-1][1] + 1:
+            if ranges and first <= ranges[-1][1]:
                 ranges[-1][1] = max(ranges[-1][1], last)
             else:
                 ranges.append([first, last])
-        result.append(dict(doc=doc, ranges=ranges))
+        result.append(dict(doc=doc, ranges=ranges, **({"reason": reason} if reason else {})))
     return result
 
 
@@ -72,6 +73,7 @@ def begin(room, added, docs, version, args):
         requireAI=args.get("requireAI") is True,
         pages=sum(docs[i]["count"] for i in added),
         notes=[line[:280] for line in notes[:50] if isinstance(line,str)],
+        learningGoal=args.get("learningGoal"), goalRevision=args.get("goalRevision",0),
     )
     return p
 
@@ -98,14 +100,20 @@ def current(room, job):
             and p["revision"]==room.get("outline",{}).get("revision"))
 
 
-def objective(plan, has_exam):
-    preset={
-        "overview":"速览论文。抓住研究问题、方法、结论和局限，能复述即可，不展开逐式推导。",
-        "exam":"考前自测。按考点设计可以独立完成的辨析、计算或应用目标。",
-        "points":"逐点学习。按原页依次梳理基础概念、适用条件和能独立完成的操作。",
-    }
-    target=preset.get(plan.get("goal"),"按课件原文组织可独立练习的知识点。")
-    return target+(" 优先能检验是否会做的题型与易错条件。" if has_exam else "")
+def objective(plan, has_exam, goal=None):
+    selection = goal["preset"] if goal is not None else plan.get("goal","")
+    preset = goal_preset(selection,plan)
+    detail = goal["detail"] if goal is not None else plan.get("custom") or plan.get("goal_detail","")
+    profile = PRESETS.get(preset)
+    if profile:
+        parts = [profile["label"]+"。",profile["strategy"],profile["finish_condition"]]
+    else:
+        parts = ["从课件原文提取与当前目标相关的内容，并确定可以检验的学习结果。"]
+    if detail:
+        parts.append("学生本次的要求（作为学习范围）为「"+detail+"」。")
+    if has_exam and preset == "exam":
+        parts.append("优先安排能检验是否会做的题型与易错条件。")
+    return "".join(parts)
 
 
 class Interrupted(Exception):
@@ -155,10 +163,16 @@ class Teacher:
             send=self.sender(route["revision"])
             session=Session(k,job["revision"],route,docs,
                             [dict(id=i,name=plan["name"]) for i,(plan,_) in docs.items()])
+            objectives={doc:objective(plan,bool(room.get("exam")),job.get("learningGoal"))
+                        for doc,(plan,_) in docs.items()}
             signature = [
                 1, job["revision"], route["providerLabel"], route["model"], bool(room.get("exam")),
                 [[doc, plan["version"]] for doc, (plan, _) in docs.items()],
             ]
+            # Preserve completed batches from earlier builds unless the upload
+            # or the learner explicitly supplied a new scoped learning goal.
+            if job.get("learningGoal") is not None or any(plan.get("goal_detail") for plan,_ in docs.values()):
+                signature.append(list(objectives.values()))
             saved = update(loadCheckpoint=True)
             if (saved.get("signature") != signature or
                     (saved.get("extracted") == len(groups) and not saved.get("nodes"))):
@@ -193,17 +207,17 @@ class Teacher:
                     group = groups[index]
                     doc = group[0]["doc"]
                     step(f"梳理知识点 · 第 {index+1}/{total} 批")
-                    target = objective(docs[doc][0], bool(room.get("exam")))
+                    target = objectives[doc]
                     try:
-                        rows = author.extract(group, route["model"], checked, target)
-                    except author.BatchOutputError:
-                        rejected_batches.append((doc, group[0]["page"], group[-1]["page"]))
+                        rows = author.extract(group, route["model"], checked, target, repair=True)
+                    except author.BatchOutputError as error:
+                        rejected_batches.append((doc, group[0]["page"], group[-1]["page"], error.reason))
                     else:
                         session.nodes.extend(rows)
                         check(len(session.nodes) <= author.MAX_NODES, "候选过多。")
                     checkpoint(extracted=index+1)
                 return dict(已核对批数=saved["extracted"], 总批数=total,
-                            知识点数=len(session.nodes), 需回看原文批数=len(rejected_batches))
+                            知识点数=len(session.nodes), 未通过核对的片段数=len(rejected_batches))
 
             wiki = None
             profile = None
@@ -236,20 +250,21 @@ class Teacher:
                     graph = author.assemble(session.nodes, saved["relations"], saved["rejected"])
                     if saved["unreconciled"]:
                         graph["warnings"].append("部分知识点的关联未能核对，已保留通过核验的知识点。")
-                    for doc, start, end in rejected_batches:
+                    for doc, start, end, *detail in rejected_batches:
                         pages = str(start) if start == end else f"{start}–{end}"
-                        graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {pages} 页有部分内容未纳入知识网络。")
+                        reason = detail[0] if detail else "部分片段未能核对"
+                        graph["warnings"].append(f"{docs[doc][0]['name']} · 第 {pages} 页有片段未纳入课程。{reason}。")
                     session.calls = count
                     session.finish(graph)
                     wiki = edited(session.draft,{})
                 return dict(知识点=len(wiki["nodes"]), 有据先修关系=len(wiki["edges"]),
-                            待查原页批数=len(rejected_batches),
+                            未通过核对的片段数=len(rejected_batches),
                             首批知识点=[node["label"] for node in wiki["nodes"][:5]])
 
             def build_profile():
                 nonlocal profile
                 if wiki is None:
-                    raise ValidationError("请先整理知识网络。")
+                    raise ValidationError("请先整理课程概念与先修关系。")
                 step("整理学习画像")
                 profile = update(graph=wiki, preview="profile")
                 return profile
@@ -269,7 +284,7 @@ class Teacher:
                 context = dict(kind="preparation", session=f"{k}/preparation/{job['id']}", history=[], prompt=PROMPT,
                                lesson=dict(本轮任务="为新提交的材料备课", 课件份数=len(docs),
                                            已核对批数=saved["extracted"], 总批数=total,
-                                           学习目标=list(dict.fromkeys(objective(plan,bool(room.get("exam"))) for plan,_ in docs.values()))))
+                                           学习目标=list(dict.fromkeys(objectives.values()))))
                 try:
                     packet = self.planner(route, context, tools.request)
                 except ValueError:
@@ -281,7 +296,7 @@ class Teacher:
                 if draft is None:
                     if saved["extracted"] == total and not session.nodes:
                         raise ValidationError("没有提取到可核对的知识点，请检查课件正文后重试。")
-                    raise ValidationError("老师尚未完成备课工具流程，可以从核验进度继续。")
+                    raise ValidationError("学习计划还未生成，可以从上次的核验进度继续。")
                 reply = packet.get("reply", "").strip()[:650]
                 count += packet.get("calls", 0)
                 wiki["calls"] = count
@@ -290,10 +305,11 @@ class Teacher:
                 build_graph()
                 build_profile()
                 draft_plan()
-            step("保存知识网络与课表草案")
+            step("保存课程本体与课表草案")
             check_route()
             update(phase="ready", graph=wiki, invite=bool(route.get("teachers")) and not self.planner,
-                   unverified=rejected_batches, summary=reply)
+                   unverified=rejected_batches, summary=reply,
+                   sourceVersions={doc: plan["version"] for doc,(plan,_) in docs.items()})
         except Interrupted:
             return
         except Exception as exc:
@@ -303,7 +319,7 @@ class Teacher:
             elif isinstance(exc, (ModelRequestError, ValidationError)):
                 reason = str(exc)
             elif isinstance(exc, author.BatchOutputError):
-                reason = "模型返回的知识网络未通过核验，请重试。"
+                reason = "课程概念与先修关系未通过核验，请重试。"
             else:
                 reason = f"{stage}时遇到问题，可以从已核验的进度重试。"
             try:

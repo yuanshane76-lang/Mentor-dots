@@ -7,7 +7,7 @@ from contextlib import closing
 
 import app
 import quizbank
-from school import School
+from school import LEGACY_INTRO, MENTOR_INTRO, School, say
 import test_school
 
 
@@ -44,21 +44,32 @@ class TeacherUI(unittest.TestCase):
         for key in ("messages","ids","name","proof","profile"):
             self.assertEqual(before[key], after[key])
         self.assertEqual((after["nickname"],after["avatar"]), ("周老师",3))
+        self.assertEqual(after["displayName"], "周老师")
         self.assertEqual(state["proposal"]["id"],plan["id"])
         self.assertNotEqual(state["rooms"][self.f.b].get("nickname"),"周老师")
         with self.assertRaises(ValueError):
             self.room("identity", nickname="老师", avatar=-1)
 
     def test_migrate_existing_roles_without_replacing_the_course(self):
+        plan = self.f.draft()
         with closing(sqlite3.connect(self.f.school.path)) as db,db:
             data=json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            data["rooms"]["home"]["name"] = "班主任"
+            data["rooms"]["home"]["messages"][0]["text"] = LEGACY_INTRO
+            say(data["rooms"]["home"], LEGACY_INTRO, mine=True)
             for room in data["rooms"].values():
                 room.pop("avatar",None)
                 room.pop("nickname",None)
             db.execute("UPDATE school SET body=?",(json.dumps(data),))
-        rooms=self.f.call()["rooms"]
+        state = self.f.call()
+        rooms = state["rooms"]
         self.assertEqual([room["avatar"] for room in rooms.values()],[0,1,2])
+        self.assertEqual(rooms["home"]["displayName"], "Mentor")
+        self.assertEqual(rooms["home"]["messages"][0]["text"], MENTOR_INTRO)
+        self.assertTrue(any(m["mine"] and m["text"] == LEGACY_INTRO for m in rooms["home"]["messages"]))
+        self.assertEqual(state["proposal"]["id"], plan["id"])
         self.assertEqual(rooms[self.k]["name"],"高级运筹学")
+        self.assertEqual(rooms[self.k]["displayName"], "高级运筹学 Dot")
         self.assertTrue(rooms[self.k]["messages"])
 
     def test_plot_grading_and_transfer(self):

@@ -443,6 +443,9 @@ class Library:
         if goal=="auto":
             goal="points" if p["deck"] else "overview"
         custom=opts.get("custom","").strip()[:400] if goal=="custom" else ""
+        detail=opts.get("goal_detail",p.get("goal_detail",""))
+        check(isinstance(detail,str),"请检查补充学习要求。")
+        detail=detail.strip()[:400]
         minutes=int(opts["minutes"])
         check(10<=minutes<=240,"每天请安排 10 到 240 分钟。")
         start=date.fromisoformat(opts["start"])
@@ -453,7 +456,7 @@ class Library:
                 t["uid"]=uuid.uuid4().hex
             p.update(tasks=tasks,ai=False)
         check(all(t["minutes"]<=minutes for t in p["tasks"]),"请先缩短单项任务时长。")
-        p.update(goal=goal,custom=custom,minutes=minutes,start=start.isoformat())
+        p.update(goal=goal,custom=custom,goal_detail=detail,minutes=minutes,start=start.isoformat())
 
     def get(self,key):
         with closing(sqlite3.connect(self.db)) as db:

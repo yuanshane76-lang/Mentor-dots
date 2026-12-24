@@ -1,12 +1,12 @@
 function preparationCoverage(sources){
  if(!sources?.length)return ''
- const files=sources.map(({doc,ranges})=>`<div class="coverageFile"><small>${esc(S.docs[doc].name)}</small>
+ const files=sources.map(({doc,ranges,reason})=>`<div class="coverageFile"><small>${esc(S.docs[doc].name)} · ${esc(reason||'旧记录未保存具体原因')}</small>
    <div class="coveragePages">${ranges.map(([first,last])=>btn(
     first===last?'第 '+first+' 页':'第 '+first+'–'+last+' 页',
     'readSource('+JSON.stringify({doc,page:first})+')','BookOpen','pill')).join('')}</div></div>`).join('')
  return `<details class="planCoverage">
-  <summary>部分内容未纳入知识网络 · 查看涉及页码</summary>
-  <small>AI 没能从这些片段整理出可核对的知识点。已整理的内容可以继续学，点页码可打开对应段落的原页。</small>
+  <summary>部分片段未生成知识点 · 查看原因和页码</summary>
+  <small>这些页的原文已读到，其中部分片段未通过核对。已核对的内容可以继续学，点页码可打开原页。</small>
   ${files}
  </details>`
 }
@@ -16,9 +16,9 @@ function preparationCard(p){
  const summary=[p.added.length+' 份课件',p.pages+' 页',c.exam?c.exam.slice(5,10)+' 考试':''].filter(Boolean).join('　·　')
  const skipped=p.notes.length?`<details class="prepSkipped"><summary>${p.notes.length} 份课件未加入</summary>${p.notes.map(t=>`<small>${esc(t)}</small>`).join('')}<small>成功的课件已保留。修复后只需追加未加入的文件。</small>${p.phase==='running'?'':btn('追加课件','enroll(true)','Plus','pill')}</details>`:''
  if(p.phase==='running')return `<section id="preparationCard" class="teachingPlan" role="status" aria-live="polite">
-  <div class="planHeading"><i class="planSpinner" aria-hidden="true"></i><strong>老师正在备课…</strong></div>
+  <div class="planHeading"><i class="planSpinner" aria-hidden="true"></i><strong>Dot 正在制定学习计划…</strong></div>
   <small>${esc(summary)}</small>
-  <div class="currentStep">${esc(p.step==='正在制定教学计划'?'正在整理课件':p.step)}</div>
+  <div class="currentStep">${esc(p.step==='正在制定学习计划'?'正在整理课件':p.step)}</div>
   <div class="planFoot"><small>可以先去其他对话，完成后回来查看。</small>${btn('停止','stopTeachingPlan()','','pill')}</div>${skipped}
  </section>`
  if(productionLearning()&&p.phase!=='ready'){
@@ -40,7 +40,7 @@ function preparationCard(p){
  const timing=first?(first.start.startsWith(S.today)?'今天':first.start.slice(5,10))+' '+first.start.slice(11,16):''
  const meta=[summary,c.outline?.mode==='wiki'&&c.outline.topics?c.outline.topics+' 个知识点':'',days.size?days.size+' 天':'',minutes?'共 '+minutes+' 分钟':''].filter(Boolean)
  const canRetry=['failed','stopped'].includes(p.phase)&&S.model&&!S.sample
- const heading=p.phase==='failed'?'在线备课未完成':proposed&&first?'教学计划已制定':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
+ const heading=p.phase==='failed'?'在线备课未完成':proposed&&first?'学习计划已生成':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
  let opening='',primary=''
  if(start){
   const source=(S.docs[start.doc]?.name||'课件')+' · 第 '+start.page+' 页'
@@ -54,23 +54,24 @@ function preparationCard(p){
     (start.review?opBtn:lessonButton)(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
  }
  const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('ListChecks',16)}查看课表</button>`:first?btn('查看课表','agenda()','ListChecks','pill'):btn('安排时间','draft()','ListChecks','pill')
- return `<section id="preparationCard" class="teachingPlan" aria-label="教学计划">
+ return `<section id="preparationCard" class="teachingPlan" aria-label="学习计划">
   <div class="planHeading">${ico('BookMarked',20)}<strong>${heading}</strong></div>
   <small>${esc(meta.join('　·　'))}</small>
-  ${p.summary?`<p class="bodyText">${lessonMarkup(p.summary)}</p>`:''}
+  ${p.summary&&(p.goalRevision??0)===(c.goalBrief?.revision??0)?`<p class="bodyText">${lessonMarkup(p.summary)}</p>`:''}
+  ${c.goalBrief?.text?`<section class="planGoal"><b>${esc(c.goalBrief.text)}</b><small>${esc(c.goalBrief.finish_condition)}</small></section>`:''}
   ${opening}
-  ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可在班主任处调整空档。</p>`:''}
+  ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可请 Mentor 调整学习时间。</p>`:''}
   ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
   ${preparationCoverage(p.coverage)}
-  <div class="quick">${primary}${productionLearning()&&!first&&!proposed?'':schedule}${btn('知识网络','courseMap()','','pill')}</div>
-  ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认课表后，老师会按时间提醒。</small>`:''}
+  <div class="quick">${primary}${productionLearning()&&!first&&!proposed?'':schedule}${btn('课程本体','courseMap()','','pill')}${!S.sample&&!c.archive?btn('调整学习目标','learningGoal()','Target','pill'):''}</div>
+  ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认安排后，你会按时收到提醒。</small>`:''}
   ${canRetry?`<div class="planFoot"><small>重试将重新发送本次所选课件正文至 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>${btn('重试备课','retryTeachingPlan()','','pill')}</div>`:''}
   ${skipped}</section>`
 }
 function existingPlanAction(){
  if(!lessonOnline()&&productionLearning())return btn('连接模型','modelSettings()','SlidersHorizontal','p')
  const note=S.model?`将本课 ${c.ids.length} 份课件的正文发送给 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。`:''
- return `<div class="quick">${btn('制定教学计划','prepareExisting()','ListChecks','p')}</div><small>${note}</small>`
+ return `<div class="quick">${btn('制定学习计划','prepareExisting()','ListChecks','p')}</div><small>${note}</small>`
 }
 function prepareExisting(){
  return run('prepareExisting',{ids:c.ids,revision:c.outline?.revision,cloud:!!S.model,modelRevision:S.modelRevision})

@@ -86,7 +86,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(room["preparation"]["notes"],["损坏文件 · 解析失败"])
         self.assertEqual(room["outline"]["mode"],"wiki")
         self.assertEqual(len(room["messages"]),1)
-        self.assertIn("制定",room["messages"][0]["text"])
+        self.assertEqual(room["messages"][0]["text"], "学习计划已生成")
         self.assertTrue(state["proposal"]["plan"])
         self.assertTrue(all(x["k"]==self.k and x.get("goal") for x in state["proposal"]["plan"]))
         self.assertEqual(state["plan"],[])
@@ -149,10 +149,26 @@ class PreparationTests(unittest.TestCase):
         self.assertIsNone(state["proposal"])
         self.assertEqual(room["ids"],self.docs)
 
+    def test_automatic_repair_only_repeats_the_invalid_stage(self):
+        self.enroll()
+        stages = []
+        def send(connection, payload):
+            stage = json.loads(payload["messages"][-1]["content"])["stage"]
+            stages.append(stage)
+            if stages.count(stage) == 1 and stage == "extract_review":
+                return '{"accept":[false]}'
+            return respond(payload)
+        self.llm.side_effect = send
+        prep = self.finish()["rooms"][self.k]["preparation"]
+        self.assertEqual(prep["phase"], "ready")
+        self.assertNotIn("coverage", prep)
+        self.assertEqual(stages[:4], ["extract", "extract_review", "extract_review", "extract"])
+        self.assertIn("无效序号", self.llm.call_args_list[2].args[1]["messages"][0]["content"])
+
     def test_invalid_first_batch_keeps_later_grounded_material(self):
         self.enroll()
         def send(connection, payload):
-            if self.llm.call_count == 1:
+            if self.llm.call_count <= 2:
                 return json.dumps({"nodes": [{"label": "not grounded"}]})
             return respond(payload)
 
@@ -161,7 +177,9 @@ class PreparationTests(unittest.TestCase):
         room = state["rooms"][self.k]
         self.assertEqual(room["preparation"]["phase"], "ready")
         self.assertEqual(room["preparation"]["reason"], "")
-        self.assertEqual(room["preparation"]["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]]}])
+        self.assertIn("原文依据", self.llm.call_args_list[1].args[1]["messages"][0]["content"])
+        self.assertEqual(room["preparation"]["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]],
+                                                         "reason": "知识点与所标的原文对不上"}])
         self.assertGreater(room["outline"]["topics"], 0)
 
     def test_oversized_relation_list_does_not_discard_the_course(self):

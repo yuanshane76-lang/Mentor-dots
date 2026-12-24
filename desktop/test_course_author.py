@@ -67,6 +67,30 @@ class AuthorTests(unittest.TestCase):
         veto = Mock(extract={"nodes": proposals}, extract_review={"accept": [1]})
         self.assertEqual(author.extract(group, "test", veto), [nodes[1]])
 
+    def test_pdf_line_references_are_resolved_before_independent_review(self):
+        rows = ["With a pretrained au\x02toencoder", "the model reduces the cost.", "x" * 201]
+        item = dict(topic("自编码器", aliases=["autoencoder"]), refs=[{"source": 0}, {"source": 1}])
+        mock = Mock(extract={"nodes": [item]})
+        group = groups([rows])[0]
+        nodes = author.extract(group, "test", mock)
+        self.assertEqual(mock.requests[-1]["candidates"][0]["refs"],
+                         [dict(source=i, quote=rows[i]) for i in (0, 1)])
+        self.assertEqual([(r["line"], r["quote"]) for r in nodes[0]["refs"]], list(enumerate(rows[:2])))
+        for ref in ({"source": True}, {"source": -1}, {"source": 2}, {"source": 0, "quote": None},
+                    {"source": 0, "quote": "a pretrained autoencoder"}, {"source": 0, "end": 2}):
+            self.assertIsNone(author._candidate(dict(item, refs=[{"source": 0}, ref]), group))
+        self.assertIsNone(author._candidate(dict(item, aliases=["decoder"]), group))
+
+    def test_veto_is_final_and_never_retried_to_force_an_approval(self):
+        group = groups([["线性回归"]])[0]
+        def review():
+            return Mock(extract={"nodes":[topic("线性回归", (0, "线性回归"))]}, extract_review={"accept":[]})
+        self.assertEqual(author.extract(group, "test", review()), [])
+        mock = review()
+        with self.assertRaisesRegex(author.BatchOutputError, "独立复核"):
+            author.extract(group, "test", mock, repair=True)
+        self.assertEqual(len(mock.requests), 2)
+
     def test_local_validation_rejects_forgery_boolean_indices_and_instructions(self):
         line = "线性回归"
         proposals = [topic(line, (0, line)), topic("捏造标题", (0, line)),

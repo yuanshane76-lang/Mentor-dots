@@ -17,7 +17,15 @@ import syllabus
 import study_route
 import preparation
 import wiki_append
+from learning_model import LearningModel
+from learning_model.policy import PRESETS, active_source
+import learning_flow
+import learning_review
 from availability import parse as parse_message
+from research import may_search, public_lookup
+
+MENTOR_INTRO = "我是 Mentor。导入一门课的 PDF 或 PPTX，就会有一个 Dot 陪你学这门课。告诉我各科考试日期和你的空档，我可以帮你安排复习。"
+LEGACY_INTRO = "我是你的班主任。先把一门课的 PPT 交给我，我会请学科老师接手。告诉我考试日期和每天的空档，我们一起定下第一张课表。"
 
 def token():
     return uuid.uuid4().hex
@@ -32,13 +40,19 @@ def room(name,ids):
 def set_identity(c,a,default):
     nickname=str(a.get("nickname","")).strip()
     avatar=a.get("avatar",default)
-    check(type(avatar) is int and 0<=avatar<5,"请选择老师头像")
+    check(type(avatar) is int and 0<=avatar<5,"请选择头像")
     check(len(nickname)<=12,"称呼最多 12 个字")
     c.update(nickname=nickname,avatar=avatar)
 
-def teacher_label(c):
-    names=["林老师","周老师","陈老师","Mia","许老师"]
-    return (c.get("nickname") or names[c["avatar"]])+" · "+c["name"]
+def display_name(c, key):
+    return c.get("nickname") or ("Mentor" if key == "home" else f'{c["name"]} Dot')
+
+
+def conversation_label(c, key):
+    name = display_name(c, key)
+    if key != "home" and c.get("nickname"):
+        return f'{name} · {c["name"]}'
+    return name
 
 def say(c,body,mine=False,action="",reason=""):
     c["messages"].append(dict(text=body,mine=mine,at=clock(datetime.now()),action=action,reason=reason))
@@ -53,14 +67,18 @@ def prepare_message(c, added, docs, version, args):
 
 
 def initial():
-    s=dict(rooms={"home":room("班主任",[])},plan=[],proposal=None,history=[],version=0,
+    s=dict(rooms={"home":room("学习计划",[])},plan=[],proposal=None,history=[],version=0,
            settings=dict(start="19:00",minutes=60,exceptions="",quiet="22:00",wake="08:00",limit=3,
                          enabled=True,alerts=True,hotkey="M"),silent="",sent={},bells=[],revision=0)
-    say(s["rooms"]["home"],"我是你的班主任。先把一门课的 PPT 交给我，我会请学科老师接手。告诉我考试日期和每天的空档，我们一起定下第一张课表。",action="create")
+    say(s["rooms"]["home"],MENTOR_INTRO,action="create")
     return s
 
 def fingerprint(s,docs):
     data=[s["version"],[(k,c["exam"],c["due"],c["archive"],c["scope"],c.get("excluded",[]),c.get("combine",False),[(m.get("evidence"),m.get("due")) for m in c.get("learning",{}).get("state",{}).get("concepts",{}).values() if m.get("evidence")],[(i,docs[i]["version"]) for i in c["ids"] if i in docs]) for k,c in s["rooms"].items()]]
+    intent_revisions = [(key, room["learningIntentRevision"]) for key, room in s["rooms"].items()
+                        if room.get("learningIntentRevision")]
+    if intent_revisions:
+        data.append(intent_revisions)
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
 def apply_pages(pages,doc,graph):
@@ -91,7 +109,7 @@ def settings(base,args):
         check(0<=int(m)<=1440,"请检查例外时段。")
     return b
 
-def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None,ai_only=False):
+def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None,ai_only=False,learning_gaps=None):
     # One shared daily capacity. Each exception replaces that day's free block.
     blocks={line.split()[0]:line.split()[1:] for line in opts["exceptions"].splitlines() if line.strip()}
     days=[]
@@ -116,6 +134,10 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None,ai_only
     bids=[]; materials={}
     for k,c in s["rooms"].items():
         if k=="home" or c["archive"]:continue
+        gap=(learning_gaps or {}).get(k,{})
+        goal=gap.get("intent",{})
+        if goal.get("finished"):
+            continue
         prep = c.get("preparation", {})
         ready_graph = wiki(k,c) if wiki and c.get("outline",{}).get("mode") == "wiki" else None
         requires_wiki = ai_only or prep.get("requireAI")
@@ -134,6 +156,9 @@ def schedule(s,docs,opts,now,today=None,reverse=False,slots=(),wiki=None,ai_only
         if requires_wiki:
             todo = [task for task in lessons if not task.get("review") and task.get("topicIds")]
             lessons = [task for task in lessons if task.get("review") or task.get("topicIds")]
+        suggested=gap.get("suggested")
+        if suggested and goal.get("mode") in ("course","session"):
+            todo=sorted(todo,key=lambda task: (task["doc"],task["page"])!=(suggested["doc"],suggested["page"]))
         bids.append(faculty.bid(k,deadline(c),todo,review,order,c.get("combine",False)))
         materials[k]={t["uid"]:t for t in lessons}
     return faculty.publish(bids,materials,days,reverse)
@@ -144,12 +169,13 @@ def valid_proposal(p,s,docs,now,ai_only=False):
                 for row in p.get("plan",[]))) and p['basis']==fingerprint(s,docs) and p["at"][:10]==clock(now)[:10]
             and (not p["plan"] or p["plan"][0]["start"]>=clock(now)))
 
-def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None,wiki=None,ai_only=False):
+def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alternative=None,wiki=None,ai_only=False,
+            learning_gaps=None,announce=True):
     remembered=s.get("approvedSlots",{})
     if (not slots and today is None and remembered.get("day")==clock(now)[:10] and
             not any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip())):
         slots=remembered["slots"]
-    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots,wiki,ai_only=ai_only)
+    plan,gaps,team=schedule(s,docs,opts,now,today,reverse,slots,wiki,ai_only=ai_only,learning_gaps=learning_gaps)
     for report in team["reports"]:
         report["today"]=sum(t["minutes"] for t in plan if t["k"]==report["k"] and t["start"][:10]==clock(now)[:10])
     if alternative:
@@ -166,8 +192,19 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         reason=("上次还需独立验证或已到复测时间" if first["review"] else "按可用时段与截止时间安排")
         due=f"，{limit[5:10]} 截止" if limit!="9999" else ""
         reasons.append(f"先用 {first['minutes']} 分钟学{owner['name']}{due}。{reason}。")
+        learning_goal=(learning_gaps or {}).get(first["k"], {})
+        suggested=learning_goal.get("suggested") or {}
+        if (first["doc"],first["page"])==(suggested.get("doc"),suggested.get("page")) and learning_goal.get("target"):
+            label=learning_goal["target"]
+            if isinstance(label,str):
+                reasons.append("这一步对应当前目标「"+label+"」。")
+    if learning_gaps:
+        finished=[s["rooms"][key]["name"] for key, gap in learning_gaps.items()
+                  if gap.get("intent",{}).get("finished")]
+        if finished:
+            reasons.append("你已结束本次学习，草案暂停安排 "+"、".join(finished[:4])+"。")
     if any(report["promoted"] for report in team["reports"]):
-        reasons.append("已按课件或已确认知识网络中的先修关系调整学习顺序。")
+        reasons.append("已按课件或已确认课程本体中的先修关系调整学习顺序。")
     if team["mode"]=="review":
         reasons.append("各科核对过截止时间，提前复测不会增加任何一科的缺口。")
     elif team["mode"]=="protected":
@@ -187,7 +224,8 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         # At most two pending versions. Never include a draft in confirmed history.
         p["previous"]={key:value for key,value in s["proposal"].items() if key!="previous"}
     s["proposal"]=p
-    say(s["rooms"]["home"],("今天按 "+str(today)+" 分钟试排。" if today is not None else "")+
+    if announce:
+        say(s["rooms"]["home"],("今天按 "+str(today)+" 分钟试排。" if today is not None else "")+
         ("上份草案仍可恢复。" if "previous" in p else "")+
         ("有 "+str(sum(gaps.values()))+" 分钟未排入，请检查截止时间和空档。" if gaps else "请核对课表，确认后才会生效。"),action="review")
     return p
@@ -231,7 +269,7 @@ def conversation(s,docs,now,k,text,load,wiki=None):
                 slots=intent.get("slots") or (),source=source,wiki=wiki)
         if intent.get("handoff") and k!="home":
             tutor.handle(c,docs,load,current_page(c,docs),"chat",{"text":"看不懂"},now)
-            say(c,"班主任已拟好草案。先接着做这道题，稍后从学习计划查看。",action="review")
+            say(c,"Mentor 拟好了新的学习安排。你可以先做完这道题，再去学习计划查看。",action="review")
         else:k="home"
     elif k=="home":
         ts=live(s,docs,now)
@@ -257,7 +295,7 @@ def snooze(s,c,now):
     target=now+timedelta(minutes=20)
     today=[t for t in s["bells"] if t[:10]==day]
     if not cfg["enabled"] or c["mute"] or c["archive"]:
-        say(c,"当前提醒已关闭。恢复老师消息后可重新预约。")
+        say(c,"当前提醒已关闭。取消会话静音后可重新预约。")
         return
     if today:
         target=max(target,datetime.fromisoformat(today[-1])+timedelta(hours=1))
@@ -285,14 +323,14 @@ def notice(s,k,identity,text,action,reason,now,focused=None):
     if quiet or focused or s["silent"]==today or not cfg["alerts"] or len(stamps)>=int(cfg["limit"]):return
     if s["bells"] and now-datetime.fromisoformat(s["bells"][-1])<timedelta(hours=1):return
     s["bells"]=(s["bells"]+[clock(now)])[-30:]
-    return (k,teacher_label(c) if "avatar" in c else c["name"],text)
+    return (k,conversation_label(c,k),text)
 
-def tick(s,docs,now,focused=None):
+def tick(s,docs,now,focused=None,finished=()):
     if not s["settings"]["enabled"]:return
     date=clock(now)[:10]; current=clock(now)
     active=live(s,docs,now)
     rooms=s["rooms"]
-    behind=[t for t in active if t["doc"] not in rooms[t["k"]].get("excluded",[]) and t["end"]<=current and not rooms[t["k"]]["mute"] and (rooms[t["k"]]["exam"] or "9999")>current and t["uid"]!=rooms[t["k"]]["started"]]
+    behind=[t for t in active if t["k"] not in finished and t["doc"] not in rooms[t["k"]].get("excluded",[]) and t["end"]<=current and not rooms[t["k"]]["mute"] and (rooms[t["k"]]["exam"] or "9999")>current and t["uid"]!=rooms[t["k"]]["started"]]
     # A snooze is an explicit request. Do not let a newly overdue task take its slot.
     for k,c in rooms.items():
         if not c["snooze"] or c["snooze"]>now.timestamp():continue
@@ -312,7 +350,7 @@ def tick(s,docs,now,focused=None):
             result=notice(s,"home",ident,f'有 {sum(t["minutes"] for t in behind)} 分钟的任务已过原时段。需要重排吗？',"draft","已确认的任务仍未完成",now,focused)
             return result
     for k,c in rooms.items():
-        if k=="home" or c["archive"] or c["mute"] or (c["exam"] and c["exam"]<=current):continue
+        if k=="home" or k in finished or c["archive"] or c["mute"] or (c["exam"] and c["exam"]<=current):continue
         if c["snooze"]:continue
         if hm_ready(s["settings"],now):
             for e in tutor.reviews(c,docs,now,True):
@@ -358,13 +396,17 @@ def queue_bot(s, source, target, reason, now, **data):
                   "version":s["version"],**data})
 
 
-def dispatch(s, docs, now, focused):
+def dispatch(s, docs, now, focused, learning=None):
     today=clock(now)[:10]
     if not s["settings"]["enabled"] or s["silent"]==today or quiet_at(s["settings"],now):
         return
     inbox=s.setdefault("botInbox",[])
     rooms=s["rooms"]
     def valid(job):
+        if job.get("ontology") and learning and not learning.dependencies_valid(job["ontology"], rooms, docs, now=now):
+            return False
+        if learning and job["k"]!="home" and learning.intent_record(job["k"])[3] and job.get("reason")!="稍后提醒":
+            return False
         if job.get("noteId"):
             c=rooms.get(job["k"])
             if not c or not lesson_memory.still_needed(c,docs,job):
@@ -386,7 +428,8 @@ def dispatch(s, docs, now, focused):
                 and job.get("due","")<=clock(now))
     if not any(ready(job) for job in inbox):
         s["_dispatching"]=True
-        tick(s,docs,now,focused)
+        finished={key for key in rooms if key!="home" and learning and learning.intent_record(key)[3]}
+        tick(s,docs,now,focused,finished)
         s.pop("_dispatching")
     for job in inbox:
         c=rooms[job["k"]]
@@ -397,7 +440,7 @@ def dispatch(s, docs, now, focused):
         return dict(k=job["k"],id=job["id"],focused=focused)
 
 
-def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
+def respond(s,k,c,docs,now,agent,ref,pages,graph_for,learning=None,plan_gaps=None):
     effects=agent["effects"]
     reply=agent["reply"]
     job=agent.get("job")
@@ -410,13 +453,14 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
             if agent.get("requireAI"):
                 return
             return notice(s,k,"offline-"+job["id"],job.get("hint","有待跟进的学习安排，请查看进度。"),
-                          job.get("action",""),"本机提醒 · 老师暂时离线",now,agent["focused"])
+                          job.get("action",""),"本机提醒 · 模型暂时未连接",now,agent["focused"])
         if reply=="NO_REPLY":
             return
     memory=c.setdefault("bot",{})
     home=k=="home"
     action=""
-    if not home:
+    studying = not (agent.get("officeWork") or agent.get("research"))
+    if not home and not agent.get("clarification") and studying:
         note=lesson_memory.retain(c,ref,docs,now,agent)
         if (note and agent.get("stuck") and not c["quiz"] and s["settings"]["enabled"] and not c["mute"]
                 and (c["learning"].get("position") or {}).get("scaffold",0)>=2
@@ -427,7 +471,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
                 queue_bot(s,k,k,"未解卡点",now,due=tomorrow,noteId=note["id"],proofCount=len(c["proof"]))
     if agent["op"]=="quiz":
         memory["exercise"]=reply[:1400]
-    elif agent["op"] in ("startPrepared","teachPoint","lesson") or "start_practice" in effects:
+    elif (agent["op"] in ("startPrepared","teachPoint") or "start_practice" in effects
+          or agent.get("lesson_direction") in ("start","continue","stuck")):
         memory.pop("exercise",None)
     if "remember_focus" in effects:
         memory["note"]=effects["remember_focus"]["note"]
@@ -437,7 +482,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
         if quiet_at(s["settings"],due):
             wake=datetime.fromisoformat(clock(due)[:10]+"T"+s["settings"]["wake"])
             due=wake if wake>=due else wake+timedelta(days=1)
-        queue_bot(s,k,k,request["reason"],now,due=clock(due))
+        dependence = {"ontology": agent["ontology"]} if agent.get("ontology") else {}
+        queue_bot(s,k,k,request["reason"],now,due=clock(due),**dependence)
     if "start_practice" in effects:
         tutor.handle(c,docs,pages,ref,"quiz",{},now)
     decision=agent.get("availability",{})
@@ -447,7 +493,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
     if home and can_plan and decision.get("kind")!="clarify" and ("propose_plan" in effects or schedule) and len(s["rooms"])>1:
         minutes=decision["minutes"] if schedule else effects["propose_plan"]["minutes"]
         propose(s,docs,now,s["settings"],None if minutes==-1 else minutes,
-                slots=decision.get("slots",()),wiki=graph_for,ai_only=agent.get("requireAI",False))
+                slots=decision.get("slots",()),wiki=graph_for,ai_only=agent.get("requireAI",False),
+                learning_gaps=plan_gaps() if plan_gaps else None)
         action="review"
     if not home and not job and ("contact_homeroom" in effects or schedule):
         reason=effects.get("contact_homeroom",{}).get("reason","调整学习时间")
@@ -458,17 +505,41 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
     if not reply:
         say(c,"作答操作已保留。"+agent["failure"],reason="在线反馈暂不可用")
         return
+    lesson=bool(ref and not job and not c["quiz"] and not home and not agent.get("feedback")
+                and not agent.get("graded") and studying)
+    presentation=effects.get("present_lesson")
+    topic=""
+    if lesson:
+        topic,body=bots.split_lesson_reply(reply)
+        reply=body or reply
+        topic=topic or (presentation or {}).get("topic","")
     history=memory.setdefault("history",[])
-    history.append(dict(question=(agent["question"] or agent.get("event",{}).get("原因") or agent["op"])[:800],
-                        reply=reply[:1100]))
+    # A button without a message, an automatic start and a background event
+    # all have replies, but none of them is a sentence spoken by the learner.
+    history.append(dict(question=agent["question"][:800], reply=reply[:1100]))
+    if not agent["question"]:
+        history[-1]["trigger"] = agent.get("event",{}).get("原因") or {
+            "lesson":"按学习进度讲解", "startPrepared":"按计划开讲", "teachPoint":"从课程本体开讲",
+            "quiz":"发起练习"}.get(agent["op"], "课程操作")
+    if agent.get("research"):
+        history[-1]["research"] = True
+    if agent.get("officeWork"):
+        history[-1]["officeWork"] = True
+    if topic:
+        history[-1]["topic"]=topic
+    if lesson:
+        history[-1]["anchor"]=bots.lesson_anchor(c,ref,docs)
+    if agent.get("related_sources"):
+        history[-1]["learningSources"]=agent["related_sources"]
     del history[:-6]
     reason=""
     if agent["op"]=="quiz":
         reason="自编练习 · 在下方作答，讨论不计入独立通过"
     if "contact_homeroom" in effects or (schedule and not home):
-        reason="已请班主任协调 · 课表未改动"
+        reason="已请 Mentor 协调 · 课表未改动"
     if "ask_subject" in effects:
-        reason="已委托"+s["rooms"][effects["ask_subject"]["course"]]["name"]+"老师跟进"
+        course = effects["ask_subject"]["course"]
+        reason="已请 "+display_name(s["rooms"][course],course)+" 跟进"
     if any(j.get("noteId") and j["k"]==k for j in s.get("botInbox",[])) and agent.get("stuck"):
         reason+=" · " if reason else ""
         reason+="明天再看看这个卡点"
@@ -476,17 +547,43 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
         reason=(reason+" · " if reason else "")+due.strftime("%m-%d %H:%M")+" 跟进"
     if job:
         origin=job["from"]
-        reason=("来自"+teacher_label(s["rooms"][origin])+" · " if origin in s["rooms"] and origin!=k else "")+job["reason"]
+        reason=("来自 "+conversation_label(s["rooms"][origin],origin)+" · " if origin in s["rooms"] and origin!=k else "")+job["reason"]
         alert=notice(s,k,"bot-"+job["id"],reply,action or job.get("action",""),reason,now,agent["focused"])
     else:
-        lesson=bool(ref and not c["quiz"] and not home and not agent.get("feedback") and not agent.get("graded"))
-        prefix=f'{docs[ref["doc"]]["name"]} · 第 {ref["page"]} 页\n\n' if lesson else ""
-        say(c,prefix+reply,action=action,reason=reason)
-        if lesson:c["messages"][-1].update(lessonStep=True)
+        say(c,reply,action=action,reason=reason)
+        if lesson:
+            c["messages"][-1].update(lessonStep=True, lessonTopic=topic, lessonSource=bots.lesson_source(ref,docs,agent),
+                                     lessonIntent=agent.get("lesson_direction","ask"))
+            if agent.get("lessonNextPage"):
+                c["messages"][-1]["lessonNextPage"]=agent["lessonNextPage"]
     message=c["messages"][-1]
     message["botReply"]=True
+    if agent.get("officeWork"):
+        message["officeWork"]=True
+    if agent.get("timeline"):
+        message["timeline"] = agent["timeline"]
+        message["turnId"] = agent.get("clientTurn")
+    if agent.get("artifacts"):
+        message["artifacts"] = agent["artifacts"]
+    if agent.get("research"):
+        message.update(research=True, webSources=agent.get("webSources", []))
+    if learning and not home and studying:
+        related = agent.get("learning_context", {}).get("related_experience", [])
+        if related:
+            message["learning"] = {"related": [item["label"] for item in related if item.get("label")]}
+        claim = effects.get("propose_learning_claim")
+        if claim:
+            saved = learning.propose_claim(k, claim["text"], claim["ref"], {"refs": agent.get("claim_sources", {})})
+            if saved:
+                message.setdefault("learning", {})["claims"] = [saved["id"]]
+                for entry in reversed(s.get("botInbox", [])):
+                    if entry["k"] == k and entry["from"] == k:
+                        entry["claim"] = saved["id"]
+                        break
     if "show_steps" in effects:
         message["demo"]=effects["show_steps"]
+    if presentation:
+        message["presentation"] = presentation
     message["tools"]=agent.get("tools",[])
     message["usage"]=agent.get("usage",{})
     if ref and not home:
@@ -498,9 +595,10 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for):
 
 
 class School:
-    def __init__(self,lib,*,ai_only=False):
+    def __init__(self,lib,*,ai_only=False,review=False):
         self.ai_only=ai_only
         self.simulated_time=None
+        self.review=review
         self._openings={}
         self.lib=lib
         self.lock=threading.RLock()
@@ -514,6 +612,46 @@ class School:
             db.execute("CREATE TABLE IF NOT EXISTS school(id INTEGER PRIMARY KEY, body TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS preparation_checkpoints(course TEXT PRIMARY KEY, body TEXT)")
             db.execute("INSERT OR IGNORE INTO school VALUES(1,?)",(json.dumps(initial()),))
+            learning = LearningModel(db)
+            learning.migrate()
+            docs = {row["id"]: row for row in self.lib.list()}
+            state = json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            for course, room in state["rooms"].items():
+                learning.sync_course(course,room,docs)
+            if review and (state.get("learningReview") or {}).get("active"):
+                learning_review.restore(state)
+                db.execute("UPDATE school SET body=?",(json.dumps(state),))
+
+    def learning_turn_current(self, dependency, now):
+        if not dependency:
+            return True
+        with self.lock, closing(sqlite3.connect(self.path)) as db, db:
+            state = json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            docs = {row["id"]: row for row in self.lib.list()}
+            return LearningModel(db).dependencies_valid(dependency, state["rooms"], docs, now=now)
+
+    def learning_review_current(self,ticket):
+        now=self.simulated_time or datetime.now()
+        with self.lock,closing(sqlite3.connect(self.path)) as db,db:
+            state=json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            docs={row["id"]:row for row in self.lib.list()}
+            scope=learning_review.current_scope(state,docs,LearningModel(db),now,ticket)
+            return scope.keys()==ticket["scope"].keys()
+
+    def office_file(self, course, ident):
+        from office_workspace import recent_files, stored_path
+
+        with self.lock, closing(sqlite3.connect(self.path)) as db:
+            state = json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            room = state["rooms"].get(course)
+            if room:
+                for entry in recent_files(room):
+                    if entry["id"] == ident:
+                        path = stored_path(self.path.parent / "office-files", entry)
+                        if path.is_file():
+                            return path
+                        break
+        raise ValueError("找不到这份文件，请检查当前会话。")
 
     def pages(self,key):
         with closing(sqlite3.connect(self.lib.db)) as db:
@@ -591,11 +729,27 @@ class School:
                     db.execute("UPDATE school SET body=?",(json.dumps(s),))
                 return {}
             docs={p["id"]:p for p in self.lib.list()}
+            learning = LearningModel(db)
             rooms=s["rooms"];k=a.get("k","home")
+            mentor = rooms["home"]
+            if mentor["name"] == "班主任":
+                mentor["name"] = "学习计划"
+                for message in mentor["messages"]:
+                    if not message["mine"] and message["action"] == "create" and message["text"] == LEGACY_INTRO:
+                        message["text"] = MENTOR_INTRO
 
             def discard_preparation(course, room):
                 db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (course,))
                 preparation.discard(room)
+
+            def clear_course_lab(course):
+                path=(self.path.parent/"labs"/course/"studio.sqlite3").resolve()
+                check(path.parent.parent==(self.path.parent/"labs").resolve() and
+                      path.parent.name==course,"课程实验路径不正确。")
+                if path.is_file():
+                    db.execute("ATTACH DATABASE ? AS course_lab",(str(path),))
+                    for table in ("events","journal","session"):
+                        db.execute("DELETE FROM course_lab."+table)
 
             for index,(key,room_data) in enumerate(rooms.items()):
                 if key!="home":
@@ -605,12 +759,14 @@ class School:
                         # same bytes are later imported under a different teacher.
                         discard_preparation(key, room_data)
                         tutor.detach(room_data,set(room_data["ids"])-set(ids))
+                        learning.revoke_authorization(key, set(room_data["ids"])-set(ids))
                         room_data.pop("bot",None)
                         rooms["home"].pop("bot",None)
                         s["botInbox"]=[j for j in s.get("botInbox",[]) if key not in (j["from"],j["k"])]
                         room_data["ids"]=ids
                         room_data["excluded"]=[i for i in room_data.get("excluded",[]) if i in ids]
                         if (room_data.get("bookmark") or {}).get("doc") not in ids:room_data["bookmark"]=None
+                        learning.sync_course(key,room_data,docs)
                     outline=room_data.get("outline",{})
                     if outline and (ids!=outline.get("docs") or outline.get("schema")!=syllabus.SCHEMA):
                         db.execute("DELETE FROM course_maps WHERE course=?",(key,))
@@ -621,8 +777,15 @@ class School:
                     discard_preparation(key, room_data)
                 tutor.initialize(room_data,key)
                 room_data.setdefault("avatar",0 if key=="home" else 1+(index-1)%4)
-            check(k in rooms,"找不到老师")
+            if k not in rooms:
+                if op=="_prepare":return False
+                if op=="_deliver":return {}
+                if op=="follow":return None
+                if op in ("get","seen","deleteCourse"):op,k="get","home"
+            check(k in rooms,"找不到会话")
             c=rooms[k];p=s["proposal"];result=None
+            if k != "home":
+                learning.sync_course(k,c,docs)
             active=(c["quiz"] or {}).get("id")
             message_start=len(c["messages"])
             if agent:
@@ -639,14 +802,19 @@ class School:
                     agent["stamp"]=stamp
                 else:
                     check(stamp==agent["stamp"],"课程、作答或日程刚刚更新，请从当前进度重试。")
+                    check(not agent.get("ontology") or learning.dependencies_valid(agent["ontology"], rooms, docs, now=now),
+                          "学习依据已更新，本轮回复未保存。你可以按最新进度重试。")
                 agent["stuck"]=bool(op in ("chat","lesson") and re.search(tutor.STUCK,agent["question"]))
                 c["_agentTeaching"]=True
+            legacy_outline = None
             if op in ("draft","chat","other"):
                 # Old courses and surviving documents after removal may not have
                 # a local index yet. Never trigger a cloud request to rebuild it.
                 for key,subject in rooms.items():
                     if (key!="home" and subject["ids"] and not subject["archive"]
                             and "studyOrder" not in subject and (op!="chat" or key==k or k=="home")):
+                        if key==k and agent and agent["preview"]:
+                            legacy_outline = dict(subject)
                         syllabus.rebuild(db,key,subject,docs,self.pages)
             if p and not valid_proposal(p,s,docs,now,ai_only=self.ai_only):
                 s["proposal"]=None
@@ -670,6 +838,78 @@ class School:
                         if graph:apply_pages(pages,doc,graph)
                         break
                 return pages
+
+            def model_view(*, outgoing=True, ref=None, question="", graph=None, intent_override=None):
+                if ref is None:
+                    ref = current_page(c,docs)
+                return learning.context(k,c,docs,graph if graph is not None else graph_for(k,c),
+                                        rooms=rooms,ref=ref,question=question,outgoing=outgoing,now=now,
+                                        intent_override=intent_override)
+
+            def plan_gaps(outgoing=False):
+                choices=[(key,room) for key,room in rooms.items() if key!="home" and not room["archive"] and room["ids"]]
+                gaps = {key:learning.gaps(key,room,docs,graph_for(key,room),rooms=rooms,now=now,outgoing=outgoing)
+                        for key,room in (choices[:18] if outgoing else choices)}
+                return {key:learning_flow.mentor_report(gap) for key,gap in gaps.items()} if outgoing else gaps
+
+            def safe_history(entries, anchor=None):
+                for entry in entries:
+                    if entry.get("research") or (entry.get("officeWork") and agent.get("lesson_direction")):
+                        continue
+                    if anchor is not None and entry.get("anchor") != anchor:
+                        continue
+                    sources=entry.get("learningSources",[])
+                    if all(learning.cross_course and active_source(rooms.get(course),docs,doc,page)
+                           and learning.authorization(course,[doc])
+                           for course,doc,page in sources):
+                        record = {field:entry[field] for field in ("question","reply","topic","trigger") if field in entry}
+                        yield record
+
+            def navigate(control, ref):
+                """Buttons and typed requests share one cursor transition, replayed at commit."""
+                direction=control
+                if control=="continue":
+                    if learning.intent_record(k)[3]:
+                        direction="paused"
+                    elif not c["learning"]["position"]:
+                        direction="start"
+                agent["lesson_direction"]=direction
+                if direction in bots.NAVIGATION:
+                    agent["previous_anchor"]=bots.lesson_anchor(c,ref,docs)
+                if direction in ("continue","start","stuck","ask"):
+                    tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,
+                                "ask" if direction=="start" else direction)
+
+            def save_intent(mode, text="", revision=None, *, preset="", notify=True):
+                learning.set_intent(k,text,mode,revision,preset=preset)
+                c["learningIntentRevision"] = c.get("learningIntentRevision",0)+1
+                learning_flow.discard_followups(s,k)
+                if notify and self.ai_only and learning.proactive and not c["mute"] and c.get("outline",{}).get("mode")=="wiki" and (
+                        mode!="finish" or any(task["k"]==k for task in s["plan"])):
+                    dependency=model_view().get("dependency_stamp")
+                    queue_bot(s,k,"home","学习目标已变化",now,due=clock(now),ontology=dependency)
+
+            def start_preparation(added, options):
+                intent=learning.intent(k,c,{})
+                goal=dict(preset=intent.selection,detail=intent.detail) if intent.mode!="material" else None
+                return prepare_message(c,added,docs,s["version"],dict(options,learningGoal=goal,goalRevision=intent.revision))
+
+            def revise_claim(claim_id, revision, edit="", action="withdraw"):
+                saved=learning.correct_claim(k,claim_id,revision,edit,action)
+                learning_flow.clear_inference(c,saved)
+                learning_flow.discard_followups(s,k)
+                s["botInbox"] = [entry for entry in s.get("botInbox",[]) if entry.get("claim") != claim_id]
+                if action=="forget":
+                    for message in c["messages"]:
+                        display=message.get("learning")
+                        if not display or claim_id not in display.get("claims",[]):
+                            continue
+                        display["claims"].remove(claim_id)
+                        if not display["claims"]:
+                            display.pop("claims")
+                        if not display:
+                            message.pop("learning")
+
             def prepared_graph(generated):
                 graph=wiki_append.integrate(graph_for(k,c) or {},generated,c["preparation"]["added"])
                 graph["automatic"]=True
@@ -687,10 +927,11 @@ class School:
                 pending=s["proposal"]
                 if ((phase == "ready" or not (self.ai_only or prep.get("requireAI"))) and s["version"]==prep["version"] and
                     (pending is None or pending.get("automatic")) and not prep.get("manualPlan")):
-                    proposal=propose(s,docs,now,s["settings"],source=k,wiki=graph_for,ai_only=self.ai_only)
+                    proposal=propose(s,docs,now,s["settings"],source=k,wiki=graph_for,ai_only=self.ai_only,
+                                     learning_gaps=plan_gaps())
                     proposal["automatic"]=True
                     proposal.pop("previous",None)
-                text={"ready":"教学计划已制定","local":"已按课件制定学习计划",
+                text={"ready":"学习计划已生成","local":"已按课件制定学习计划",
                       "failed":"AI 备课未完成","stopped":"备课已停止"}[phase]
                 preparation.status_text(c,text)
                 if (phase=="ready" and a.get("invite") and not c["learning"]["position"] and not c["quiz"]
@@ -699,20 +940,131 @@ class School:
             if op=="portrait":
                 from portrait import build_portrait
                 return build_portrait(s,docs,now,graph_for)
-            if op=="reviseNote":
+            if op=="learningContext":
+                check(k!="home" and not c["archive"],"请选择在学课程。")
+                view=model_view(outgoing=False)
+                authorized=learning.authorization(k,c["ids"])
+                return {key:view[key] for key in ("intent","target","related","claims") if key in view} | {
+                    "sharing": [dict(doc=doc,title=docs[doc]["name"],enabled=doc in authorized)
+                                for doc in c["ids"] if doc in docs]}
+            elif op=="setLearningIntent":
+                check(k!="home" and not c["archive"],"请选择在学课程。")
+                check(type(a.get("revision")) is int,"学习目标已更新，请刷新后再修改。")
+                mode=a.get("mode")
+                save_intent(mode,a.get("text",""),a.get("revision"),preset=a.get("preset",""))
+                say(c,"这次学习已结束。" if mode=="finish" else "学习目标已更新。")
+                c["messages"][-1]["goalUpdate"]=True
+            elif op=="correctLearningClaim":
+                check(k!="home" and not c["archive"],"请选择在学课程。")
+                revise_claim(a.get("id"),a.get("revision"),a.get("text",""),a.get("action","withdraw"))
+            elif op=="setLearningSharing":
+                doc=a.get("doc")
+                check(k!="home" and not c["archive"] and isinstance(doc,str) and doc in c["ids"]
+                      and type(a.get("enabled")) is bool,"请选择可用的课件。")
+                if a["enabled"]:
+                    learning.authorize(k,[doc])
+                else:
+                    learning.revoke_authorization(k,[doc])
+            elif op=="reviseNote":
                 check(k!="home" and not c["archive"],"请选择在学课程。")
                 lesson_memory.correct(c,a,now)
                 s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
                     j["k"]==k and (j.get("noteId")==a["id"] or (j["from"]==k and j["reason"]=="未解卡点")))]
+            elif op=="_reviewBegin" and self.review:
+                result=learning_review.begin(s,docs,learning,now,a.get("focused",False))
+            elif op=="_reviewFinish" and self.review:
+                outcome=a.get("outcome")
+                fresh=learning_review.finish(s,docs,learning,now,a["ticket"],outcome)
+                if fresh and outcome:
+                    review=learning_review.ledger(s)
+                    for course, row in outcome.claims.items():
+                        if course in fresh:
+                            snap=fresh[course]
+                            learning.propose_claim(course,row["text"],row["ref"],{
+                                "refs":snap["refs"],"capability":snap["basis"]["capability"],
+                            })
+                    for course, row in outcome.checks.items():
+                        if course in fresh:
+                            snap=fresh[course]
+                            if not row["minutes"]:
+                                review["checks"].pop(course,None)
+                            elif snap["public"]["unfinished"]:
+                                review["checks"][course]=dict(id=token(),purpose=row["purpose"],
+                                    at=(now+timedelta(minutes=row["minutes"])).timestamp(),basis=snap["basis"])
+                    suggestion=outcome.suggestion
+                    delivered=None
+                    if suggestion and (snap:=fresh.get(suggestion["course"])) and snap["public"]["unfinished"]:
+                        course=suggestion["course"]
+                        basis=snap["basis"]
+                        identity="review-"+a["ticket"]["id"]
+                        used=a["ticket"]["consume"][course]
+                        keys=[]
+                        if proof_id:=basis.get("proofId"):
+                            keys.append("retest"+proof_id)
+                        if exam:=used["exam"]:
+                            keys.append("exam"+course+exam)
+                        already_sent=any(key in s["sent"] for key in keys) and not used["check"]
+                        if not already_sent and identity not in s["sent"] and rooms["home"]["snooze"]<=now.timestamp():
+                            draft=None
+                            if suggestion["draft"] and not s["proposal"]:
+                                draft=propose(s,docs,now,s["settings"],source=course,wiki=graph_for,
+                                              ai_only=self.ai_only,learning_gaps=plan_gaps(),announce=False)
+                            recommendation=("练一道题" if suggestion["action"]=="practice" else "再讲一步")
+                            name=rooms[course]["name"]
+                            text=f'{name} · {recommendation}，预计 {suggestion["minutes"]} 分钟。\n{suggestion["reason"]}'
+                            before=len(rooms["home"]["messages"])
+                            result=notice(s,"home",identity,text,"review" if draft else "",
+                                          "学习回顾 · 根据最近的学习证据",now,a.get("focused"))
+                            if len(rooms["home"]["messages"])>before:
+                                delivered=course
+                                s["sent"].update({key:clock(now) for key in keys})
+                                rooms["home"]["messages"][-1]["studyReview"]=dict(
+                                    id=identity,course=course,basis=basis,action=suggestion["action"],
+                                )
+                                s["botInbox"]=[row for row in s.get("botInbox",[]) if not (
+                                    row["k"]==course and row["reason"] in {"未解卡点","考试日期与剩余任务"})]
+                    for course,snap in fresh.items():
+                        actions=[]
+                        if course in outcome.claims:actions.append("claim")
+                        if course in outcome.checks:actions.append("check")
+                        if course==delivered:actions.append("delivered")
+                        learning_review.record(s,a["ticket"],course,snap,now,actions or ["quiet"])
+            elif op in ("reviewTarget","dismissReview") and self.review:
+                row=next((msg["studyReview"] for msg in reversed(rooms["home"]["messages"][-100:])
+                          if msg.get("studyReview",{}).get("id")==a.get("id")),None)
+                check(row and not row.get("dismissed"),"这条学习建议已失效。")
+                course=row["course"]
+                if op=="reviewTarget":
+                    check(learning_review.source_current(learning,course,rooms.get(course),docs,row["basis"],unresolved=True),
+                          "学习进展已更新。请从当前课程继续。")
+                    basis=row["basis"]
+                    target={"course":course,"doc":basis["doc"],"page":basis["page"],"action":row["action"]}
+                    concept=basis.get("concept")
+                    if concept:
+                        refs=rooms[course]["learning"]["refs"].get(concept,[])
+                        ref=next((item for item in reversed(refs) if learning_review.active_source(
+                            rooms[course],docs,item["doc"],item["page"])),None)
+                        if ref and (ref["doc"],ref["page"])==(target["doc"],target["page"]):
+                            target["concept"]=concept
+                    return target
+                row["dismissed"]=True
+                if a.get("later") is True and learning_review.source_current(
+                        learning,course,rooms.get(course),docs,row["basis"],unresolved=True):
+                    learning_review.ledger(s)["checks"][course]=dict(
+                        id=token(), at=(now+timedelta(minutes=30)).timestamp(),
+                        purpose="学生希望稍后再看学习建议",basis=row["basis"],
+                    )
             elif op=="_dispatch":
-                result=dispatch(s,docs,now,a.get("focused"))
+                result=dispatch(s,docs,now,a.get("focused"),learning)
             elif op=="_deliver" and agent:
                 job=next((j for j in s.get("botInbox",[]) if j["id"]==a["id"] and j["k"]==k),None)
                 check(job and not c["mute"] and s["settings"]["enabled"] and c["snooze"]<=now.timestamp()
                       and job["version"]==s["version"],"跟进已失效。")
+                check(not job.get("ontology") or learning.dependencies_valid(job["ontology"],rooms,docs,now=now),
+                      "跟进所依赖的学习情况已变化。")
                 source=job["from"]
                 agent.update(job=job,focused=a["focused"],handoff=source!="clock",
-                             event={"来源":teacher_label(rooms[source]) if source in rooms else "到期检查",
+                             event={"来源":conversation_label(rooms[source],source) if source in rooms else "到期检查",
                                     "原因":job["reason"],"依据":job.get("hint","")})
                 if job.get("noteId"):
                     check(lesson_memory.still_needed(c,docs,job),"卡点已有变化。")
@@ -739,14 +1091,18 @@ class School:
                         graph = prepared_graph(a["graph"])
                         profile = study_route.network(graph,c,docs,now)["summary"]
                         return dict(知识点=profile["topics"], 已独立验证=profile["verified"],
-                                    尚待验证=profile["topics"]-profile["verified"], 到期复测=profile["reviewDue"])
+                                    尚待验证=profile["topics"]-profile["verified"], 到期复测=profile["reviewDue"],
+                                    学习依据=learning_flow.outbound(model_view(graph=graph)))
                     if a.get("preview") == "plan":
+                        previous=s["proposal"]
                         prepared("ready", generated=a["graph"])
-                        proposal = s["proposal"]
+                        proposal = s["proposal"] if s["proposal"] is not previous else None
                         rows = [task for task in (proposal or {}).get("plan",[]) if task["k"]==k]
-                        draft = dict(状态="课表草案待学生确认" if rows else "知识网络已就绪，当前可用时段内没有新任务",
+                        draft = dict(状态="课表草案待学生确认" if rows else "课程本体已就绪，当前可用时段内没有新任务",
                                      本科任务数=len(rows), 本科学习分钟=sum(task["minutes"] for task in rows),
-                                     第一项=rows[0].get("topicTitle",rows[0]["title"]) if rows else "")
+                                     第一项=rows[0].get("topicTitle",rows[0]["title"]) if rows else "",
+                                     目标缺口=learning_flow.mentor_report(
+                                         learning.gaps(k,c,docs,graph_for(k,c),rooms=rooms,now=now,outgoing=True)))
                         # The agent gets a preview. Persist only on final
                         # publication, through the same guarded transaction.
                         db.rollback()
@@ -758,17 +1114,21 @@ class School:
                         db.execute("INSERT OR REPLACE INTO preparation_checkpoints VALUES(?,?)",
                                    (k, json.dumps(a["checkpoint"], ensure_ascii=False)))
                     if a.get("phase"):
+                        if a["phase"]=="ready" and a.get("sourceVersions"):
+                            current_versions={doc:docs[doc]["version"]
+                                              for doc in c["preparation"]["added"] if doc in docs}
+                            check(a["sourceVersions"]==current_versions,"课件在备课期间已修改，请重新备课。")
                         prepared(a["phase"],a.get("reason",""),a.get("graph"))
                         if a.get("unverified"):
                             c["preparation"]["unverified"] = a["unverified"]
                         if a["phase"] == "ready":
-                            if a.get("summary"):
+                            if a.get("summary") and learning.intent_record(k)[2]==c["preparation"].get("goalRevision",0):
                                 c["preparation"]["summary"] = a["summary"]
                             db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (k,))
                     elif "step" in a:
                         c["preparation"].update(step=a["step"],calls=a.get("calls",c["preparation"].get("calls",0)))
             elif op=="stopPreparation":
-                check(preparation.current(c,a.get("job")),"老师已完成备课或课件已经更新。")
+                check(preparation.current(c,a.get("job")),"备课已完成或课件已经更新。")
                 prepared("stopped",preparation.STOPPED)
             elif op=="prepareExisting":
                 outline=c.get("outline",{})
@@ -777,23 +1137,23 @@ class School:
                       and outline.get("revision")==a.get("revision")
                       and outline.get("mode")!="wiki" and not outline.get("checked"),
                       "课程已变化，请刷新后查看。")
-                prep=prepare_message(c,c["ids"][:],docs,s["version"],a)
+                prep=start_preparation(c["ids"][:],a)
                 if not prep["cloud"]:
                     prepared("local",a.get("localReason",""))
             elif op=="retryPreparation":
                 prev=c.get("preparation",{})
                 check(prev.get("phase") in ("failed","stopped") and prev.get("id")==a.get("job")
                       and prev["revision"]==c.get("outline",{}).get("revision"),"请从当前课件重新发起备课。")
-                prepare_message(c,prev["added"],docs,s["version"],
-                                dict(notes=prev["notes"],cloud=True,requireAI=a.get("requireAI")))
+                start_preparation(prev["added"],dict(notes=prev["notes"],cloud=True,requireAI=a.get("requireAI")))
             elif op=="enroll":
                 ids=list(dict.fromkeys(a["ids"]))
                 check(ids and all(i in docs for i in ids),"请先选择材料")
                 for r in rooms.values():
-                    check(r==c or not set(ids)&set(r["ids"]),"已有材料属于「"+r["name"]+"」，请在原老师处继续。")
-                if k=="home":
+                    check(r==c or not set(ids)&set(r["ids"]),"已有材料属于「"+r["name"]+"」，请在原课程继续。")
+                new_course=k=="home"
+                if new_course:
                     name=a["name"].strip()[:40]
-                    check(name and all(name!=r["name"] for r in rooms.values()),"请用不同的课程名，或在原老师处追加。")
+                    check(name and all(name!=r["name"] for key,r in rooms.items() if key!="home"),"请用不同的课程名，或在原课程追加。")
                     k=token();rooms[k]=c=room(name,[])
                     set_identity(c,a,1+(len(rooms)-2)%4)
                 tutor.initialize(c,k)
@@ -805,11 +1165,18 @@ class School:
                     preparation.apply_exam(c,a)
                 c["ids"].extend(added)
                 if added:
+                    if quick and "learningGoal" in a:
+                        goal=a["learningGoal"]
+                        check(isinstance(goal,dict) and set(goal)=={"preset","detail"} and
+                              isinstance(goal["preset"],str) and isinstance(goal["detail"],str),"请检查学习目标。")
+                        if goal["preset"]!="auto" or goal["detail"].strip():
+                            save_intent("course" if new_course else "session",goal["detail"],
+                                        preset=goal["preset"],notify=False)
                     discard_preparation(k, c)
                     if not quick:
                         todo=tasks(c,docs)
                         title=todo[0]["title"] if todo else "已有材料"
-                        say(c,f'我是你的{c["name"]}老师，收到 {len(added)} 份材料。共 {sum(docs[i]["count"] for i in c["ids"] if i in docs)} 页。我们从「{title}」继续？',action="read")
+                        say(c,f'收到 {len(added)} 份材料。当前课程共 {sum(docs[i]["count"] for i in c["ids"] if i in docs)} 页。我们从「{title}」开始？',action="read")
                         say(rooms["home"],c["name"]+"的材料有更新。核对考试节点后，可以一起排课。",action="draft")
                     try:
                         syllabus.rebuild(db,k,c,docs,self.pages,append=True)
@@ -817,16 +1184,18 @@ class School:
                         db.execute("DELETE FROM course_maps WHERE course=?",(k,))
                         c.pop("outline",None)
                         c.pop("studyOrder",None)
-                        say(c,"材料已保存。自动整理中断，可以在「课程知识体系」重试。")
+                        say(c,"材料已保存。自动整理中断，可以在「课程本体」重试。")
                     if quick:
                         s["proposal"]=None
-                        prep=prepare_message(c,added,docs,s["version"],a)
+                        prep=start_preparation(added,a)
+                        if prep["cloud"] and a.get("shareLearningEvidence") is True:
+                            learning.authorize(k,added)
                         if not prep["cloud"]:
                             prepared("local",a.get("localReason",""))
             elif op in ("courseMap","resetMap"):
-                check(k!="home","请选择学科老师。")
+                check(k!="home","请选择一门课程。")
                 if op=="resetMap":
-                    check(a.get("revision")==c.get("outline",{}).get("revision"),"知识体系已更新，请重新打开。")
+                    check(a.get("revision")==c.get("outline",{}).get("revision"),"课程本体已更新，请重新打开。")
                     graph=syllabus.rebuild(db,k,c,docs,self.pages)
                     discard_preparation(k, c)
                     s["proposal"]=None
@@ -838,18 +1207,19 @@ class School:
                                 excluded=i in c.get("excluded",[])) for i in c["outline"]["docs"]])
             elif op=="teachPoint":
                 check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前题，再讲解其他知识点。")
-                check(c.get("outline") and c["outline"]["revision"]==a.get("revision"),"课件已更新，请重新打开知识体系。")
+                check(c.get("outline") and c["outline"]["revision"]==a.get("revision"),"课件已更新，请重新打开课程本体。")
                 doc,page,line=a["doc"],a["page"],a["line"]
                 check(doc in c["ids"] and doc in docs and not docs[doc]["paused"]
                       and type(page)==int and type(line)==int,"课件不可用，请检查材料或恢复计划。")
                 index=syllabus.read(db,k,c,docs,self.pages)
                 node=next((n for n in index["nodes"] if n["id"]==a.get("topic",n["id"]) and any(
                     (r["doc"],r["page"],r["line"])==(doc,page,line) for r in n["refs"])),None)
-                check(node,"请从课程知识体系选择原文。")
+                check(node,"请从课程本体选择原文。")
                 pages=apply_pages(self.pages(doc),doc,index)
                 match=next((t for t in docs[doc]["tasks"] if t["page"]==page and not t["done"]),None)
                 ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
                 c["learning"]["position"]=dict(**ref,i=line)
+                if agent:agent["lesson_direction"]="point"
                 tutor.teach(c,ref,pages,docs,now,"anchor")
                 if not agent and index.get("mode")=="wiki":
                     say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
@@ -866,7 +1236,7 @@ class School:
                 c.update(exam=exam,due=due,scope=a["scope"][:180],excluded=[i for i in a.get("excluded",[]) if i in c["ids"]])
                 say(c,"已记录目标，现有课表未移动。",action="draft")
             elif op in ("archive","mute"):
-                check(k!="home" or op!="archive","班主任不可归档")
+                check(k!="home" or op!="archive","Mentor 会话不可归档")
                 c[op]=not c[op]
                 if op=="archive":
                     if c["archive"]:discard_preparation(k, c)
@@ -874,6 +1244,28 @@ class School:
                     if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
             elif op=="seen":
                 c["unread"]=0
+            elif op=="deleteCourse":
+                check(k!="home","Mentor 主会话不可删除。")
+                clear_course_lab(k)
+                discard_preparation(k,c)
+                db.execute("DELETE FROM course_maps WHERE course=?",(k,))
+                learning.clear(k)
+                if self.review:
+                    learning_review.remove_course(s,k)
+                self._openings.pop(k,None)
+                del rooms[k]
+                s["plan"]=[t for t in s["plan"] if t["k"]!=k]
+                for entry in s["history"]:
+                    entry["plan"]=[t for t in entry["plan"] if t["k"]!=k]
+                s["proposal"]=None
+                s["botInbox"]=[j for j in s.get("botInbox",[]) if k not in (j["from"],j["k"])]
+                s.get("clarifications",{}).pop(k,None)
+                if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
+                log=s.get("coordination")
+                if log:log["receipts"]=[r for r in log["receipts"] if r["k"]!=k]
+                k="home"
+                c=rooms[k]
+                c.pop("bot",None)
             elif op=="answerScratch":
                 qid=a.get("id")
                 check(k!="home" and not c["archive"] and qid and (c["quiz"] or {}).get("id")==qid,
@@ -892,14 +1284,7 @@ class School:
                 rooms["home"].pop("bot",None)
                 s["botInbox"]=[j for j in s.get("botInbox",[]) if k not in (j["from"],j["k"])]
                 if k!="home":
-                    path=(self.path.parent/"labs"/k/"studio.sqlite3").resolve()
-                    check(path.parent.parent==(self.path.parent/"labs").resolve() and
-                          path.parent.name==k,"课程实验路径不正确。")
-                    if path.is_file():
-                        # Commit both resets together. Keep imported materials intact.
-                        db.execute("ATTACH DATABASE ? AS course_lab",(str(path),))
-                        for table in ("events","journal","session"):
-                            db.execute("DELETE FROM course_lab."+table)
+                    clear_course_lab(k)
                 c.update(draft="",draftVersion=c.get("draftVersion",0)+1,snooze=0,started="")
                 if s.get("dialogue",{}).get("room")==k:s.pop("dialogue",None)
                 s.get("clarifications",{}).pop(k,None)
@@ -914,6 +1299,9 @@ class School:
                 c.pop("learning",None)
                 c.pop("previous",None)
                 c.update(messages=[],proof=[],seen=[],bookmark=None,quiz=None,unread=0)
+                if k!="home":
+                    learning.clear(k)
+                    c.pop("learningIntentRevision",None)
                 tutor.initialize(c,k)
             elif op=="later":
                 snooze(s,c,now)
@@ -931,7 +1319,8 @@ class School:
                 opts={i:a[i] for i in ("minutes","start","exceptions") if i in a}
                 today=a.get("today")
                 check(today is None or 0<=today<=1440,"请输入有效分钟数")
-                propose(s,docs,now,settings(s["settings"],opts),today,wiki=graph_for,ai_only=self.ai_only)
+                propose(s,docs,now,settings(s["settings"],opts),today,wiki=graph_for,ai_only=self.ai_only,
+                        learning_gaps=plan_gaps())
                 k="home"
             elif op=="restoreProposal":
                 check(p and a["id"]==p["id"] and valid_proposal(p.get("previous"),s,docs,now,ai_only=self.ai_only),"上份草案已失效。")
@@ -962,9 +1351,15 @@ class School:
                                                   clock(now),s["settings"]["enabled"],say)
                     s["coordination"]=dict(version=s["version"],root=p["id"],receipts=receipts)
                 elif op=="reject":say(rooms["home"],"保留原课表，不做调整。")
-                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,wiki=graph_for,ai_only=self.ai_only)
+                else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,
+                             wiki=graph_for,ai_only=self.ai_only,learning_gaps=plan_gaps())
             elif op=="chat":
                 q=a["text"].strip()[:800];check(q,"请先输入消息")
+                previous=c["messages"][-1] if c["messages"] else {}
+                if agent and agent["preview"] and not a.get("attachments") and "readingPage" not in a:
+                    agent["research"] = public_lookup(q, previous.get("research"))
+                lookup = agent and agent.get("research")
+                change=None
                 if "draftVersion" in a:
                     check(a["draftVersion"]==c.get("draftVersion",0),"草稿在另一个窗口更新过，请重新核对。")
                 if "readingPage" in a:
@@ -973,15 +1368,46 @@ class School:
                     check(k!="home" and not c["archive"] and doc in c["ids"] and doc in docs
                           and not docs[doc]["paused"] and 0<page<=docs[doc]["count"],"该课件页已不可用于提问。")
                     check(not c["quiz"],"请先答完或暂放手上的题，再问这页。")
+                    if agent:
+                        agent["cited_page"] = (doc, page)
                     match=next((t for t in tasks(c,docs) if t["doc"]==doc and t["page"]==page),None)
                     c["bookmark"]=dict(doc=doc,page=page,uid=match["uid"] if match else "")
                     say(c,f"《{docs[doc]['name']}》第 {page} 页\n{q}",True)
                 else:
                     say(c,q,True)
+                if agent and agent.get("attachments"):
+                    c["messages"][-1]["attachments"] = agent["attachments"]
+                if not lookup and k!="home" and not c["archive"] and not c["quiz"]:
+                    change=learning_flow.explicit_intent(q)
+                    correction=learning_flow.clarification(q)
+                    if change or correction:
+                        before=model_view(question=q,outgoing=False)
+                        preview=bool(agent and agent["preview"])
+                        if change:
+                            if preview:
+                                agent["intent_override"]=change
+                            else:
+                                save_intent(*change)
+                        if correction:
+                            active_claims=[claim for claim in before.get("claims",[])
+                                           if claim["state"]=="active" and claim.get("focused")]
+                            if preview:
+                                learning_flow.clear_inference(c)
+                            elif len(active_claims)==1:
+                                item=active_claims[0]
+                                revise_claim(item["id"],item["revision"])
+                            if agent:
+                                agent["clarification"]=True
                 if c.get("draft","").strip()==q:
                     c.update(draft="",draftVersion=c.get("draftVersion",0)+1)
                 if not agent:
                     k=conversation(s,docs,now,k,q,course_pages,graph_for)
+                elif lookup:
+                    # Search must not submit an answer, move a lesson or change a pending plan.
+                    if agent["preview"]:
+                        context=bots.research_context(k,q,now,c.get("bot",{}).get("history",[]))
+                        db.rollback()
+                        return context
                 else:
                     prior=s.setdefault("clarifications",{}).pop(k,None)
                     recent=prior and 0<=now.timestamp()-prior["at"]<=900 and prior["day"]==clock(now)[:10]
@@ -994,20 +1420,30 @@ class School:
                             return None
                     agent["availability"]=intent
                     control=tutor.question_intent(q)
-                    if k!="home" and intent["kind"]!="plan":
+                    # Bare "continue" follows a file task. Explicit "continue learning" returns to the lesson.
+                    if (control=="continue" and not c["quiz"] and "readingPage" not in a
+                            and (previous.get("officeWork") or previous.get("artifacts"))
+                            and re.fullmatch(r"(?:请)?(?:继续|接着)[。！!？?]*", q)):
+                        agent["officeWork"]=True
+                    if k!="home" and intent["kind"]!="plan" and not agent.get("officeWork"):
                         ref=current_page(c,docs)
                         if re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(tutor.STUCK,q):
                             l=c["learning"]
                             tutor.event(l,"understood",l["state"]["last_concept"] or "自报理解",now)
                             s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
                                 j["k"]==k and j["from"]==k and j["reason"]=="未解卡点")]
+                        elif agent.get("cited_page"):
+                            # An attached page takes precedence over a bare navigation command.
+                            # Don't let the automatic lesson cursor skip to the next passage.
+                            agent["lesson_direction"]="ask"
+                        elif ref and not a.get("attachments") and (control=="locate" or
+                                (not c["quiz"] and control in ("example","continue"))):
+                            navigate(control,ref)
                         elif c["quiz"]:
                             agent["graded"]=True
                             tutor.handle(c,docs,course_pages,ref,"chat",{"text":q},now)
-                        elif ref and (control in ("continue","hint") or re.search(tutor.STUCK,q)
-                                      or not c["learning"]["position"] or "readingPage" in a):
-                            intent="continue" if control=="continue" else "stuck" if re.search(tutor.STUCK,q) else "ask"
-                            tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,intent)
+                        elif ref and (control=="hint" or agent["stuck"] or not c["learning"]["position"]) and not change:
+                            navigate("stuck" if agent["stuck"] else "ask",ref)
             elif op=="answerAI":
                 say(c,a["reply"][:4500],reason=a.get("providerLabel","AI")+" · 依据已确认的课件摘录")
             elif op in ("select","visit","follow"):
@@ -1037,6 +1473,7 @@ class School:
                 else:
                     ref=dict(doc=first["doc"],page=first.get("fromPage",first["page"]),uid=first["uid"])
                     c["learning"]["position"]=dict(**ref,i=first.get("fromIndex",0))
+                    if agent:agent["lesson_direction"]="start"
                     tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,"ask")
             elif op=="labResult":
                 tutor.lab_result(c,a["ref"],a["row"],now)
@@ -1049,20 +1486,22 @@ class School:
                     # A supported local exercise owns its answer key and grading lifecycle.
                     db.rollback()
                     return None
-                agent["question"]="用刚才的知识点出一道能独立作答的情境题。只给题干和必要条件，等我作答。"
             elif agent and op=="reflect":
                 pass
             elif agent and op=="lesson" and c["quiz"]:
                 agent["graded"]=True
                 tutor.handle(c,docs,course_pages,current_page(c,docs),"lesson",a,now)
             elif agent and op=="lesson":
-                check(k!="home","请选择一位学科老师。")
+                check(k!="home","请选择一门课程。")
                 ref=current_page(c,docs)
                 check(ref,"请先选择一页课件。")
-                intent="stuck" if re.search(tutor.STUCK,a.get("text","")) else "continue"
-                tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,intent)
+                if agent["question"]:
+                    say(c,agent["question"],True)
+                control=tutor.question_intent(agent["question"] or "继续")
+                direction=control if control in ("locate","example") else "continue"
+                navigate("stuck" if agent["stuck"] else direction,ref)
             elif op in tutor.OPS:
-                check(k!="home","请选择一位学科老师。")
+                check(k!="home","请选择一门课程。")
                 if op=="answer" and "inputRevision" in a:
                     item=c["learning"]["bank"].get(a.get("id"),{})
                     check(item.get("inputRev",0)==a["inputRevision"],"另一窗口已更新答案，请核对后再提交。")
@@ -1071,24 +1510,88 @@ class School:
             if agent:
                 c.pop("_agentTeaching")
                 recent=[m for m in c["messages"][message_start:] if not m["mine"]]
-                if any(m.get("lessonEnd") for m in recent) or (c["quiz"] and op=="startPrepared"):
-                    if agent["preview"]:
-                        db.rollback()
-                        return None
+                boundary=any(m.get("lessonEnd") for m in recent)
+                if agent["preview"] and (boundary or (c["quiz"] and op=="startPrepared")):
+                    db.rollback()
+                    return bots.LESSON_END if boundary else None
+                check(boundary==bool(agent.get("boundary")),"讲解位置有变化，请从当前进度重试。")
                 ref=agent.get("invitation") or current_page(c,docs)
                 if agent["preview"]:
+                    navigating=agent.get("lesson_direction") in bots.NAVIGATION
                     if recent:agent["feedback"]="\n".join(m["text"] for m in recent)[-1000:]
-                    context=bots.build(s,k,docs,now,course_pages,graph_for(k,c),ref,teacher_label(c),agent)
+                    if k!="home":
+                        view=model_view(ref=ref,question=agent["question"],intent_override=agent.get("intent_override"))
+                        agent["ontology"]=view.get("dependency_stamp")
+                        if legacy_outline is not None:
+                            # The preview rebuild is rolled back with the operation.
+                            # Guard the readable pre-existing snapshot before allowing a commit.
+                            agent["ontology"]=learning.context(
+                                k,legacy_outline,docs,graph_for(k,legacy_outline),rooms=rooms,ref=ref,
+                                question=agent["question"],now=now,
+                                intent_override=agent.get("intent_override")).get("dependency_stamp")
+                        agent["learning_context"]=learning_flow.outbound(view)
+                        sources={name:source for name,source in view.get("refs", {}).items()
+                                 if source.get("course", k)==k and source["kind"]=="observation"}
+                        agent["related_sources"]=[(source["course"],source["doc"],source["page"])
+                                                  for source in view.get("refs",{}).values()
+                                                  if source.get("course",k)!=k]
+                        if (op=="chat" and not agent.get("clarification") and not change and not agent.get("graded")
+                                and not navigating):
+                            doc=ref["doc"] if ref else None
+                            sources["u1"]=learning_flow.statement_ref(k,doc,ref["page"] if ref else None,
+                                                                       docs[doc]["version"] if doc else None,q,now)
+                        agent["claim_sources"]=sources
+                        agent["claim_refs"]=list(sources) if not agent.get("event") and not agent.get("clarification") else []
+                        if agent.get("clarification"):
+                            agent["learning_context"]["active_claims"]=[]
+                    else:
+                        agent["goal_gaps"]=plan_gaps(outgoing=True)
+                        agent["mentor_gaps"]=bots.digest(agent["goal_gaps"])
+                    agent["history"]=list(safe_history((c.get("bot") or {}).get("history",[])[-6:],
+                                                       agent.get("previous_anchor")))
+                    context=bots.build(s,k,docs,now,course_pages,graph_for(k,c),ref,conversation_label(c,k),agent)
+                    if "学习依据" not in context["lesson"]:
+                        agent.pop("learning_context",None)
+                    if op == "chat" and not navigating:
+                        from itertools import islice
+                        from office_workspace import recent_files
+
+                        context["officeHistory"] = list(islice(recent_files(c), 12))
+                        if (not c["quiz"] and not a.get("attachments") and "readingPage" not in a
+                                and not change and not agent.get("graded") and not agent.get("clarification")
+                                and not agent.get("officeWork") and not agent.get("lesson_direction")
+                                and intent["kind"] == "none" and may_search(q)):
+                            context["searchSkill"] = bots.research_context(k,q,now,[])
                     db.rollback()
                     return context
-                if agent["reply"] and agent.get("exercise") and c["quiz"] and recent:
+                if not boundary and agent["reply"] and agent.get("exercise") and c["quiz"] and recent:
                     # A hint is delivered once. The original grading outcome remains in the evidence ledger.
                     for msg in recent:
                         if msg.get("reason","").startswith(("核对步骤","L")):
                             c["messages"].remove(msg)
                             c["unread"]=max(0,c["unread"]-1)
-                result=respond(s,k,c,docs,now,agent,ref,course_pages,graph_for)
-            if active and op in ("answer","chat","reveal"):
+                if k=="home" and agent.get("mentor_gaps"):
+                    check(agent["mentor_gaps"]==bots.digest(plan_gaps(outgoing=True)),
+                          "各科学习目标已更新，请按当前进度重新提议。")
+                if not boundary:
+                    result=respond(s,k,c,docs,now,agent,ref,course_pages,graph_for,learning,plan_gaps)
+            if k!="home":
+                learning.sync_course(k,c,docs)
+            if self.review and k!="home" and k in rooms:
+                observable = {
+                    "setLearningIntent":"goal", "course":"goal", "setLearningSharing":"privacy",
+                    "correctLearningClaim":"correction", "reviseNote":"correction", "clear":"privacy",
+                }
+                kind=observable.get(op)
+                if op=="_prepare" and a.get("phase")=="ready" and result:
+                    kind="material"
+                if op in ("answer","reveal","labResult") or (op=="chat" and agent and agent.get("graded")):
+                    kind="evidence"
+                if (op=="chat" and agent and not any(agent.get(key) for key in ("research","officeWork","graded"))):
+                    kind="correction" if agent.get("clarification") else "conversation"
+                if kind:
+                    learning_review.observe(s,k,now,kind)
+            if active and op in ("answer","chat","reveal") and not (agent and agent.get("research")):
                 item=c["learning"]["bank"].get(active)
                 if item and (op in ("answer","reveal") or (c["learning"]["state"]["questions"][active]["status"]!="open")):
                     item.pop("inputText",None)
@@ -1109,11 +1612,19 @@ class School:
             if json.dumps(s)!=raw:
                 s["revision"]+=1
                 db.execute("UPDATE school SET body=?",(json.dumps(s),))
-            if op in ("_dispatch","_deliver","tick","follow","courseMap","resetMap","_prepare","answerScratch"):return result
+            if op in ("_dispatch","_deliver","tick","follow","courseMap","resetMap","_prepare","answerScratch",
+                      "_reviewBegin","_reviewFinish"):return result
             s["plan"]=live(s,docs,now)
             rows=s["proposal"]["plan"] if s["proposal"] else s["plan"]
             for key,r in rooms.items():
+                r["displayName"]=display_name(r,key)
                 r["next"]=current_page(r,docs)
+                if key==k and key!="home":
+                    material=docs.get((r["next"] or {}).get("doc")) or next(
+                        (docs[doc] for doc in r["ids"] if doc in docs),{})
+                    intent=learning.intent(key,r,material)
+                    r["goalBrief"]={name:getattr(intent,name) for name in
+                                    ("text","strategy","finish_condition","preset","finished","revision")}
                 if (prep := r.get("preparation")):
                     r["opening"]=self._opening(key,r,rows,docs,graph_for)
                     if prep.get("unverified") or preparation.legacy_coverage(prep):
@@ -1123,19 +1634,25 @@ class School:
                         r["preparation"] = dict(prep, coverage=affected)
                         r["preparation"].pop("unverified", None)
                         if legacy:
-                            r["preparation"]["reason"] = "" if affected else "有部分内容未纳入知识网络。原课件仍可打开。"
+                            r["preparation"]["reason"] = "" if affected else "有部分内容未纳入课程本体。原课件仍可打开。"
                 if r["quiz"]:
                     item=r["learning"]["bank"][r["quiz"]["id"]]
                     r["answerInput"]=dict(text=item.get("inputText",""),revision=item.get("inputRev",0))
                 r.pop("bot",None)
                 r["messages"]=r["messages"][-100:]
+                if key=="home" and self.review:
+                    r["messages"]=[m for m in r["messages"] if not (review:=m.get("studyReview"))
+                        or (not review.get("dismissed") and learning_review.source_current(
+                            learning,review["course"],rooms.get(review["course"]),docs,review["basis"],unresolved=True))]
                 r.pop("studyOrder",None)
                 tutor.project(r,docs,now)
-            s["docs"]={i:dict(name=d["name"],count=d["count"],done=sum(t["done"] for t in d["tasks"]),total=len(d["tasks"]),paused=d["paused"],version=d["version"],
+            s["docs"]={i:dict(name=d["name"],count=d["count"],done=sum(t["done"] for t in d["tasks"]),total=len(d["tasks"]),paused=d["paused"],version=d["version"],goal=d.get("goal",""),
                          **(dict(parser=d["parser"],warnings=d["parseWarnings"],ocr=len(d["ocrPages"]),
                                  missing=len(d["unreadablePages"])) if "parseWarnings" in d else {}))
                        for i,d in docs.items()}
             s["selected"]=k;s["today"]=clock(now)[:10]
+            s["goalPresets"]=PRESETS
             s.pop("botInbox",None)
             s.pop("botBudget",None)
+            s.pop("learningReview",None)
             return s

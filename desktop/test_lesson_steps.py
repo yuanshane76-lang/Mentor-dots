@@ -9,7 +9,7 @@ from materials import Library
 from sample_course import deck
 from school import School
 import teaching
-from lesson_steps import preview
+from lesson_steps import paper_span, preview
 
 
 class LessonSteps(unittest.TestCase):
@@ -64,6 +64,20 @@ class LessonSteps(unittest.TestCase):
         chat = self.say("ask")
         self.assertIn("速览", chat)
         self.assertIn(first["question"], chat)
+
+    def test_online_paper_continuation_skips_wrapped_source_lines(self):
+        self.lesson([["The image is processed before it reaches the",
+                      "original classifier.",
+                      "The classifier uses its existing weights to predict a category."]],
+                    ext="pdf", goal="overview", deck=False)
+        self.room["_agentTeaching"] = True
+        self.room["learning"]["position"] = None
+        self.assertEqual(paper_span(self.doc,self.pages,1,0),
+                         (1,"The image is processed before it reaches the original classifier."))
+        for intent, expected in (("ask",0),("stuck",0),("continue",2)):
+            teaching.teach(self.room,self.seed,self.pages,{"file":self.doc},self.now,intent)
+            self.assertEqual(self.room["learning"]["position"]["i"],expected)
+        self.assertFalse(self.room["proof"])
 
     def test_visual_missing_and_formula_boundaries(self):
         self.lesson([["如图 2 所示，横纵坐标分别代表什么？", "x + y ≤ 6"]])

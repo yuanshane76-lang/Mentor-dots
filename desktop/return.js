@@ -23,6 +23,7 @@ function saveComposer(){
    Object.assign(S.rooms[id],{draft:value,draftVersion:baseVersion})
    dirty=$('msg').value!==value
   }catch(e){
+   if(id!==k)return
    conflict=true;dirty=true;info(e.message)
   }
  })
@@ -34,7 +35,12 @@ function markDraft(){
 async function flushDraft(){
  await saveComposer()
  if(!conflict)return true
- const newer=(await rpc('get')).rooms[k]
+ const state=await rpc('get'),newer=state.rooms[k]
+ if(!newer){
+  switchRoom(state);S=state;paint(false)
+  info('这门课程已被删除。')
+  return false
+ }
  if(!confirm('另一窗口更新了草稿。保留本窗口的文字并替换另一份？\n\n另一窗口：'+(newer.draft||'已清空')))return false
  baseVersion=newer.draftVersion||0;conflict=false
  await saveComposer()
@@ -135,6 +141,12 @@ async function flushAnswer(){
  await saveAnswer(edit)
  if(!edit.failed)return true
  const state=await rpc('get',{k:edit.room}),room=state.rooms[edit.room]
+ if(!room){
+  discardAnswer(edit.id)
+  if(k===edit.room){switchRoom(state);S=state;paint(false)}
+  info('这门课程已被删除。')
+  return false
+ }
  if(room.quiz?.id!==edit.id||room.quiz.awaitingReason){
   info('题目已变化。草稿没有提交，请查看当前题。')
   discardAnswer(edit.id);S=state;paint(false)
@@ -151,10 +163,17 @@ async function flushAnswer(){
 
 function stepActions(m){
  const read=btn('看原页','read()','BookOpen','pill')
- if(m.lessonEnd)return `<div class="quick stepActions">${c.position?opBtn('练一下','quiz',{},'p'):read}${btn('选择课件',"showPanel('docs')",'FolderOpen','pill')}</div>`
+ if(m.lessonEnd)return `<div class="quick stepActions">${c.position?opBtn('试一道题','quiz',{},'p'):read}${btn('选择课件',"showPanel('docs')",'FolderOpen','pill')}</div>`
+ if(c.goalBrief?.finished)return '<div class="quick stepActions">'+
+  opBtn('继续这个目标','setLearningIntent',{mode:'resume',revision:c.goalBrief.revision},'p')+read+'</div>'
+ const request=(text,style)=>lessonButton(text,'lesson',{text},style)
+ const source=m.lessonSource
+ const next=source&&source.doc===c.next?.doc&&source.page===c.next?.page&&
+  Number.isInteger(m.lessonNextPage)&&m.lessonNextPage>source.page
+  ?`<small>下一点在第 ${m.lessonNextPage} 页</small>`:''
  return `<div class="quick stepActions">
-  ${lessonButton('继续','lesson',{},'p')}${lessonButton('没看懂','lesson',{text:'看不懂'})}
-  ${opBtn('练一下','quiz')}${read}
+  ${request('继续','p')}${request('换个例子')}${request('没看懂')}
+  ${opBtn('试一道题','quiz')}${source&&c.ids.includes(source.doc)?'':read}${next}
  </div>`
 }
 function returnToLesson(){

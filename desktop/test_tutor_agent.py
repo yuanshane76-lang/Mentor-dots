@@ -18,6 +18,7 @@ import app
 from desktop import Desktop
 from model_settings import ModelSettings
 from sample_course import deck
+from test_learning_model_flow import lesson as model_lesson
 import tutor_agent
 
 
@@ -109,7 +110,7 @@ class TutorAgentTest(unittest.TestCase):
         with patch.object(self.api._bots.worker,"ask",side_effect=[
             dict(reply="从空格开始",actions=dict(remember_focus=dict(note="先解释自由变量"))),
             dict(reply="先缩小样本空间"),
-            dict(reply="请班主任协调",actions=dict(contact_homeroom=dict(reason="调整学习时间")))
+            dict(reply="请 Mentor 协调",actions=dict(contact_homeroom=dict(reason="调整学习时间")))
         ]) as agent:
             self.call("lesson")
             self.assertNotIn("error",self.api.desk("lesson",dict(k=other)))
@@ -134,7 +135,7 @@ class TutorAgentTest(unittest.TestCase):
         s=self.api.desk("get",{})
         self.assertEqual(s["plan"],[])
         self.assertEqual(s["proposal"]["today"],40)
-        self.assertIn("周老师",s["rooms"]["home"]["messages"][-1]["reason"])
+        self.assertIn(s["rooms"][self.k]["displayName"],s["rooms"]["home"]["messages"][-1]["reason"])
         confirmed=self.api.desk("approve",dict(id=s["proposal"]["id"]))
         self.assertEqual(confirmed["version"],1)
         self.assertTrue(confirmed["plan"])
@@ -296,6 +297,50 @@ class TutorAgentTest(unittest.TestCase):
                 demo["steps"]=bad
                 self.assertIn("error",self.api.desk("lesson",dict(k=self.k,text="没看懂")))
 
+    def test_teaching_thought_and_figure_stream_and_persist(self):
+        self.enable()
+        turn = "7"*32
+        payload = dict(topic="给自由变量赋值前的约束检查", approach="先区分自由变量，再解释选择过程。",
+                       layout="flow", title="从空格到可行解",
+                       labels=["自由变量", "选择并赋值", "核对约束"], notes=["尚未决定", "固定一个分量", "保留可行选择"])
+        expected = {"topic":payload["topic"], "approach":payload["approach"], "figure":{"layout":"flow", "title":payload["title"],
+                    "nodes":[dict(label=label, note=note) for label, note in zip(payload["labels"], payload["notes"])]}}
+
+        def explain(_connection, context, *, event, delta, **_kwargs):
+            self.assertIn("present_lesson", context["actions"])
+            event(dict(kind="start", call="diagram", name="present_lesson"))
+            event(dict(kind="end", call="diagram", status="done", presentation=payload))
+            delta("## 给自由变量", False)
+            partial = self.api.desk("teacherActivity", dict(k=self.k, clientTurn=turn))
+            self.assertEqual(partial["text"],"")
+            delta("赋值前的约束检查\n\n固定一个分量前，先检查剩下的空格还有没有可行填法。", False)
+            activity = self.api.desk("teacherActivity", dict(k=self.k, clientTurn=turn))
+            self.assertEqual(activity["presentation"], expected)
+            self.assertEqual(activity["lessonSource"]["page"], 1)
+            self.assertEqual(activity["lessonTopic"],payload["topic"])
+            self.assertTrue(activity["text"].startswith("固定一个分量前"))
+            return dict(reply="## "+payload["topic"]+"\n\n"+activity["text"], actions={"present_lesson":payload})
+
+        with patch.object(self.api._bots.worker,"ask",side_effect=explain):
+            self.call("chat", text="继续", clientTurn=turn)
+        result = self.call("get")
+        message = result["messages"][-1]
+        self.assertEqual(message["presentation"], expected)
+        self.assertEqual(message["lessonTopic"],payload["topic"])
+        self.assertEqual(message["lessonSource"], dict(name="运筹学习题.pptx", doc=self.doc["id"], page=1))
+        self.assertTrue(message["text"].startswith("固定一个分量前"))
+        self.assertFalse(result["proof"])
+        position = result["position"]
+        invalid = dict(payload, notes=["不完整的节点说明"])
+        with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="## 赋值前先核对约束\n\n停在给自由变量赋值前的检查。", actions={"present_lesson":invalid})) as teacher:
+            result = self.call("chat", text="哪一步呀？")
+        lesson = teacher.call_args.args[1]["lesson"]
+        self.assertEqual(lesson["上一轮讲的知识点"],payload["topic"])
+        self.assertIn("停在现处",lesson["接续方式"])
+        self.assertEqual(result["position"],position)
+        self.assertEqual(result["messages"][-1]["lessonTopic"],"赋值前先核对约束")
+        self.assertEqual(result["messages"][-1]["presentation"], {"topic":payload["topic"],"approach":payload["approach"]})
+
     def test_reject_invalid_effect_or_stale_commit(self):
         self.enable()
         with patch.object(self.api._bots.worker,"ask",return_value=dict(reply="已确认",actions=dict(approve={}))):
@@ -323,7 +368,8 @@ class TutorAgentTest(unittest.TestCase):
                 self.send_response(200)
                 self.send_header("Content-Type","text/event-stream")
                 self.end_headers()
-                tag=next((s for s in ("并行测试一","并行测试二","并行测试三") if s in str(payload["messages"][-1])),"")
+                question=model_lesson(payload).get("学生输入","")
+                tag=next((s for s in ("并行测试一","并行测试二","并行测试三") if s in question),"")
                 if tag:
                     concurrent.wait(timeout=8)
                 if revisions:
@@ -393,7 +439,8 @@ class TutorAgentTest(unittest.TestCase):
         self.assertIn("先弄清空格的意思",str(requests[-1]))
         self.assertNotIn("构造型搜索",str(requests[2]))
         self.assertNotIn("构造型搜索",str(requests[3]))
-        self.assertTrue(any(m["role"]=="assistant" and "空表格" in m["content"] for m in requests[-1]["messages"]))
+        chat_packet=model_lesson(requests[-1])
+        self.assertTrue(any("空表格" in row["reply"] for row in chat_packet["近期对话"]))
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             jobs={k:pool.submit(self.api.desk,"chat",dict(k=k,text="并行测试"+tag))
@@ -407,7 +454,7 @@ class TutorAgentTest(unittest.TestCase):
         for op,args,invalid,valid in [
             ("quiz",{},"(1) 先填哪个位置？(2) 为什么？","填完左边一格后还有几个空位？"),
             ("chat",{"text":"先提示我"},"所以答案是两个。","先看看哪个格子已经有决定了？"),
-            ("chat",{"text":"请协调一下时间"},"等班主任确认。","调课要由你本人确认。")]:
+            ("chat",{"text":"请协调一下时间"},"等 Mentor 确认。","调课要由你本人确认。")]:
             revisions.extend([invalid,valid])
             r=self.call(op,**args)
             self.assertFalse(revisions)

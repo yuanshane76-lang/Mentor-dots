@@ -25,7 +25,7 @@
 .backToClass>div{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0}
 .backToClass small{font-size:13px;overflow-wrap:anywhere}
 .backToClass button{flex-shrink:0;border-radius:22px;padding:8px 14px;font-size:14px}
-.stepActions{gap:8px}
+.stepActions{gap:8px;align-items:center}
 .stepActions button{padding:8px 14px;font-size:14px}
 .firstClass small,.teachingPlan small{color:#5c6461;overflow-wrap:anywhere}
 .answerLine input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
