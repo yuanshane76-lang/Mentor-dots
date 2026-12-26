@@ -38,7 +38,8 @@ def exercise(api, directory, report):
     for window in (mini, main):
         t.win = window
         wait("!!S && !S.model && !!document.querySelector('.welcome')")
-        assert js("[...document.querySelectorAll('.welcome button')].map(b=>b.textContent.trim())") == ["导入课件", "打开已有材料"]
+        assert js("[...document.querySelectorAll('.welcome button')].map(b=>b.textContent.trim())") == ["导入学习材料", "试填示例"]
+        assert js("$('welcomeTitle').textContent === '从一份材料开始学' && !$('messages').querySelector('.stamp')")
         assert not js("document.querySelector('.welcome').textContent.includes('示例课')")
         assert js("$('bar').offsetHeight===0 && document.querySelector('.modelLink').title.includes('未连接')")
     js("""window.interrupted=[];

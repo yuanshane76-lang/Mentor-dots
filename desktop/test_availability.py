@@ -89,6 +89,13 @@ class TestAvailability(unittest.TestCase):
         self.assertNotEqual(parse("改成20分钟", NOW+timedelta(days=1), first)["kind"], "plan")
         self.assertNotIn("四十", json.dumps(first, ensure_ascii=False))
 
+    def test_available_time_and_requested_arrangement(self):
+        self.assertFalse(self.plan("我今天只有20分钟", 20)["requested"])
+        asked = parse("帮我调整今天的学习日程", NOW)
+        self.assertEqual(asked["kind"], "clarify")
+        self.assertTrue(asked["requested"])
+        self.assertTrue(self.plan("今天只有20分钟", 20, asked)["requested"])
+
     def test_slot_edits(self):
         slots = [["14:00", 45], ["19:00", 60]]
         proposal = self.plan("今天14:00-14:45和19:00-20:00可用", 105, slots=slots)

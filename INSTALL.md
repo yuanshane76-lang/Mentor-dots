@@ -110,9 +110,9 @@ npm ci --prefix .\tutor-agent
 
 ## 教师运行环境
 
-Mentor、课程 Dot、备课与后台回顾使用 OpenMausBot。运行环境由安装脚本下载，版本以仓库中的 [固定版本](scripts/openmausbot-revision.txt) 为准。模型密钥仍由桌面程序保管。OpenMausBot 通过本机转发调用模型和本轮获准的 MCP 工具。
+Mentor、课程 Dot、备课、后台回顾、公开检索和办公文件任务使用同一个 OpenMausBot 运行时。安装脚本下载仓库指定的版本。模型密钥由桌面程序保管，OpenMausBot 通过本机转发调用模型和本轮获准的 MCP 工具。 [固定版本](scripts/openmausbot-revision.txt)
 
-公开检索与办公文件任务继续使用 Pi 适配。制作发行包前运行 `npm ci --prefix desktop/tutor-agent`，将 Pi、KaTeX 和 Office Skill 一并带入。发行包的安装脚本与版本文件放在 EXE 旁的 `scripts` 目录。
+制作发行包前运行 `npm ci --prefix desktop/tutor-agent`，将 KaTeX 和办公工具带入。发行包的安装脚本与版本文件放在 EXE 旁的 `scripts` 目录。
 
 Mentor 和课程 Dot 的对话都可加载 Apache 2.0 的 [dsh-office](https://github.com/omdsh-dev/dsh-office)，版本由锁文件固定。
 点击输入框的「添加」可以附上本轮文件。生成的 PPTX、DOCX、XLSX 和 PDF 可在消息里打开或另存为。模型按需读取附件；生成文件保存在本机应用目录。

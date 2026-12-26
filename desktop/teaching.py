@@ -385,7 +385,7 @@ def act_question(c,op,a,now):
         check(q["status"]=="open","这道题已结束，请从新的学习进度继续。")
         event(l,"retry",name,now,question=key)
         c["bookmark"]=item["ref"];c["quiz"]=dict(id=key)
-        if item.get("position"):
+        if item.get("position") and c.get("outline",{}).get("mode")!="wiki":
             pos=l["position"]=item["position"].copy()
             st["position"]=f'第 {pos["page"]} 页 · 第 {pos["i"]+1} 点'
         return
@@ -525,7 +525,16 @@ def reflect(c,now):
     l["since"]=len(c["proof"])
     say(c,text)
 
-def teach(c,ref,pages,docs,now,intent):
+def set_position(c,ref,index,line,*,topic=None,scaffold=0):
+    position=dict(**ref_of(ref),i=index,line=line[:400],scaffold=scaffold)
+    if topic:
+        position["topic"]=topic
+    else:
+        c["bookmark"]=ref_of(ref)
+    c["learning"]["position"]=position
+
+
+def teach(c,ref,pages,docs,now,intent,*,topic=None):
     import lesson_steps
 
     l=c["learning"]
@@ -559,8 +568,7 @@ def teach(c,ref,pages,docs,now,intent):
         stage=(pos.get("scaffold",0) if here else 0)+1
     ref=dict(doc=ref["doc"],page=step["page"],uid=step["uid"] or ref.get("uid",""))
     name=bank.concept(step["topic"],step["line"])
-    c["bookmark"]=ref_of(ref)
-    l["position"]=dict(**ref,i=step["i"],line=step["line"][:400],scaffold=stage)
+    set_position(c,ref,step["i"],step["line"],topic=topic,scaffold=stage)
     # A hint or a second reading does not advance the lesson or the grade.
     if not (anchor and here and pos.get("line")==step["line"][:400]):
         attach(l,name,ref)
@@ -572,6 +580,7 @@ def teach(c,ref,pages,docs,now,intent):
     c["messages"][-1].update(lessonStep=True,lessonIntent=intent)
 
 STUCK=r"(?:没有?|不)(?:太|看|听|弄|搞|想)?(?:懂|明白|理解|清楚)|[看听弄搞想]不(?:懂|明白)|为什么这一步|卡住了?|不会做"
+UNDERSTOOD_PREFIX=re.compile(r"^(?:我)?(?:(?:看|听)?懂|明白|理解)了[，,。]?\s*")
 
 def question_intent(text):
     """Recognize navigation and help before interpreting a pending reason."""
@@ -579,7 +588,8 @@ def question_intent(text):
     if (re.search("详解|详细解答|完整解|直接.*(?:答案|解答)|看(?:一下)?答案|给我答案",short)
             and not re.search("不要|不想|别|不能|不必|不需要|不看|先不",short)):
         return "reveal"
-    if re.fullmatch(r"(?:请)?(?:继续|接着)(?:讲|学|说)?(?:下一个?小?点|下一步)?",short):
+    if re.fullmatch(r"(?:请)?(?:继续|接着)(?:讲|学|说)?(?:下一个?小?点|下一步)?",
+                    UNDERSTOOD_PREFIX.sub("",short,count=1)):
         return "continue"
     if re.fullmatch(r"(?:请|能不能|能|可以)?(?:再)?(?:换|举|来|给我)(?:一)?个(?:新|别的|具体的)?例子(?:吗|吧|呢|呀)?",short):
         return "example"

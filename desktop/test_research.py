@@ -1,14 +1,12 @@
-"""Public lookup through a real Pi loop, with isolated model and network fixtures."""
+"""Public lookup through OpenMausBot, with isolated model and network fixtures."""
 import json
-import shutil
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
-from pi_worker import AGENT
 import test_lesson_navigation as navigation
-from test_learning_model_flow import tool
+from test_learning_model_flow import SOURCE, tool
 from research import ResearchTools, public_lookup
 
 
@@ -144,7 +142,7 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(read.call_args.args[0].full_url, "https://r.jina.ai/https://example.org/new")
 
 
-@unittest.skipUnless(shutil.which("node") and (AGENT.parent/"node_modules").exists(), "Pi unavailable")
+@unittest.skipUnless(SOURCE, "OpenMausBot runtime unavailable")
 class ResearchChat(unittest.TestCase):
     def setUp(self):
         self.case = navigation.LessonNavigation()
@@ -171,12 +169,15 @@ class ResearchChat(unittest.TestCase):
         m = c.saved()["rooms"]["home"]["messages"][-1]
         self.assertEqual(m["webSources"], [{"n": 1, "url": "https://example.org/posts", "title": "Example feed", "date": "2026-01-03"}])
         self.assertNotIn("A public excerpt", str(m))
-        self.assertEqual([r["label"] for r in m["timeline"] if r["kind"]=="tool"], ["搜索网页", "阅读来源"])
+        search, fetch = [r for r in m["timeline"] if r["kind"] == "tool"]
+        self.assertEqual((search["label"], search["subject"]), ("搜索网页", "Tibo posts"))
+        self.assertEqual((fetch["label"], fetch["subject"]), ("阅读来源", "Example feed"))
         self.assertNotIn("web_search_exa", str(c.provider.requests[0]["tools"]))
 
     @patch("research._read", return_value=GITHUB)
     def test_agent_can_choose_search_without_a_keyword_and_drops_private_context(self, read):
         c = self.case
+        engine = c.api._bots.worker.process
         q = "Which libraries implement public low rank adapters?"
         self.assertFalse(public_lookup(q))
         c.provider.extend(tool("load_skill", skill="search"), tool("search_github", query="low rank adapters"))
@@ -194,6 +195,8 @@ class ResearchChat(unittest.TestCase):
         self.assertEqual(item["usage"]["calls"], 3)
         self.assertEqual(item["tools"], ["load_skill:search","search_github"])
         self.assertNotIn("lessonStep", item)
+        self.assertIs(c.api._bots.worker.process, engine)
+        self.assertFalse(c.provider.errors or c.provider.moves)
         read.assert_called_once()
 
     @patch("research._read", return_value=GITHUB)
@@ -226,3 +229,4 @@ class ResearchChat(unittest.TestCase):
         available = [t["function"]["name"] for t in c.provider.requests[-1]["tools"]]
         self.assertNotIn("web_search_exa", available)
         self.assertIn("search_papers", available)
+        self.assertFalse(c.provider.errors or c.provider.moves)

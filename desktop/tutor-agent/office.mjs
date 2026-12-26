@@ -1,4 +1,4 @@
-// Bridge the upstream Office Skill and registered tools into a Pi turn.
+// Adapt the upstream Office Skill and tools to one staged workspace.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stat, unlink } from "node:fs/promises";
@@ -34,16 +34,6 @@ function fileName(name, suffix) {
         throw Error("请使用带正确扩展名的文件名，不要填写路径。");
     }
     return name;
-}
-
-export function officeToolSubject(tool, args) {
-    const field = Object.hasOwn(writers, tool) ? writers[tool] : readers.has(tool) ? "file_path" : null;
-    if (!field) return;
-    try {
-        return fileName(args?.[field], extensions[tool.split("_")[0]]);
-    } catch {
-        return;
-    }
 }
 
 export async function officeFor(input) {

@@ -6,20 +6,20 @@ function list(rows){
  }).join('')||'<span class="sub">暂无任务</span>'
 }
 function dashboard(ids){
- let today=S.plan.filter(t=>t.start.startsWith(S.today))
- return `<div class="spread"><h2>学习日程</h2><span class="tag">${S.today.slice(5)}</span></div><div class="card tone"><small>今日待学</small><h2>${today.reduce((m,t)=>m+t.minutes,0)} 分钟　·　${today.length} 项</h2>${btn('安排全科时间','draft()','Plus','p')}</div><div class="card"><div class="spread"><b>今天</b>${btn('全部','agenda()','ChevronRight','pill')}</div>${list(today.slice(0,4))}</div>${receiptPanel()}${reviewSummary(ids)}<div class="card"><b>考试与节点</b>${ids.filter(i=>!S.rooms[i].archive).map(i=>{let r=S.rooms[i];return `<button onclick="selectRoom('${i}').then(course)">${esc(r.name)} · ${r.exam?r.exam.replace('T',' '):'设置考试'}</button>`}).join('')||'<small>添加课程后，在这里查看第一轮复习节点与考试日期。</small>'}</div>${S.history.length?btn('调整记录','historyView()','History'):''}`
+ const today=S.plan.filter(t=>t.start.startsWith(S.today))
+ const count=today.length?today.length+' 项已安排 · '+today.reduce((m,t)=>m+t.minutes,0)+' 分钟':'今天没有已确认的安排'
+ const milestones=ids.filter(i=>i!=='home'&&!S.rooms[i].archive&&(S.rooms[i].exam||S.rooms[i].due)).map(i=>{
+  const room=S.rooms[i]
+  return `<button onclick="selectRoom('${i}').then(course)">${esc(room.name)} · ${esc(room.exam?room.exam.replace('T',' '):room.due)}</button>`
+ }).join('')
+ return `<div class="card tone"><b>今天</b><small>${count}</small>${btn('推荐下一步','askMentor()','Target','p')}</div>
+ ${today.length?`<div class="card">${list(today.slice(0,4))}</div>`:''}${S.plan.length?btn('查看学习安排','agenda()','Clock3'):''}
+ ${receiptPanel()}${reviewSummary(ids)}${milestones?`<div class="card"><b>学习节点</b>${milestones}</div>`:''}
+ ${S.history.length?btn('调整记录','historyView()','History'):''}`
 }
-function gap(p){return Object.entries(p.gaps).map(([i,m])=>`<div class="note">${esc(S.rooms[i].name)} · ${m} 分钟无法在节点或 90 天内排入</div>`).join('')}
+function gap(p){return Object.entries(p.gaps).map(([i,m])=>`<div class="note">${esc(S.rooms[i].name)} · 还有 ${m} 分钟待安排</div>`).join('')}
 function review(){compareProposal()}
-function draft(){
- if(Object.keys(S.rooms).length==1)return enroll()
- if(productionLearning()&&!Object.values(S.rooms).some(r=>!r.archive&&r.outline?.mode==='wiki')){
-  return dialog('安排时间','<p>完成至少一门课的 AI 备课后，就可以安排课表。</p>')
- }
- let x=S.settings
- dialog('安排全科时间',`<p>只填写可用的时间段，所有学科共用。已过去的时段不再使用。临时指定今天的分钟数可从当前空闲时刻重新计算。</p><div class="grid">${field('每天从','start',x.start,'time')}${field('可用分钟','minutes',x.minutes,'number')}</div>${field('仅今天可用分钟（可留空）','today','','number')}<label>指定日期替换每日空档，每行一条<textarea id="exceptions" placeholder="2027-01-02 20:00 30">${esc(x.exceptions)}</textarea></label><small>日期、开始时间、分钟数用空格分开。0 分钟代表休息日。确认前原课表保持不变。</small>${btn('生成待确认方案',"run('draft',{start:$('start').value,minutes:+$('minutes').value,today:$('today').value===''?null:+$('today').value,exceptions:$('exceptions').value}).then(review)",'ListChecks','p')}`)
-}
-function course(){if(k=='home')return;dialog(c.name+' · 学习节点',outlineEntry(true)+field('考试时间（可留空）','exam',c.exam,'datetime-local')+field('首轮完成日期','due',c.due,'date')+field('考试范围与学习目标（供 Dot 讲解参考）','scope',c.scope) +`<label><input type="checkbox" id="combine" ${c.combine?'checked':''}> 合并排课中跨讲重复的纯文字页</label><small>仅合并正文、目标与任务一致的 PPTX 页面。不会代替勾选完成，也不会合并复测。</small><b>纳入排课的材料</b>`+c.ids.filter(i=>S.docs[i]).map(i=>'<label><input type="checkbox" name="scopeDoc" value="'+i+'" '+((c.excluded||[]).includes(i)?'':'checked')+'>'+esc(S.docs[i].name)+'</label>').join('')+'<small>保存会使待确认的旧方案失效，已确认安排保持不变。</small>'+btn('确认保存',"saveCourse(false)",'Check','p')+btn('保存并查看课程本体',"saveCourse(true)",'BookMarked'))}
+function course(){if(k=='home')return;dialog(c.name+' · 学习节点',outlineEntry(true)+field('考试时间（可留空）','exam',c.exam,'datetime-local')+field('首轮完成日期','due',c.due,'date')+field('考试范围与学习目标（供 Dot 讲解参考）','scope',c.scope) +`<label><input type="checkbox" id="combine" ${c.combine?'checked':''}> 合并排课中跨讲重复的纯文字页</label><small>仅合并正文、目标与任务一致的 PPTX 页面。不会代替勾选完成，也不会合并复测。</small><b>纳入排课的材料</b>`+c.ids.filter(i=>S.docs[i]).map(i=>'<label><input type="checkbox" name="scopeDoc" value="'+i+'" '+((c.excluded||[]).includes(i)?'':'checked')+'>'+esc(S.docs[i].name)+'</label>').join('')+'<small>保存会使待确认的旧方案失效，已确认安排保持不变。</small>'+btn('确认保存',"saveCourse(false)",'Check','p')+btn('保存并查看学习地图',"saveCourse(true)",'Waypoints'))}
 async function saveCourse(open){
  const preview=$('previewMap')?.checked
  await run('course',{exam:$('exam').value,due:$('due').value,scope:$('scope').value,combine:$('combine').checked,excluded:Array.from(document.querySelectorAll('[name=scopeDoc]:not(:checked)'),x=>x.value)})
@@ -89,29 +89,31 @@ function prefs(){
 function enroll(append=false,files=[],linkedDoc=''){
  if(busy||pending)return
  batch=[]
+ const firstImport=!append&&!S.sample&&Object.keys(S.rooms).length===1
  const used=new Set(Object.values(S.rooms).flatMap(r=>r.ids))
  const available=Object.keys(S.docs).filter(id=>!used.has(id))
- const identity=append?'':`<label>课程名称<input id="subject" maxlength="40" placeholder="根据文件名自动填写" oninput="quickSummary()"></label>
-  <label>Dot 称呼（选填）<input id="teacherName" maxlength="12" placeholder="默认使用「课程名 Dot」"></label>
+ const exam=field('考试时间（选填）','quickExam',append?c.exam||'':'','datetime-local')
+ const identity=append?'':`<label>主题名称<input id="subject" maxlength="40" placeholder="根据文件名自动填写" oninput="quickSummary()"></label>
+  <label>Dot 称呼（选填）<input id="teacherName" maxlength="12" placeholder="默认使用「主题名 Dot」"></label>
   ${avatarPicker(1+(Object.keys(S.rooms).length-1)%4)}`
  const existing=available.length?`<div class="quickExisting"><b>关联已有材料</b>${available.map(i=>`<label><input type="checkbox" name="existing" value="${esc(i)}" onchange="addFiles([])" ${i===linkedDoc?'checked':''}> ${esc(S.docs[i].name)}</label>`).join('')}</div>`:''
- dialog(append?'追加到 '+c.name:'上传课件',`<div id="quickImport">
+ dialog(append?'追加到 '+c.name:'导入学习材料',`<div id="quickImport">
   <label class="quickDrop" for="file" ondragover="event.preventDefault()" ondrop="event.preventDefault();addFiles(event.dataTransfer.files)">
-   ${ico('FolderOpen',25)}<b>拖入课件，或点击选择</b><small>同一门课可多选 PDF、PPTX，单份 ≤ 100 MB</small>
-   <input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)" aria-label="选择课件">
+   ${ico('FolderOpen',25)}<b>拖入材料，或点击选择</b><small>同一主题可多选 PDF、PPTX，单份 ≤ 100 MB</small>
+   <input type="file" id="file" multiple accept=".pptx,.pdf" onchange="addFiles(this.files)" aria-label="选择学习材料">
   </label>
   <div id="queue" aria-live="polite"></div>
-  <details id="uploadGoal">
+  <details id="uploadGoal"${firstImport?' open':''}>
    <summary>这次想学到哪？<span id="uploadGoalSummary" class="cut"></span></summary>
    ${goalFields('goal','custom')}
   </details>
-  ${field('考试时间（选填）','quickExam',append?c.exam||'':'','datetime-local')}
+  ${firstImport?'':exam}
   <details id="quickMore"><summary>更多选项<span id="quickSummary" class="cut"></span></summary>
-   <div class="quickOptions">${existing}${identity}</div>
+   <div class="quickOptions">${firstImport?exam:''}${existing}${identity}</div>
   </details>
   <div class="quickActions">
    <div class="quickRoute"><small id="quickNotice" aria-live="polite"></small><button class="pill" id="quickModel" onclick="modelSettings()" hidden>模型设置</button></div>
-   <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">上传并制定学习计划</button>
+   <button class="p" id="quickSubmit" onclick="upload(${append})" aria-describedby="quickNotice">${firstImport?'开始整理材料':'上传并制定学习计划'}</button>
   </div>
   <div id="quickProgress" hidden tabindex="-1">
    <div role="status" aria-atomic="true"><b id="uploadStatus"></b><span class="cut" id="uploadName"></span><small id="uploadNext"></small></div>

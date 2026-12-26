@@ -28,7 +28,7 @@ from sample_course import deck
 from walkthrough import tiny_pdf
 
 
-SOURCE = os.getenv("MENTOR_OMB_SOURCE")
+SOURCE = baseline.SOURCE
 OUTPUT = Path(os.environ.get("MENTOR_PILOT_OUTPUT") or mkdtemp(prefix="mentor-pilot-tests-"))
 NOW = datetime(2028, 1, 4, 18)
 
@@ -45,14 +45,9 @@ def tool_call(expected, **args):
 
 def request_lesson(body):
     packet = baseline.lesson(body)
-    if packet:
-        return packet
-    for row in body["messages"]:
-        content = row.get("content")
-        if row["role"] == "user" and isinstance(content, str) and "MENTOR_RUN=" in content:
-            index = content.index('\n{"本轮任务":')
-            return json.JSONDecoder().raw_decode(content[index + 1:])[0]["本轮任务"]
-    raise AssertionError("没有收到学习上下文")
+    if not packet:
+        raise AssertionError("没有收到学习上下文")
+    return packet
 
 
 def find_courses(obj, depth=0):
@@ -78,8 +73,8 @@ class PilotFlow(unittest.TestCase):
     context = baseline.LearningModelFlow.context
     set_intent = baseline.LearningModelFlow.set_intent
 
-    def setup_profile(self, engine):
-        self.engine = engine
+    def setup_profile(self, *, review=True):
+        self.review_enabled = review
         self.profile_dir = Path(self.enterContext(TemporaryDirectory(prefix="mentor-pilot-course-")))
         self.enterContext(patch.object(app, "ModelSettings", partial(ModelSettings, environ={"DSKEY": "pilot-fixture-key"})))
         self.enterContext(patch("app.infer", side_effect=lambda _connection, payload: respond(payload)))
@@ -87,11 +82,12 @@ class PilotFlow(unittest.TestCase):
         self.addCleanup(self.provider.close)
         self.reopen()
 
-    def reopen(self, engine=None, now=NOW):
+    def reopen(self, now=NOW):
         if hasattr(self, "api"):
             self.api._bots.close()
-        engine = engine or self.engine
-        self.api = Desktop(self.profile_dir, openmaus_source=SOURCE if engine == "maus" else None, learning_review=engine != "base")
+        self.api = Desktop(self.profile_dir, learning_review=self.review_enabled)
+        if SOURCE:
+            self.api._bots.worker.source = Path(SOURCE).resolve()
         self.api._school.simulated_time = now
         self.api._connection = replace(self.api._connection, endpoint=self.provider.endpoint)
         self.addCleanup(self.api._bots.close)
@@ -175,8 +171,8 @@ class PilotFlow(unittest.TestCase):
     def review_messages(self):
         return [m for m in self.room("home")["messages"] if m.get("studyReview")]
 
-    def test_base_and_pilot_keep_original_approval_rule(self):
-        self.setup_profile("base")
+    def test_course_plan_requires_approval(self):
+        self.setup_profile(review=False)
         paper = self.ingest("研究笔记.pdf", tiny_pdf(), "overview")
         self.enroll("研究笔记", paper)
         plan = self.call("get")
@@ -187,8 +183,9 @@ class PilotFlow(unittest.TestCase):
         self.assertNotIn("learningReview",self.saved())
         self.assertFalse(self.provider.errors or self.provider.moves)
 
-    def test_pi_review_uses_same_education_contract(self):
-        self.setup_profile("pi")
+    @unittest.skipUnless(SOURCE, "OpenMausBot runtime unavailable")
+    def test_review_uses_same_education_contract(self):
+        self.setup_profile()
         doc = self.ingest("概率练习.pptx", deck(baseline.CONDITION_SLIDES))
         course = self.enroll("概率论", doc)
         self.grade(course, "wrong")
@@ -199,7 +196,7 @@ class PilotFlow(unittest.TestCase):
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_standard_profile_keeps_data_and_streams_on_openmausbot(self):
-        self.setup_profile("base")
+        self.setup_profile(review=False)
         doc = self.ingest("条件概率.pptx", deck(baseline.CONDITION_SLIDES))
         course = self.enroll("概率论", doc)
         confirmed = self.call("approve", id=self.call("get")["proposal"]["id"])
@@ -208,12 +205,12 @@ class PilotFlow(unittest.TestCase):
         protected_key = key_file.read_bytes()
         self.api._bots.close()
 
-        with patch("desktop.HOME", self.profile_dir), patch("maus_worker.installed_source", return_value=SOURCE):
+        with patch("desktop.HOME", self.profile_dir), patch("desktop.installed_source", return_value=SOURCE):
             self.api = Desktop(self.profile_dir)
         self.addCleanup(self.api._bots.close)
         self.api._school.simulated_time = NOW
         self.api._connection = replace(self.api._connection, endpoint=self.provider.endpoint)
-        self.assertIsInstance(self.api._bots.learning_runtime, OpenMausWorker)
+        self.assertIsInstance(self.api._bots.worker, OpenMausWorker)
         self.assertTrue(self.api._school.review)
         self.assertEqual(self.room(course)["ids"], [doc["id"]])
         self.assertEqual(self.call("get")["version"], confirmed["version"])
@@ -261,7 +258,7 @@ class PilotFlow(unittest.TestCase):
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_distinguishes_start_from_attached_page(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         doc = self.ingest("课件.pptx", deck(baseline.CONDITION_SLIDES))
         course = self.enroll("概率", doc)
         self.call("approve", id=self.call("get")["proposal"]["id"])
@@ -280,7 +277,7 @@ class PilotFlow(unittest.TestCase):
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_learning_loop(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         output = OUTPUT / "learning-loop"
         output.mkdir(parents=True, exist_ok=True)
         stages = {}
@@ -288,7 +285,7 @@ class PilotFlow(unittest.TestCase):
         doc = self.ingest("推断与分母.pptx", deck(baseline.CONDITION_SLIDES))
         probability = self.enroll("条件与推断",doc,exam="2028-01-05T18:12",wrong_order=True)
         stages["class_and_preparation_seconds"] = round(monotonic() - cold_start, 3)
-        runtime = self.api._bots.learning_runtime
+        runtime = self.api._bots.worker
         prob_bot = runtime.bot_by_room[probability]
         self.assertEqual(prob_bot, runtime.bot_by_room[probability])
         self.assertIsNone(runtime._request("GET", f"/api/threads/{runtime.thread_by_room[probability]}/messages", allowed=(404,)))
@@ -362,7 +359,7 @@ class PilotFlow(unittest.TestCase):
         restored = self.ask(evaluation, baseline.QUESTION, compare)
         self.assertIn(baseline.INTRO_REPLY, restored["messages"][-1]["text"])
         stages["review_history"] = self.saved()["learningReview"]["history"]
-        # Restore the old engine against the synthetic candidate profile.
+        # Reopen the synthetic profile with a fresh runtime.
         latest = self.call("get",probability)
         before_log = self.room(probability)["proof"]
         before_messages = self.room(probability)["messages"]
@@ -372,7 +369,7 @@ class PilotFlow(unittest.TestCase):
                 if row.get("role")=="tool":
                     inputs.append(row.get("tool_call_id"))
         child = runtime.process
-        self.reopen("base", NOW + timedelta(minutes=47))
+        self.reopen(NOW + timedelta(minutes=47))
         self.assertIsNotNone(child.poll())
         self.assertEqual(self.call("get",probability)["version"],latest["version"])
         self.assertEqual(self.call("get",probability)["plan"],latest["plan"])
@@ -380,15 +377,15 @@ class PilotFlow(unittest.TestCase):
         self.assertEqual(self.room(probability)["messages"],before_messages)
         self.assertEqual(self.room(reading)["position"],reader_anchor)
         self.assertFalse(self.provider.errors or self.provider.moves)
-        stages["rollback"] = {"pid_exited":True, "proof_count":len(before_log), "plan_version":latest["version"]}
+        stages["reopen"] = {"pid_exited":True, "proof_count":len(before_log), "plan_version":latest["version"]}
         stages["tool_call_ids"] = list(dict.fromkeys(ident for ident in inputs if ident))
         (output/"report.json").write_text(json.dumps(stages,ensure_ascii=False,indent=2),encoding="utf8")
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_handoff_and_review_claim_correction(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         course=self.enroll("概率推断",self.ingest("条件与分组.pptx",deck(baseline.CONDITION_SLIDES)))
-        runtime=self.api._bots.learning_runtime
+        runtime=self.api._bots.worker
         dot=runtime.bot_by_room[course]
         self.provider.extend(tool_call("ask_subject",course=course,reason="续学"),"我请课程 Dot 接着帮你学习。")
         self.call("chat",text="请这个课程 Dot 跟进。")
@@ -433,12 +430,12 @@ class PilotFlow(unittest.TestCase):
         actual=request_lesson(self.provider.requests[-1])["学习依据"]
         self.assertEqual(actual["active_claims"],[])
         self.assertEqual(actual["learner_corrections"][0]["text"],"我只是在对比两种分母。")
-        self.assertEqual(self.api._bots.learning_runtime.bot_by_room[course],dot)
+        self.assertEqual(self.api._bots.worker.bot_by_room[course],dot)
         self.assertFalse(self.provider.errors or self.provider.moves)
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_time_and_resume_recovery(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         a=self.enroll("条件概率",self.ingest("条件概率.pptx",deck(baseline.CONDITION_SLIDES)))
         b=self.enroll("另一门课",self.ingest("评测.pptx",deck(baseline.EVALUATION_SLIDES)))
         def dates(soon):
@@ -471,8 +468,8 @@ class PilotFlow(unittest.TestCase):
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_parallel_streams(self):
-        self.setup_profile("maus")
-        runtime = self.api._bots.learning_runtime
+        self.setup_profile()
+        runtime = self.api._bots.worker
         proceeds = Event()
         entered = Event()
         first = Event()
@@ -516,7 +513,7 @@ class PilotFlow(unittest.TestCase):
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_isolation_and_recovery(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         before=len(self.provider.requests)
         for hour in range(25):
             self.api._school.simulated_time=NOW+timedelta(hours=hour)
@@ -526,7 +523,7 @@ class PilotFlow(unittest.TestCase):
         doc=self.ingest("条件概率.pptx",deck(baseline.CONDITION_SLIDES))
         a=self.enroll("条件概率",doc)
         b=self.enroll("分类评测",self.ingest("查准率.pptx",deck(baseline.EVALUATION_SLIDES)))
-        runtime=self.api._bots.learning_runtime
+        runtime=self.api._bots.worker
         bots={key:runtime.bot_by_room[key] for key in (a,b)}
         self.assertNotEqual(bots[a],bots[b])
         dup=self.api.desk("enroll",dict(k=a,name="条件概率",ids=[doc["id"]],quick=True,cloud=True,
@@ -557,7 +554,7 @@ class PilotFlow(unittest.TestCase):
         self.call("chat",a,text="请阅读本课材料，说明它的核心目的。")
         self.assertEqual(self.saved()["rooms"][a]["bot"]["note"],"本课下次先复习条件对应的一组样本。")
         self.assertFalse(self.saved()["rooms"][b]["bot"].get("note"))
-        self.assertEqual(self.api._bots.learning_runtime.bot_by_room[a],bots[a])
+        self.assertEqual(self.api._bots.worker.bot_by_room[a],bots[a])
 
         def stream(stage):
             turn=uuid4().hex
@@ -591,12 +588,12 @@ class PilotFlow(unittest.TestCase):
         self.assertNotIn(a,self.saved()["learningReview"]["pending"])
         reply=self.ask(b,"继续讲分类评测。")
         self.assertTrue(reply["messages"][-1].get("botReply"))
-        self.assertEqual(self.api._bots.learning_runtime.bot_by_room[b],bots[b])
+        self.assertEqual(self.api._bots.worker.bot_by_room[b],bots[b])
         self.assertFalse(self.provider.errors or self.provider.moves)
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
     def test_candidate_review_on_a_different_topic(self):
-        self.setup_profile("maus")
+        self.setup_profile()
         start=NOW+timedelta(days=3,hours=-5)
         self.api._school.simulated_time=start
         doc=self.ingest("样本方差.pptx",deck([
@@ -617,31 +614,29 @@ class PilotFlow(unittest.TestCase):
         self.assertFalse(self.provider.errors or self.provider.moves)
 
     @unittest.skipUnless(SOURCE, "需要固定 OpenMausBot 源码和依赖")
-    def test_compare_three_warm_learning_turns(self):
-        self.setup_profile("maus")
+    def test_three_warm_learning_turns(self):
+        self.setup_profile()
         context={
             "session":"study-comparison", "prompt":"按工具依据解释当前概念。",
             "lesson":{"材料":"已知条件决定样本空间。"},
             "history":[], "actions":{}, "skills":{},
             "supplement":{"knowledge_network":{"概念":"条件概率","先修":["样本空间"]}},
         }
-        reports={}
-        for name,worker in (("pi",self.api._bots.worker),("openmausbot",self.api._bots.learning_runtime)):
-            rounds=[]
-            for index in range(4):
-                self.provider.extend(tool_call("read_study_context",section="knowledge_network"),"先确认哪些样本满足条件。")
-                start=monotonic()
-                first=[]
-                def delta(text, replace):
-                    if text and not first:
-                        first.append(monotonic()-start)
-                result=worker.ask(self.api._connection,context,delta=delta)
-                self.assertEqual(result["reply"],"先确认哪些样本满足条件。")
-                self.assertEqual(result["calls"],2)
-                self.assertTrue(first)
-                rounds.append({"startup":"cold" if index==0 else "warm","first_seconds":round(first[0],3),
-                               "total_seconds":round(monotonic()-start,3),"requests":result["calls"]})
-            reports[name]=rounds
+        worker = self.api._bots.worker
+        rounds=[]
+        for index in range(4):
+            self.provider.extend(tool_call("read_study_context",section="knowledge_network"),"先确认哪些样本满足条件。")
+            start=monotonic()
+            first=[]
+            def delta(text, replace):
+                if text and not first:
+                    first.append(monotonic()-start)
+            result=worker.ask(self.api._connection,context,delta=delta)
+            self.assertEqual(result["reply"],"先确认哪些样本满足条件。")
+            self.assertEqual(result["calls"],2)
+            self.assertTrue(first)
+            rounds.append({"startup":"cold" if index==0 else "warm","first_seconds":round(first[0],3),
+                           "total_seconds":round(monotonic()-start,3),"requests":result["calls"]})
         OUTPUT.mkdir(parents=True,exist_ok=True)
-        (OUTPUT/"timings.json").write_text(json.dumps(reports,indent=2),encoding="utf8")
+        (OUTPUT/"timings.json").write_text(json.dumps({"openmausbot": rounds}, indent=2),encoding="utf8")
         self.assertFalse(self.provider.errors or self.provider.moves)

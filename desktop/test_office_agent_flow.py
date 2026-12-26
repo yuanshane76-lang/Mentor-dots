@@ -1,10 +1,9 @@
-"""Normal desktop chat with the real Pi and installed Office Skill, using loopback SSE."""
+"""Desktop chat with OpenMausBot and the installed Office Skill, using loopback SSE."""
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep
@@ -16,14 +15,14 @@ import app
 from bot_manager import TurnActivity
 from desktop import Desktop
 from model_settings import ModelSettings
-from pi_worker import AGENT
+from office_tools import WORKER
 from sample_course import deck
-from test_learning_model_flow import FixtureProvider, SplitReply, lesson, tool
+from test_learning_model_flow import FixtureProvider, SOURCE, SplitReply, lesson, tool
 
 
 DECK_NAME = "认识 Mentor-dots.pptx"
 TITLE = "用一份课件开启学习"
-HAS_OFFICE = (AGENT.parent / "node_modules/@huiliyi37/dsh-office").is_dir()
+HAS_OFFICE = (WORKER.parent / "node_modules/@huiliyi37/dsh-office").is_dir()
 
 
 class ToolActivityTest(unittest.TestCase):
@@ -66,7 +65,7 @@ class ToolActivityTest(unittest.TestCase):
         self.assertEqual((row["status"], row["subject"], row["summary"]), ("failed", "课件.pptx", "未找到文件"))
 
 
-@unittest.skipUnless(shutil.which("node") and HAS_OFFICE, "Pi Office runtime unavailable")
+@unittest.skipUnless(SOURCE and HAS_OFFICE, "OpenMausBot or Office runtime unavailable")
 class OfficeAgentFlow(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(TemporaryDirectory(prefix="mentor-office-check-")))
@@ -80,6 +79,7 @@ class OfficeAgentFlow(unittest.TestCase):
         if hasattr(self, "api"):
             self.api._bots.close()
         self.api = Desktop(self.home)
+        self.api._bots.worker.source = Path(SOURCE).resolve()
         self.api._connection = replace(self.api._connection, endpoint=self.provider.endpoint)
         self.addCleanup(self.api._bots.close)
 
@@ -106,12 +106,12 @@ class OfficeAgentFlow(unittest.TestCase):
                 request = self.provider.requests[-1]
                 if provider == "deepseek":
                     self.assertEqual(request["thinking"], {"type":"enabled"})
-                    self.assertFalse(any(row["role"] == "assistant" for row in request["messages"]))
-                    self.assertEqual(lesson(request)["近期对话"][0]["question"], "你能做什么？")
                 else:
                     self.assertIs(request["enable_thinking"], True)
-                    self.assertTrue(any(row["role"] == "assistant" and "解释课件" in row["content"]
-                                        for row in request["messages"]))
+                self.assertFalse(any(row["role"] == "assistant" for row in request["messages"]))
+                previous = lesson(request)["近期对话"][0]
+                self.assertEqual(previous["question"], "你能做什么？")
+                self.assertIn("解释课件", previous["reply"])
         self.assert_requests_complete()
 
     def test_provider_visible_thinking_streams_and_reopens_without_becoming_chat_history(self):
@@ -152,6 +152,10 @@ class OfficeAgentFlow(unittest.TestCase):
         self.assert_requests_complete()
 
     def test_creates_and_persists_upstream_office_artifacts(self):
+        self.provider.extend("可以整理课程内容，交付演示文稿和复习材料。")
+        self.chat("你能做什么？")
+        engine = self.api._bots.worker.process
+
         def verify_readback(body):
             result = body["messages"][-1]["content"]
             self.assertIn(TITLE, str(result))
@@ -178,6 +182,8 @@ class OfficeAgentFlow(unittest.TestCase):
         self.assertEqual(reply["timeline"][0]["steps"], ["整理产品的功能", "制作并检查演示文稿"])
         self.assertEqual(len(reply["timeline"]), 9, reply)
         self.assertTrue(all(row["status"] == "done" for row in reply["timeline"]), reply)
+        self.assertIs(self.api._bots.worker.process, engine)
+        self.assertNotIn("pptx_create", [row["function"]["name"] for row in self.provider.requests[1]["tools"]])
         files = {row["name"]: row["id"] for row in reply["artifacts"]}
         self.assertEqual(len(files), 4)
         self.open()
@@ -232,15 +238,17 @@ class OfficeAgentFlow(unittest.TestCase):
         prompt = "请制作演示文稿"
         self.call("scratch", text=prompt, revision=0)
         release = Event()
+        sent = Event()
         self.provider.extend(tool("load_skill", skill="dsh-office"),
                              tool("pptx_create", destination_path=DECK_NAME,
                                   slides=[{"type":"title", "title":TITLE}]),
-                             SplitReply("正在检查排版。", "全部完成。", release))
+                             SplitReply("正在检查排版。", "全部完成。", release, first_chunk_sent=sent))
         turn = "4"*32
         with ThreadPoolExecutor(max_workers=1) as pool:
             task = pool.submit(self.call, "chat", text=prompt, clientTurn=turn)
             try:
-                until = monotonic() + 10
+                self.assertTrue(sent.wait(35), self.provider.errors)
+                until = monotonic() + 6
                 while monotonic() < until:
                     view = self.call("teacherActivity", clientTurn=turn)
                     if view.get("text") == "正在检查排版。":

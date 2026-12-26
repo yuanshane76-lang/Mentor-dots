@@ -15,6 +15,7 @@ import tutor_agent as bots
 import lesson_memory
 import syllabus
 import study_route
+import course_path
 import preparation
 import wiki_append
 from learning_model import LearningModel
@@ -24,8 +25,13 @@ import learning_review
 from availability import parse as parse_message
 from research import may_search, public_lookup
 
-MENTOR_INTRO = "我是 Mentor。导入一门课的 PDF 或 PPTX，就会有一个 Dot 陪你学这门课。告诉我各科考试日期和你的空档，我可以帮你安排复习。"
+MENTOR_INTRO = "导入学习材料，或先告诉 Mentor 你想学什么。"
 LEGACY_INTRO = "我是你的班主任。先把一门课的 PPT 交给我，我会请学科老师接手。告诉我考试日期和每天的空档，我们一起定下第一张课表。"
+LEGACY_INTROS = {
+    LEGACY_INTRO,
+    "我是 Mentor，你的学习管理助手。我帮你跟进目标、记住进度，也可以根据你现在有的时间，推荐下一步先做什么。导入材料后，Dot 会陪你理解和练习。",
+    "我是 Mentor。导入一门课的 PDF 或 PPTX，就会有一个 Dot 陪你学这门课。告诉我各科考试日期和你的空档，我可以帮你安排复习。",
+}
 
 def token():
     return uuid.uuid4().hex
@@ -182,7 +188,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         # Never silently trade an achievable deadline for a different sequence.
         if plan==alternative["plan"] or any(v>alternative["gaps"].get(k,0) for k,v in gaps.items()):
             s["proposal"]=alternative
-            say(s["rooms"]["home"],"没有找到能兼顾各科截止时间的更好顺序。已保留草案，可以增加空档或缩小范围。",action="review")
+            say(s["rooms"]["home"],"已保留上份建议。要腾出更多时间，可以缩小这次的学习范围。",action="review")
             return alternative
     reasons=[]
     if plan:
@@ -206,9 +212,9 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
     if any(report["promoted"] for report in team["reports"]):
         reasons.append("已按课件或已确认课程本体中的先修关系调整学习顺序。")
     if team["mode"]=="review":
-        reasons.append("各科核对过截止时间，提前复测不会增加任何一科的缺口。")
+        reasons.append("按现有截止日期，可以提前做复测。")
     elif team["mode"]=="protected":
-        reasons.append("如果所有复测都提前，会挤掉其他安排。已保留原有优先级。")
+        reasons.append("临近截止的学习任务优先，复测随后安排。")
     old={t["uid"]:t for t in live(s,docs,now)}
     moved=[t for t in plan if t['uid'] in old and old[t['uid']]['start']!=t['start']]
     def when(t):return t['start'][5:].replace('T',' ')
@@ -216,7 +222,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
         reasons.append(f"{s['rooms'][t['k']]['name']}《{t['title']}》从 {when(old[t['uid']])} 移至 {when(t)}。")
     if len(moved)>2:reasons.append(f"其余 {len(moved)-2} 处变动见对比。")
     if slots and any(row.split()[0]==clock(now)[:10] for row in opts["exceptions"].splitlines() if row.strip()):
-        reasons.append("本次草案按你刚给的今日空档排课，暂时替代原有例外时段。")
+        reasons.append("这份建议采用你刚给的今日时段。")
     if slots:reasons.append("今日时段 " + "、".join(f"{x} 起 {m} 分钟" for x,m in slots))
     p=dict(id=token(),basis=fingerprint(s,docs),at=clock(now),opts=opts,today=today,
            plan=plan,gaps=gaps,team=team,reverse=reverse,source=source,slots=list(slots),explanation="\n".join(reasons))
@@ -227,7 +233,7 @@ def propose(s,docs,now,opts,today=None,reverse=False,slots=(),source="home",alte
     if announce:
         say(s["rooms"]["home"],("今天按 "+str(today)+" 分钟试排。" if today is not None else "")+
         ("上份草案仍可恢复。" if "previous" in p else "")+
-        ("有 "+str(sum(gaps.values()))+" 分钟未排入，请检查截止时间和空档。" if gaps else "请核对课表，确认后才会生效。"),action="review")
+        ("还有 "+str(sum(gaps.values()))+" 分钟待安排。" if gaps else "可以查看建议，确认后更新日程。"),action="review")
     return p
 
 def conversation(s,docs,now,k,text,load,wiki=None):
@@ -273,8 +279,8 @@ def conversation(s,docs,now,k,text,load,wiki=None):
         else:k="home"
     elif k=="home":
         ts=live(s,docs,now)
-        say(c,("下一项是「"+ts[0]["title"]+"」。" if ts else "还没有待学的已排任务。")+
-            "可以告诉我「今晚只有半小时」，或打开排课方案设置每天空档。",action="draft" if len(s["rooms"])>1 else "create")
+        say(c,("下一项是「"+ts[0]["title"]+"」。" if ts else "可以从现有材料接着学，或者导入一份新材料。"),
+            action="agenda" if ts else "create")
     else:
         tutor.handle(c,docs,load,current_page(c,docs),"chat",{"text":text},now)
     return k
@@ -487,17 +493,17 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for,learning=None,plan_gaps=Non
     if "start_practice" in effects:
         tutor.handle(c,docs,pages,ref,"quiz",{},now)
     decision=agent.get("availability",{})
-    schedule=decision.get("kind")=="plan"
+    has_budget=decision.get("kind")=="plan"
     can_plan = not agent.get("requireAI") or any(
         not room["archive"] and room.get("outline",{}).get("mode")=="wiki" for room in s["rooms"].values())
-    if home and can_plan and decision.get("kind")!="clarify" and ("propose_plan" in effects or schedule) and len(s["rooms"])>1:
-        minutes=decision["minutes"] if schedule else effects["propose_plan"]["minutes"]
+    if home and can_plan and "propose_plan" in effects and len(s["rooms"])>1:
+        minutes=decision["minutes"] if has_budget else effects["propose_plan"]["minutes"]
         propose(s,docs,now,s["settings"],None if minutes==-1 else minutes,
                 slots=decision.get("slots",()),wiki=graph_for,ai_only=agent.get("requireAI",False),
                 learning_gaps=plan_gaps() if plan_gaps else None)
         action="review"
-    if not home and not job and ("contact_homeroom" in effects or schedule):
-        reason=effects.get("contact_homeroom",{}).get("reason","调整学习时间")
+    if not home and not job and "contact_homeroom" in effects:
+        reason=effects["contact_homeroom"]["reason"]
         queue_bot(s,k,"home",reason,now,minutes=decision.get("minutes"),slots=decision.get("slots",[]))
     if "ask_subject" in effects:
         request=effects["ask_subject"]
@@ -509,10 +515,27 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for,learning=None,plan_gaps=Non
                 and not agent.get("graded") and studying)
     presentation=effects.get("present_lesson")
     topic=""
+    point=None
+    wiki=False
     if lesson:
         topic,body=bots.split_lesson_reply(reply)
         reply=body or reply
-        topic=topic or (presentation or {}).get("topic","")
+        topic=topic or (presentation or {}).get("topic","") or agent.get("revisit_topic","")
+        graph=graph_for(k,c)
+        wiki=bool(graph and graph.get("mode")=="wiki")
+        if wiki and not agent.get("cited_page"):
+            point=agent.get("focus_topic")
+            requested=agent.get("requested_topic")
+            if not point and requested and course_path.discussion_point(graph,agent,None,topic,reply)==requested:
+                position=c["learning"]["position"] or {}
+                at=(ref["doc"],ref["page"],ref["line"])
+                same=at==(position.get("doc"),position.get("page"),position.get("i"))
+                if not same or position.get("topic")!=requested:
+                    tutor.set_position(c,ref,ref["line"],pages(ref["doc"])[ref["page"]-1][ref["line"]],
+                                       topic=requested,scaffold=position.get("scaffold",0) if same else 0)
+                point=requested
+            if point:
+                topic=topic or agent.get("display_topic","")
     history=memory.setdefault("history",[])
     # A button without a message, an automatic start and a background event
     # all have replies, but none of them is a sentence spoken by the learner.
@@ -527,16 +550,18 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for,learning=None,plan_gaps=Non
         history[-1]["officeWork"] = True
     if topic:
         history[-1]["topic"]=topic
-    if lesson:
+    if lesson and not agent.get("cited_page"):
         history[-1]["anchor"]=bots.lesson_anchor(c,ref,docs)
+    if point:
+        history[-1]["point"]=point
     if agent.get("related_sources"):
         history[-1]["learningSources"]=agent["related_sources"]
     del history[:-6]
     reason=""
     if agent["op"]=="quiz":
         reason="自编练习 · 在下方作答，讨论不计入独立通过"
-    if "contact_homeroom" in effects or (schedule and not home):
-        reason="已请 Mentor 协调 · 课表未改动"
+    if "contact_homeroom" in effects:
+        reason="已请 Mentor 跟进"
     if "ask_subject" in effects:
         course = effects["ask_subject"]["course"]
         reason="已请 "+display_name(s["rooms"][course],course)+" 跟进"
@@ -558,6 +583,8 @@ def respond(s,k,c,docs,now,agent,ref,pages,graph_for,learning=None,plan_gaps=Non
                 c["messages"][-1]["lessonNextPage"]=agent["lessonNextPage"]
     message=c["messages"][-1]
     message["botReply"]=True
+    if wiki:
+        message["lessonPoint"]=point
     if agent.get("officeWork"):
         message["officeWork"]=True
     if agent.get("timeline"):
@@ -657,16 +684,48 @@ class School:
         with closing(sqlite3.connect(self.lib.db)) as db:
             return json.loads(db.execute("SELECT pages FROM docs WHERE id=?",(key,)).fetchone()[0])
 
-    def _opening(self, key, room, rows, docs, graph_for):
+    def _study_graph(self, graph, room, docs):
+        if not graph or graph.get("mode")!="wiki":
+            return graph
+        path=course_path.units(graph)
+        if not path:
+            sources=((docs[i],apply_pages(self.pages(i),i,graph)) for i in room["ids"] if i in docs)
+            path=course_path.derive(graph,sources)
+        return dict(graph,studyPath=path)
+
+    def _opening(self, key, room, rows, docs, graph_for, now, *, finished=False):
         """Resolve the exact teaching anchor once per plan entry, never per UI poll."""
         from lesson_steps import preview
 
         prep=room.get("preparation")
         if (not prep or prep["phase"]=="running" or ((self.ai_only or prep.get("requireAI")) and prep["phase"]!="ready")
-                or room["archive"] or room["quiz"]
+                or finished or room["archive"] or room["quiz"]
                 or (room["learning"].get("position") or {}).get("line")):
             self._openings.pop(key,None)
             return
+        if room.get("outline",{}).get("mode")=="wiki":
+            stamp=("wiki",prep["id"],room["outline"]["revision"],room.get("learningIntentRevision"),
+                   tuple((i,docs[i]["version"],docs[i]["paused"]) for i in room["ids"] if i in docs),
+                   tuple(room.get("excluded",())),len(room["proof"]),len(room["messages"]))
+            cached=self._openings.get(key)
+            if cached and cached[0]==stamp:
+                return dict(cached[1]) if cached[1] else None
+            graph=self._study_graph(graph_for(key,room),room,docs)
+            if not graph:
+                return
+            network=study_route.network(graph,room,docs,now)
+            upcoming=network["next"] if not network["focus"] else None
+            if not upcoming:
+                self._openings[key]=(stamp,None)
+                return
+            ref=upcoming["ref"]
+            node=next(n for n in graph["nodes"] if n["id"]==upcoming["id"])
+            task=next((t for t in docs[ref["doc"]]["tasks"] if t["uid"]==ref["uid"]),None)
+            start=dict(doc=ref["doc"],page=ref["page"],i=ref["line"],line=ref["quote"],
+                       uid=ref["uid"],topic=node["id"],title=node["label"],goal=node.get("goal",""),
+                       question=node.get("goal","") or node["label"],minutes=task["minutes"] if task else 0)
+            self._openings[key]=(stamp,start)
+            return dict(start)
         excluded=room.get("excluded",[])
         row=next((r for r in rows if r["k"]==key and r["doc"] not in excluded),None)
         if row is None and not (self.ai_only or prep.get("requireAI")):
@@ -734,9 +793,10 @@ class School:
             mentor = rooms["home"]
             if mentor["name"] == "班主任":
                 mentor["name"] = "学习计划"
-                for message in mentor["messages"]:
-                    if not message["mine"] and message["action"] == "create" and message["text"] == LEGACY_INTRO:
-                        message["text"] = MENTOR_INTRO
+            for message in mentor["messages"]:
+                if (not message.get("mine") and message.get("action") == "create"
+                        and (message.get("text") == MENTOR_INTRO or message.get("text") in LEGACY_INTROS)):
+                    message.update(text=MENTOR_INTRO,welcome=True)
 
             def discard_preparation(course, room):
                 db.execute("DELETE FROM preparation_checkpoints WHERE course=?", (course,))
@@ -832,6 +892,8 @@ class School:
                         return None
             def course_pages(doc):
                 pages=self.pages(doc)
+                if k!="home" and doc in c["ids"]:
+                    return apply_pages(pages,doc,graph_for(k,c) or {})
                 for owner,room in rooms.items():
                     if doc in room["ids"] and room.get("outline",{}).get("mode")=="wiki":
                         graph=graph_for(owner,room)
@@ -839,12 +901,24 @@ class School:
                         break
                 return pages
 
-            def model_view(*, outgoing=True, ref=None, question="", graph=None, intent_override=None):
+            def study_view(graph):
+                return study_route.network(graph,c,docs,now,course_pages,
+                                           finished=learning.intent_record(k)[3])
+
+            def lesson_page():
+                focused=study_route.focus(graph_for(k,c),c,docs) if k!="home" else None
+                return focused["ref"] if focused else current_page(c,docs)
+
+            def model_view(*, outgoing=True, ref=None, question="", graph=None, intent_override=None, focus_node=None):
+                graph=graph if graph is not None else graph_for(k,c)
                 if ref is None:
-                    ref = current_page(c,docs)
-                return learning.context(k,c,docs,graph if graph is not None else graph_for(k,c),
+                    focused=study_route.focus(graph,c,docs)
+                    ref=focused["ref"] if focused else current_page(c,docs)
+                    if focused:
+                        focus_node=focused["id"]
+                return learning.context(k,c,docs,graph,
                                         rooms=rooms,ref=ref,question=question,outgoing=outgoing,now=now,
-                                        intent_override=intent_override)
+                                        intent_override=intent_override,focus_node=focus_node)
 
             def plan_gaps(outgoing=False):
                 choices=[(key,room) for key,room in rooms.items() if key!="home" and not room["archive"] and room["ids"]]
@@ -858,6 +932,8 @@ class School:
                         continue
                     if anchor is not None and entry.get("anchor") != anchor:
                         continue
+                    if anchor is not None and entry.get("point") and entry["point"]!=agent.get("previous_topic"):
+                        continue
                     sources=entry.get("learningSources",[])
                     if all(learning.cross_course and active_source(rooms.get(course),docs,doc,page)
                            and learning.authorization(course,[doc])
@@ -865,20 +941,68 @@ class School:
                         record = {field:entry[field] for field in ("question","reply","topic","trigger") if field in entry}
                         yield record
 
+            def teach_focus(target, direction):
+                ref=target["ref"]
+                rows=course_pages(ref["doc"])
+                pos=c["learning"]["position"] or {}
+                same=(pos.get("doc"),pos.get("page"),pos.get("i"))==(ref["doc"],ref["page"],ref["line"])
+                if not same:
+                    c["learning"]["position"]=dict(**tutor.ref_of(ref),i=ref["line"])
+                if direction in ("example","locate","paused"):
+                    tutor.set_position(c,ref,ref["line"],rows[ref["page"]-1][ref["line"]],
+                                       topic=target["id"],scaffold=pos.get("scaffold",0) if same else 0)
+                else:
+                    tutor.teach(c,ref,rows,docs,now,"stuck" if direction=="stuck" else "anchor",topic=target["id"])
+                if agent:
+                    agent.update(lesson_direction=direction,focus_topic=target["id"],lesson_ref=ref,
+                                 within_topic=target.get("kind")=="step")
+
             def navigate(control, ref):
-                """Buttons and typed requests share one cursor transition, replayed at commit."""
+                """Buttons and typed requests replay the same teaching transition at commit."""
                 direction=control
                 if control=="continue":
+                    if tutor.UNDERSTOOD_PREFIX.match(agent["question"].strip()):
+                        acknowledge_understanding()
                     if learning.intent_record(k)[3]:
                         direction="paused"
                     elif not c["learning"]["position"]:
                         direction="start"
                 agent["lesson_direction"]=direction
-                if direction in bots.NAVIGATION:
+                if ref and (direction in bots.NAVIGATION or direction=="stuck"):
                     agent["previous_anchor"]=bots.lesson_anchor(c,ref,docs)
+                graph=graph_for(k,c)
+                if graph and graph.get("mode")=="wiki" and not c["quiz"]:
+                    if "nextPoint" in a:
+                        check(direction in ("continue","start"),"学习进度已更新，请重新打开学习地图。")
+                    focused=study_route.focus(graph,c,docs)
+                    if focused:
+                        agent["previous_topic"]=focused["id"]
+                    target=focused
+                    if direction in ("continue","start") or (direction=="stuck" and not target):
+                        target=study_view(self._study_graph(graph,c,docs))["next"]
+                        if "nextPoint" in a:
+                            expected=a["nextPoint"]
+                            check(isinstance(expected,dict) and target and c.get("outline",{}).get("revision")==expected.get("revision")
+                                  and target["id"]==expected.get("topic") and target["ref"]==expected.get("ref"),
+                                  "学习进度已更新，请重新打开学习地图。")
+                        if not target:
+                            say(c,"当前学习主线暂时没有下一点。可以打开地图选一个知识点回顾。")
+                            c["messages"][-1]["lessonEnd"]=True
+                            return
+                        if not focused and direction!="stuck":
+                            direction="start"
+                    if target:
+                        teach_focus(target,direction)
+                    return
                 if direction in ("continue","start","stuck","ask"):
                     tutor.teach(c,ref,course_pages(ref["doc"]),docs,now,
                                 "ask" if direction=="start" else direction)
+
+            def acknowledge_understanding():
+                l=c["learning"]
+                tutor.event(l,"understood",l["state"]["last_concept"] or "自报理解",now)
+                s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
+                    j["k"]==k and j["from"]==k and j["reason"]=="未解卡点")]
 
             def save_intent(mode, text="", revision=None, *, preset="", notify=True):
                 learning.set_intent(k,text,mode,revision,preset=preset)
@@ -1071,7 +1195,7 @@ class School:
                     agent["event"]["任务"]="核对这次困难是否已有进展，未解决时简短邀请学生试一个不同的例子。已解决则 NO_REPLY。"
                 if job.get("opening"):
                     rows=s["proposal"]["plan"] if s["proposal"] else live(s,docs,now)
-                    opening=self._opening(k,c,rows,docs,graph_for)
+                    opening=self._opening(k,c,rows,docs,graph_for,now,finished=learning.intent_record(k)[3])
                     if (not opening or opening.get("review") or opening.get("missing") or
                             job["opening"]!=c.get("preparation",{}).get("id")):
                         s["botInbox"].remove(job)
@@ -1098,11 +1222,14 @@ class School:
                         prepared("ready", generated=a["graph"])
                         proposal = s["proposal"] if s["proposal"] is not previous else None
                         rows = [task for task in (proposal or {}).get("plan",[]) if task["k"]==k]
-                        draft = dict(状态="课表草案待学生确认" if rows else "课程本体已就绪，当前可用时段内没有新任务",
-                                     本科任务数=len(rows), 本科学习分钟=sum(task["minutes"] for task in rows),
-                                     第一项=rows[0].get("topicTitle",rows[0]["title"]) if rows else "",
+                        graph = self._study_graph(graph_for(k,c),c,docs)
+                        next_point = study_view(graph)["next"]
+                        draft = dict(状态="学习路径已整理",
+                                     本主题任务数=len(rows), 预计学习分钟=sum(task["minutes"] for task in rows),
+                                     第一项=next_point["label"] if next_point else "",
+                                     学习主线=[unit["title"] for unit in course_path.units(graph)],
                                      目标缺口=learning_flow.mentor_report(
-                                         learning.gaps(k,c,docs,graph_for(k,c),rooms=rooms,now=now,outgoing=True)))
+                                         learning.gaps(k,c,docs,graph,rooms=rooms,now=now,outgoing=True)))
                         # The agent gets a preview. Persist only on final
                         # publication, through the same guarded transaction.
                         db.rollback()
@@ -1200,7 +1327,9 @@ class School:
                     discard_preparation(k, c)
                     s["proposal"]=None
                 else:graph=syllabus.read(db,k,c,docs,self.pages)
-                result=dict(graph=graph,network=study_route.network(graph,c,docs,now),revision=c["outline"]["revision"],archive=c["archive"],
+                graph=self._study_graph(graph,c,docs)
+                network=study_view(graph)
+                result=dict(graph=graph,network=network,revision=c["outline"]["revision"],archive=c["archive"],
                             files=[dict(id=i,name=docs[i]["name"],pages=docs[i]["count"],
                                 ocr=docs[i].get("ocrPages",[]),missing=docs[i].get("unreadablePages",[]),
                                 warnings=docs[i].get("parseWarnings",[]),paused=docs[i]["paused"],
@@ -1209,18 +1338,20 @@ class School:
                 check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前题，再讲解其他知识点。")
                 check(c.get("outline") and c["outline"]["revision"]==a.get("revision"),"课件已更新，请重新打开课程本体。")
                 doc,page,line=a["doc"],a["page"],a["line"]
-                check(doc in c["ids"] and doc in docs and not docs[doc]["paused"]
+                check(doc in c["ids"] and doc in docs and not docs[doc]["paused"] and doc not in c.get("excluded",())
                       and type(page)==int and type(line)==int,"课件不可用，请检查材料或恢复计划。")
                 index=syllabus.read(db,k,c,docs,self.pages)
                 node=next((n for n in index["nodes"] if n["id"]==a.get("topic",n["id"]) and any(
                     (r["doc"],r["page"],r["line"])==(doc,page,line) for r in n["refs"])),None)
-                check(node,"请从课程本体选择原文。")
-                pages=apply_pages(self.pages(doc),doc,index)
+                check(node and doc not in index.get("pendingDocs",()),"请从学习地图选择已整理的原文。")
                 match=next((t for t in docs[doc]["tasks"] if t["page"]==page and not t["done"]),None)
                 ref=dict(doc=doc,page=page,uid=match["uid"] if match else "")
-                c["learning"]["position"]=dict(**ref,i=line)
-                if agent:agent["lesson_direction"]="point"
-                tutor.teach(c,ref,pages,docs,now,"anchor")
+                if index.get("mode")=="wiki":
+                    teach_focus(dict(id=node["id"],ref=dict(ref,line=line)),"point")
+                else:
+                    c["learning"]["position"]=dict(**ref,i=line)
+                    if agent:agent.update(lesson_direction="point",focus_topic=node["id"])
+                    tutor.teach(c,ref,course_pages(doc),docs,now,"anchor")
                 if not agent and index.get("mode")=="wiki":
                     say(c,"课程 Wiki · "+node["label"]+"\n"+node["summary"]+"\n学习目标 · "+node["goal"],
                         reason=("本地原页" if node.get("local") else "AI 备课" if index.get("automatic") else "已确认的备课内容")+" · 请结合原页核对")
@@ -1234,7 +1365,7 @@ class School:
                 check(not due or not exam or due<=exam[:10],"第一轮不能晚于考试")
                 c["combine"]=a.get("combine",c.get("combine",False)) is True
                 c.update(exam=exam,due=due,scope=a["scope"][:180],excluded=[i for i in a.get("excluded",[]) if i in c["ids"]])
-                say(c,"已记录目标，现有课表未移动。",action="draft")
+                say(c,"学习目标已更新。可以按新目标继续。",action="draft")
             elif op in ("archive","mute"):
                 check(k!="home" or op!="archive","Mentor 会话不可归档")
                 c[op]=not c[op]
@@ -1346,11 +1477,11 @@ class School:
                     s["plan"]=p["plan"];s["version"]+=1
                     for field in ("start","minutes","exceptions"):s["settings"][field]=p["opts"][field]
                     for r in rooms.values():r.update(started="")
-                    say(rooms["home"],"新课表已经生效。各科将按你确认的时间跟进。")
+                    say(rooms["home"],"学习安排已更新。Mentor 会按你确认的时间提醒。")
                     receipts=faculty.acknowledge(rooms,old_plan,s["plan"],p["id"],s["version"],
                                                   clock(now),s["settings"]["enabled"],say)
                     s["coordination"]=dict(version=s["version"],root=p["id"],receipts=receipts)
-                elif op=="reject":say(rooms["home"],"保留原课表，不做调整。")
+                elif op=="reject":say(rooms["home"],"已保留原有学习安排。")
                 else:propose(s,docs,now,p["opts"],p["today"],not p["reverse"],p.get("slots",()),p.get("source","home"),p,
                              wiki=graph_for,ai_only=self.ai_only,learning_gaps=plan_gaps())
             elif op=="chat":
@@ -1372,6 +1503,8 @@ class School:
                         agent["cited_page"] = (doc, page)
                     match=next((t for t in tasks(c,docs) if t["doc"]==doc and t["page"]==page),None)
                     c["bookmark"]=dict(doc=doc,page=page,uid=match["uid"] if match else "")
+                    if agent:
+                        agent["lesson_ref"]=c["bookmark"]
                     say(c,f"《{docs[doc]['name']}》第 {page} 页\n{q}",True)
                 else:
                     say(c,q,True)
@@ -1426,24 +1559,30 @@ class School:
                             and re.fullmatch(r"(?:请)?(?:继续|接着)[。！!？?]*", q)):
                         agent["officeWork"]=True
                     if k!="home" and intent["kind"]!="plan" and not agent.get("officeWork"):
-                        ref=current_page(c,docs)
-                        if re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(tutor.STUCK,q):
-                            l=c["learning"]
-                            tutor.event(l,"understood",l["state"]["last_concept"] or "自报理解",now)
-                            s["botInbox"]=[j for j in s.get("botInbox",[]) if not (
-                                j["k"]==k and j["from"]==k and j["reason"]=="未解卡点")]
+                        ref=lesson_page()
+                        if control!="continue" and re.search("我懂了|我会了|明白了|已经理解",q) and not re.search(tutor.STUCK,q):
+                            acknowledge_understanding()
                         elif agent.get("cited_page"):
                             # An attached page takes precedence over a bare navigation command.
                             # Don't let the automatic lesson cursor skip to the next passage.
                             agent["lesson_direction"]="ask"
-                        elif ref and not a.get("attachments") and (control=="locate" or
+                        elif (ref or c.get("outline",{}).get("mode")=="wiki") and not a.get("attachments") and (control=="locate" or
                                 (not c["quiz"] and control in ("example","continue"))):
                             navigate(control,ref)
                         elif c["quiz"]:
                             agent["graded"]=True
                             tutor.handle(c,docs,course_pages,ref,"chat",{"text":q},now)
                         elif ref and (control=="hint" or agent["stuck"] or not c["learning"]["position"]) and not change:
-                            navigate("stuck" if agent["stuck"] else "ask",ref)
+                            if agent["stuck"] or control=="hint" or c.get("outline",{}).get("mode")!="wiki":
+                                navigate("stuck" if agent["stuck"] else "ask",ref)
+                        if (not control and not change and not c["quiz"] and not agent["stuck"]
+                                and not agent.get("clarification") and not a.get("attachments") and "readingPage" not in a):
+                            graph=graph_for(k,c)
+                            if graph and graph.get("mode")=="wiki" and (ident:=course_path.named_topic(graph,q)):
+                                focused=study_route.focus(graph,c,docs)
+                                target=focused["ref"] if focused and focused["id"]==ident else study_route.topic_ref(graph,c,docs,ident)
+                                if target:
+                                    agent.update(requested_topic=ident,lesson_ref=target)
             elif op=="answerAI":
                 say(c,a["reply"][:4500],reason=a.get("providerLabel","AI")+" · 依据已确认的课件摘录")
             elif op in ("select","visit","follow"):
@@ -1463,13 +1602,17 @@ class School:
             elif op=="startPrepared":
                 check(k!="home" and not c["archive"] and not c["quiz"],"请先完成或暂放当前练习。")
                 rows=s["proposal"]["plan"] if s["proposal"] else live(s,docs,now)
-                first=self._opening(k,c,rows,docs,graph_for)
+                first=self._opening(k,c,rows,docs,graph_for,now,finished=learning.intent_record(k)[3])
                 check(first and first["uid"]==a.get("uid") and
+                      ("topic" not in a or a["topic"]==first.get("topic")) and
                       ("job" not in a or a["job"]==c["preparation"]["id"]),
                       "已开始学习或课表有变动，请从当前进度继续。")
                 if first.get("review"):
                     tutor.handle(c,docs,course_pages,current_page(c,docs),"reviewPoint",
                                  dict(concept=first["concept"]),now)
+                elif first.get("topic"):
+                    ref=dict(doc=first["doc"],page=first["page"],uid=first["uid"],line=first["i"])
+                    teach_focus(dict(id=first["topic"],ref=ref),"start")
                 else:
                     ref=dict(doc=first["doc"],page=first.get("fromPage",first["page"]),uid=first["uid"])
                     c["learning"]["position"]=dict(**ref,i=first.get("fromIndex",0))
@@ -1479,7 +1622,7 @@ class School:
                 tutor.lab_result(c,a["ref"],a["row"],now)
             elif agent and op=="quiz":
                 check(k!="home","请选择一门课。")
-                ref=current_page(c,docs)
+                ref=lesson_page()
                 check(ref,"请先选择一页课件。")
                 lines,index=tutor.focus(c,ref,course_pages(ref["doc"]))
                 if agent["preview"] and (c["quiz"] or not lines):
@@ -1493,8 +1636,8 @@ class School:
                 tutor.handle(c,docs,course_pages,current_page(c,docs),"lesson",a,now)
             elif agent and op=="lesson":
                 check(k!="home","请选择一门课程。")
-                ref=current_page(c,docs)
-                check(ref,"请先选择一页课件。")
+                ref=lesson_page()
+                check(ref or c.get("outline",{}).get("mode")=="wiki","请先选择一页课件。")
                 if agent["question"]:
                     say(c,agent["question"],True)
                 control=tutor.question_intent(agent["question"] or "继续")
@@ -1505,7 +1648,7 @@ class School:
                 if op=="answer" and "inputRevision" in a:
                     item=c["learning"]["bank"].get(a.get("id"),{})
                     check(item.get("inputRev",0)==a["inputRevision"],"另一窗口已更新答案，请核对后再提交。")
-                tutor.handle(c,docs,course_pages,current_page(c,docs),op,a,now)
+                tutor.handle(c,docs,course_pages,lesson_page() if op=="quiz" else current_page(c,docs),op,a,now)
             else:check(op=="get","未知操作")
             if agent:
                 c.pop("_agentTeaching")
@@ -1515,12 +1658,20 @@ class School:
                     db.rollback()
                     return bots.LESSON_END if boundary else None
                 check(boundary==bool(agent.get("boundary")),"讲解位置有变化，请从当前进度重试。")
-                ref=agent.get("invitation") or current_page(c,docs)
+                exercise_ref=(c["learning"]["bank"].get(active) or {}).get("ref") if active else None
+                ref=agent.get("invitation") or agent.get("lesson_ref") or exercise_ref or lesson_page()
                 if agent["preview"]:
                     navigating=agent.get("lesson_direction") in bots.NAVIGATION
                     if recent:agent["feedback"]="\n".join(m["text"] for m in recent)[-1000:]
+                    graph=graph_for(k,c)
+                    focus_node=agent.get("focus_topic") or agent.get("requested_topic")
+                    if not focus_node and not agent.get("cited_page") and not agent.get("job") and not active and not c["quiz"]:
+                        focused=study_route.focus(graph,c,docs)
+                        if focused:
+                            focus_node=agent["current_topic"]=focused["id"]
                     if k!="home":
-                        view=model_view(ref=ref,question=agent["question"],intent_override=agent.get("intent_override"))
+                        view=model_view(ref=ref,question=agent["question"],graph=graph,
+                                        intent_override=agent.get("intent_override"),focus_node=focus_node)
                         agent["ontology"]=view.get("dependency_stamp")
                         if legacy_outline is not None:
                             # The preview rebuild is rolled back with the operation.
@@ -1528,7 +1679,7 @@ class School:
                             agent["ontology"]=learning.context(
                                 k,legacy_outline,docs,graph_for(k,legacy_outline),rooms=rooms,ref=ref,
                                 question=agent["question"],now=now,
-                                intent_override=agent.get("intent_override")).get("dependency_stamp")
+                                intent_override=agent.get("intent_override"),focus_node=focus_node).get("dependency_stamp")
                         agent["learning_context"]=learning_flow.outbound(view)
                         sources={name:source for name,source in view.get("refs", {}).items()
                                  if source.get("course", k)==k and source["kind"]=="observation"}
@@ -1549,7 +1700,9 @@ class School:
                         agent["mentor_gaps"]=bots.digest(agent["goal_gaps"])
                     agent["history"]=list(safe_history((c.get("bot") or {}).get("history",[])[-6:],
                                                        agent.get("previous_anchor")))
-                    context=bots.build(s,k,docs,now,course_pages,graph_for(k,c),ref,conversation_label(c,k),agent)
+                    if focus_node:
+                        graph=self._study_graph(graph,c,docs)
+                    context=bots.build(s,k,docs,now,course_pages,graph,ref,conversation_label(c,k),agent)
                     if "学习依据" not in context["lesson"]:
                         agent.pop("learning_context",None)
                     if op == "chat" and not navigating:
@@ -1626,7 +1779,7 @@ class School:
                     r["goalBrief"]={name:getattr(intent,name) for name in
                                     ("text","strategy","finish_condition","preset","finished","revision")}
                 if (prep := r.get("preparation")):
-                    r["opening"]=self._opening(key,r,rows,docs,graph_for)
+                    r["opening"]=self._opening(key,r,rows,docs,graph_for,now,finished=learning.intent_record(key)[3])
                     if prep.get("unverified") or preparation.legacy_coverage(prep):
                         legacy = preparation.legacy_coverage(prep)
                         graph = (graph_for(key, r) or {}) if legacy else {}
@@ -1635,6 +1788,11 @@ class School:
                         r["preparation"].pop("unverified", None)
                         if legacy:
                             r["preparation"]["reason"] = "" if affected else "有部分内容未纳入课程本体。原课件仍可打开。"
+                    if prep["phase"] == "ready" and prep.get("summary"):
+                        summary = preparation.learning_summary(
+                            prep["summary"], has_coverage=bool(r["preparation"].get("coverage")))
+                        if summary != prep["summary"]:
+                            r["preparation"] = dict(r["preparation"], summary=summary)
                 if r["quiz"]:
                     item=r["learning"]["bank"][r["quiz"]["id"]]
                     r["answerInput"]=dict(text=item.get("inputText",""),revision=item.get("inputRev",0))

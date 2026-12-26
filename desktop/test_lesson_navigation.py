@@ -1,11 +1,10 @@
-"""Replay the chat controls against the real Pi bridge and an isolated SQLite profile."""
+"""Replay the chat controls against OpenMausBot and an isolated SQLite profile."""
 from base64 import b64encode
 from contextlib import closing
 from dataclasses import replace
 from functools import partial
 import json
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
@@ -15,9 +14,9 @@ from unittest.mock import patch
 import app
 from desktop import Desktop
 from model_settings import ModelSettings
-from pi_worker import AGENT
 from sample_course import deck
-from test_learning_model_flow import FixtureProvider, NOW, lesson, tool
+from test_learning_model_flow import FixtureProvider, NOW, SOURCE, lesson, tool
+from test_office_agent_flow import HAS_OFFICE
 from walkthrough import tiny_pdf
 
 
@@ -37,7 +36,7 @@ def lesson_buttons():
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
 
 
-@unittest.skipUnless(shutil.which("node") and (AGENT.parent/"node_modules").is_dir(), "Pi runtime unavailable")
+@unittest.skipUnless(SOURCE, "OpenMausBot runtime unavailable")
 class LessonNavigation(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(TemporaryDirectory(prefix="mentor-navigation-")))
@@ -59,6 +58,7 @@ class LessonNavigation(unittest.TestCase):
         if hasattr(self, "api"):
             self.api._bots.close()
         self.api = Desktop(self.home)
+        self.api._bots.worker.source = Path(SOURCE).resolve()
         self.api._school.simulated_time = NOW
         self.api._connection = replace(self.api._connection, endpoint=self.provider.endpoint)
         self.addCleanup(self.api._bots.close)
@@ -183,7 +183,7 @@ class LessonNavigation(unittest.TestCase):
         self.assertEqual(after["rooms"][self.k], before["rooms"][self.k])
         self.assertEqual(after.get("botInbox"), before.get("botInbox"))
 
-    @unittest.skipUnless((AGENT.parent/"node_modules/@huiliyi37/dsh-office").is_dir(), "dsh-office unavailable")
+    @unittest.skipUnless(HAS_OFFICE, "dsh-office unavailable")
     def test_continue_after_word_stays_with_the_file_until_explicit_lesson_request(self):
         self.provider.extend(tool("load_skill", skill="dsh-office"),
                              tool("docx_create", destination_path="笔记.docx", title="课堂",

@@ -109,7 +109,7 @@ class Continuity(unittest.TestCase):
         f.call("approve",id=p["id"])
         r=f.call("chat",k=f.a,text="今天只能20:00到20:30学习")
         p=r["proposal"]
-        self.assertIn("替代",p["explanation"])
+        self.assertIn("今日时段 20:00 起 30 分钟",p["explanation"])
         self.assertEqual(r["plan"][0]["start"],"2027-01-04T19:00")
         self.assertEqual(p["plan"][0]["start"],"2027-01-04T20:00")
         f.call("approve",id=p["id"])

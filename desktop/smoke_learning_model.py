@@ -311,7 +311,7 @@ def exercise(api, directory, report, teacher):
         select(paper)
         portrait(paper, "#folioLearning .learningClaim")
         report["layouts"]["mini"] = js(watch_layout)
-        # Forget from the other window while Pi still holds the previous context.
+        # Forget from the other window while the agent still holds the previous context.
         assert REPAIR in js("$('folioLearning').innerText")
         for label in ("已由你更正", "已撤回"):
             js("""{

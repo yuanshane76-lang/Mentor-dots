@@ -56,7 +56,7 @@
 |---|---|---|
 | 上传、备课、教材发布 | [preparation.py](../desktop/preparation.py)、[preparation_agent.py](../desktop/preparation_agent.py)、[task_tools.py](../desktop/task_tools.py) | 工具目前经任务私有管道调用。保留批次检查点、出处校验与一次发布，补齐跨进程连接和授权 |
 | 画像、目标、证据 | [store.py](../desktop/learning_model/store.py)、[policy.py](../desktop/learning_model/policy.py)、[context.py](../desktop/learning_model/context.py)、[mapping.py](../desktop/learning_model/mapping.py) | 复用 `sync_course`、`checked_observation`、`context`、`gaps`、`propose_claim` 和 `correct_claim`。无适用评分规则时保持待验证 |
-| 会话与交接 | [bot_manager.py](../desktop/bot_manager.py)、[lesson.mjs](../desktop/tutor-agent/lesson.mjs)、[tutor_agent.py](../desktop/tutor_agent.py) | 同会话串行、跨科隔离、即时回显、停止、流式工具状态。保留现有 Pi 路径供对照 |
+| 会话与交接 | [bot_manager.py](../desktop/bot_manager.py)、[试验时的 Pi 桥接](https://github.com/yuanshane76-lang/Mentor-dots/blob/36834cb89b8eebb0e561313a30b77c597b59f66d/desktop/tutor-agent/lesson.mjs)、[tutor_agent.py](../desktop/tutor_agent.py) | 同会话串行、跨科隔离、即时回显、停止、流式工具状态。试验保留 Pi 路径供对照 |
 | 提醒与课表 | [school.py](../desktop/school.py)、[faculty.py](../desktop/faculty.py)、[desktop.py](../desktop/desktop.py) | 复用 `dispatch`、`queue_bot`、`respond` 和 `coordinate`。保留提醒预算、有效性检查、课表确认和回执 |
 
 上游按完整提交固定。若需换版本，记录原版本的可复现问题、候选版本差异和重跑结果。

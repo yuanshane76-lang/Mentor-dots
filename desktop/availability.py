@@ -155,7 +155,7 @@ _OTHER = re.compile(
     r"你(?:今天|今晚)?(?:有空|有时间|有\d|有半)|有人问我|邻居|闺蜜|(?<!其)[他她]|小[王李张明红]|大伙|大家|我们班"
 )
 _PLAN = re.compile(
-    r"排课|(?:列|做|给|定|做份|排).{0,10}(?:学习计划|学习安排|复习计划|时间表)|分配.{0,5}时间|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)课表|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
+    r"排课|(?:列|做|给|定|做份|排).{0,10}(?:学习计划|学习安排|复习计划|时间表)|分配.{0,5}时间|排今天|排今晚|想排|给我排|帮忙排|重排|重新排|(?:更新|调整|改)(?:课表|(?:今天|今晚)?的?(?:学习)?日程)|排进|排上|排时间|排学习|排复习|排计划|帮我[排安规]|"
     r"排[1个下好为到]|列个计划|调课|规划[下1]|分配时间|(?:今天|今晚)安排|按.{1,8}排|制订计划|制定计划|做个计划|调整计划"
 )
 _AVAILABLE = re.compile(
@@ -340,10 +340,13 @@ def _edit(q, prev, current, total, windows):
 
 
 def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
-    """Return kind, minutes, day, slots, prompt and handoff, never altering the input."""
+    """Read the learner's time and distinguish it from a request to change an arrangement."""
     q = _normalize(text)
     day = now.date().isoformat()
     current = now.hour * 60 + now.minute
+    prior_today = previous if previous and previous.get("day") == day else {}
+    continues_request = prior_today.get("kind") == "clarify" and prior_today.get("requested")
+    planning = False
     # A resolved question at the start of a message is not a request for a hint.
     unresolved = [p for p in re.split("[,。;!?]",q)
                   if not re.search("懂了|已经会|明白了|不用讲|不必讲|不需要讲|别讲|我会了",p)]
@@ -351,8 +354,10 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
                   for p in unresolved)
 
     def result(kind="none", minutes=None, slots=None, prompt=""):
-        return dict(kind=kind, minutes=minutes, day=day, slots=slots or [],
-                    prompt=prompt, handoff=handoff)
+        packet = dict(kind=kind, minutes=minutes, day=day, slots=slots or [], prompt=prompt, handoff=handoff)
+        if kind in ("plan", "clarify"):
+            packet["requested"] = bool(planning or continues_request)
+        return packet
 
     def ask(prompt=_CHECK, pending=None):
         response = result("clarify", prompt=prompt)
@@ -381,7 +386,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
             and not _PLAN.search(q) and not re.search(r"1共|全天|可用时间|总共|只能学|剩余时间",q)):
         return result()
     # Distinguish the semantic role of a number before combining mentions.
-    prior_kind=(previous or {}).get("kind") if (previous or {}).get("day")==day else None
+    prior_kind=prior_today.get("kind")
     if re.search(r"翻译|译成|英语怎么|英文怎么|句英文|这个单词|单词.{0,4}意思|英文里|外语怎么|这句[话子]|这段话|怎么说|哪种|哪个更|哪个好|哪样更|哪个方法",q):
         return result()
     if (not _PLAN.search(q) and
@@ -430,7 +435,7 @@ def parse(text: str, now: datetime, previous: dict | None = None) -> dict:
     if not q or re.search(r"[-−]\d+(?:分钟|小时)", q):
         return result()
 
-    prev = previous or {}
+    prev = prior_today
     if prev.get("day") != day or prev.get("kind") not in ("plan", "clarify"):
         prev = {}
     invited = prev.get("kind") == "clarify"

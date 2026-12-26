@@ -42,12 +42,15 @@ kbd{font:12px var(--font);letter-spacing:.1px;color:#808184}
 .me>:last-child{margin-left:auto;color:#787a7b}
 .me .pic{width:31px;height:31px;border-radius:50%;background:#222;overflow:hidden}
 #chat{min-width:0;flex:1;display:flex;flex-direction:column;position:relative;container-type:inline-size}
-header{min-height:74px;display:flex;align-items:center;padding:0 24px 0 27px;gap:6px}
-.name{gap:9px;padding:4px 8px 4px 4px;border-radius:12px}
+#top{min-height:74px;display:flex;align-items:center;padding:0 24px 0 27px;gap:6px}
+.name{gap:9px;padding:4px 8px 4px 4px;border-radius:12px;min-width:0}
 .name>svg:last-child{color:#808185;margin-left:-5px}
-.name strong{font-size:16px} .name span{color:#707275;font-size:14px}
+.name strong{font-size:16px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name span{color:#707275;font-size:14px;white-space:nowrap}
 .spacer{flex:1}
 .plain{font-size:13.5px;padding:7px 10px;color:#53575b}
+#courseMapEntry{flex:none;white-space:nowrap;min-height:34px;padding:6px 10px;background:#eaf4ee;color:#1c583d;font-weight:600;gap:6px}
+#courseMapEntry:hover:enabled{background:#deeee4;color:#154b33}
 .vline{width:1px;height:15px;background:#dedfe0;margin:0 3px}
 #stream{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1;overscroll-behavior:contain;scrollbar-gutter:stable both-edges}
 .content{width:min(var(--width),calc(100% - 2 * var(--gutter)));margin:auto}
@@ -140,7 +143,7 @@ dialog .avatars{display:flex;gap:8px;flex-wrap:wrap}
 #show{display:none}
 .fold #show{display:inline-flex}
 @media(max-width:1180px){#drawer{position:absolute;top:0;right:0;height:100%;width:min(365px,94vw);box-shadow:-8px 0 40px #0001}#app.panel #veil{display:block}}
-@media(max-width:940px){.brand{padding:0 10px 0 16px}.brand .logo{font-size:20px}:root{--gutter:24px}aside{width:267px}.person{gap:9px;padding:10px 10px 10px 6px}.person .face{width:43px;height:43px}.pname{gap:6px}header{padding:0 14px}}
+@media(max-width:940px){.brand{padding:0 10px 0 16px}.brand .logo{font-size:20px}:root{--gutter:24px}aside{width:267px}.person{gap:9px;padding:10px 10px 10px 6px}.person .face{width:43px;height:43px}.pname{gap:6px}#top{padding:0 14px}}
 @media(max-width:760px){
 #app:not(.mobile) aside{display:none}#app.mobile aside{display:flex;position:absolute;inset:0 auto 0 0;width:min(318px,90vw);box-shadow:7px 0 30px #0001}
 #show{display:inline-flex}
@@ -149,27 +152,27 @@ dialog .avatars{display:flex;gap:8px;flex-wrap:wrap}
 #veil{position:fixed;inset:0;border-radius:0;background:#0d101527;z-index:2}
 #app.panel #veil{z-index:4}
 @container(max-width:610px){
-header{gap:1px;padding:0 10px;min-height:62px}
+#top{gap:1px;padding:0 10px;min-height:62px}
 #messages{font-size:15px;gap:22px;padding:15px 0 23px}
 .msg{gap:8px}.msg>.face{height:31px;width:31px;margin-top:-1px}
 .sheet{padding:10px 12px 14px}.pair{gap:9px}.plot{padding:11px 4px 10px}
 #messages.content{width:calc(100% - 30px)}
 .content{width:calc(100% - 30px)}
 .name{gap:6px}.name strong{font-size:15px}
-header .plain span,header .vline{display:none}
+#top .plain span,#top .vline{display:none}
 .source{gap:18px}.source button:last-child{flex:none}
 }
 @container(max-width:465px){
 .msg>.face{display:none}
 .name span{font-size:12px}.name>svg:first-child{height:31px;width:31px}
-header button.plain{padding:5px}
+#top button.plain{padding:5px}
 .name{padding:2px 5px}
 .compose{border-radius:20px}
 .sheet{border-radius:15px}.source .link{font-size:12.5px}
 .line{gap:6px;flex-wrap:wrap}
 }
 @container(max-width:360px){.name span{display:none}}
-@media(max-height:740px){.brand,header{height:60px;min-height:60px}.person{padding-block:8px}.navbox{padding-block:3px}.nav{height:37px}.me{height:50px}.search{margin-bottom:10px}footer{padding:5px 0 16px}#messages{padding:12px 0 19px;gap:18px}.plot svg{max-width:185px}.pair{margin:9px 0}.plot{padding:8px}.sheet{padding-block:11px}.compose{padding-top:10px}#tools{margin-top:3px}}
+@media(max-height:740px){.brand,#top{height:60px;min-height:60px}.person{padding-block:8px}.navbox{padding-block:3px}.nav{height:37px}.me{height:50px}.search{margin-bottom:10px}footer{padding:5px 0 16px}#messages{padding:12px 0 19px;gap:18px}.plot svg{max-width:185px}.pair{margin:9px 0}.plot{padding:8px}.sheet{padding-block:11px}.compose{padding-top:10px}#tools{margin-top:3px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 @media(hover:hover){
@@ -308,10 +311,21 @@ summary{cursor:pointer;font-size:13px;color:#64666b;padding:8px}
 .outline:hover:enabled,.flat:hover:enabled{background:#f5f5f6}
 .p:disabled,.outline:disabled{opacity:.55}
 .quick .p,.hero .p{border-radius:24px}
-.hero{width:min(100%,574px);align-self:center;padding:26px 26px 24px;margin-top:5px}
-.hero h2{font-size:19px;margin-bottom:5px}
-.hero p{font-size:14px;color:#64676b}
-.lineup{display:flex;gap:8px;margin-bottom:20px}
+.hero{width:min(100%,630px);align-self:center;padding:clamp(16px,4cqw,28px);margin-top:5px;line-height:1.55}
+.welcome.dragging{border-color:#6c91d6;background:#f6f9ff}
+.welcomeLead{display:flex;align-items:center;gap:14px}
+.welcomeLead h2{font-size:clamp(19px,4.7cqw,24px);line-height:1.35;margin-bottom:4px}
+.welcomeLead p,.welcome small{font-size:13px;color:#575e65}
+.welcome small{display:block}
+.welcomeSteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0;padding:0;list-style:none}
+.welcomeSteps li{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:9px;background:#f5f7fa;border-radius:10px;font-size:13px}
+.welcomeSteps li>span{display:grid;place-items:center;flex:none;width:21px;height:21px;border-radius:50%;background:#e6edf8;color:#344c71;font-size:12px;font-weight:600}
+.welcomeSteps small{font-size:12px;margin-top:2px}
+.welcomeStart{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.welcomeStart .link{margin:0}
+.welcomeGoal{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;border-top:1px solid var(--line);margin-top:17px;padding-top:13px;font-size:14px}
+.welcomeGoal .outline{white-space:nowrap}
+.welcomeGoal small{margin-top:3px}
 #messages>.sheet:not(.hero){margin-left:50px;width:min(574px,calc(100% - 50px));margin-top:-7px}
 .sheet .when{white-space:nowrap}
 .sheet>small{color:var(--mute);font-size:13px}
@@ -355,9 +369,16 @@ progress::-webkit-progress-value{background:#447dea;border-radius:4px}
 .tutorQ input{width:100%}
 @container(max-width:465px){
  #messages>.sheet:not(.hero){margin-left:0;width:100%}
- .tutorQ,.hero{padding:14px}
+ .tutorQ{padding:14px}
+ .welcomeLead{gap:9px}
+ .welcomeLead>.face{width:37px;height:37px}
+ .welcomeSteps{margin:12px 0;gap:5px}
+ .welcomeSteps li{gap:5px;padding:7px 5px}
+ .welcomeSteps li>span{width:16px;height:16px;font-size:11px}
+ .welcomeSteps small{display:none}
+ .welcomeGoal{margin-top:12px;padding-top:10px}
+ .welcomeGoal .outline{padding:7px 8px;font-size:12px}
  #modeStatus{display:none}
- .lineup{gap:4px}
  .tutorQ .minor{gap:5px}
 }
 @container(max-width:390px){.name span{display:none}}

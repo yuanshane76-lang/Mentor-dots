@@ -91,10 +91,10 @@ function learningPanel(){
 }
 function reviewSummary(ids){
  let rows=ids.filter(i=>!S.rooms[i].archive&&S.rooms[i].reviews.length)
- return rows.length?`<div class="card"><b>待复测 · ${rows.reduce((n,i)=>n+S.rooms[i].reviews.length*5,0)} 分钟</b>${rows.map(i=>btn(S.rooms[i].name+' · '+S.rooms[i].reviews.length+' 项',"selectRoom('"+i+"').then(mastery)")).join('')}<small>每项预留 5 分钟，排入课表前请确认。</small></div>`:''
+ return rows.length?`<div class="card"><b>待复测 · 约 ${rows.reduce((n,i)=>n+S.rooms[i].reviews.length*5,0)} 分钟</b>${rows.map(i=>btn(S.rooms[i].name+' · '+S.rooms[i].reviews.length+' 项',"selectRoom('"+i+"').then(mastery)")).join('')}</div>`:''
 }
 function agenda(){
- dialog('已确认课表 · v'+S.version,S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page,uid:t.uid}))).join('')||'暂时没有待学任务。')
+ dialog('已确认的学习安排',S.plan.map(t=>list([t])+(t.review?opBtn('开始复测','reviewPoint',{k:t.k,concept:t.concept}):opBtn('开始学习','visit',{k:t.k,doc:t.doc,page:t.page,uid:t.uid}))).join('')||'暂时没有已安排的学习任务。')
 }
 function lessonOnline(){return !!S?.teachers}
 function lessonButton(label,operation,args,style='pill'){

@@ -1,11 +1,9 @@
 {
-  "name": "mentor-dots-tutor",
+  "name": "mentor-dots-tools",
   "private": true,
   "type": "module",
   "dependencies": {
     "@huiliyi37/dsh-office": "0.2.8",
-    "@mariozechner/pi-agent-core": "0.73.1",
-    "@mariozechner/pi-ai": "0.73.1",
     "katex": "0.16.25"
   },
   "overrides": {

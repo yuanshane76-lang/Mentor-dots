@@ -107,10 +107,18 @@ class LearningModel(Store):
     def intent(self, course, room, material, override=None):
         return _intent(self,course,room,material,override)
 
-    def _target(self, course, room, docs, graph, ref, intent, focus, question):
+    def _target(self, course, room, docs, graph, ref, intent, focus, question, focus_node=None):
+        selected = next((node for node in graph.get("nodes", ()) if node["id"]==focus_node),None) if focus_node else None
+        if selected and active_source(room,docs,ref.get("doc"),ref.get("page")) and any(
+                (source["doc"],source["page"])==(ref["doc"],ref["page"])
+                for source in node_sources(selected,room.get("ids", ()))):
+            graph = dict(graph,nodes=[selected])
+            focus, question = selected["label"], ""
+        else:
+            selected = None
         support = _node_context(graph)
         active_revision = room.get("outline", {}).get("revision")
-        explicit = next((match for field in (question, focus, intent.text)
+        explicit = next((match for field in (question, focus, "" if selected else intent.text)
                          if (match := _one(candidates(field, support)))), "")
         possible = [match for match in _focus_sources(graph, room, ref, explicit)
                     if active_source(room, docs, match[3]["doc"], match[3]["page"])]
@@ -124,7 +132,7 @@ class LearningModel(Store):
                 return CAPABILITIES[choice], source
         # Explicit cross-subject questions can use a known teaching relation when
         # the material is anchored. A revoked or ambiguous match stays local.
-        if explicit and not possible and active_source(room, docs, ref.get("doc"), ref.get("page")):
+        if not selected and explicit and not possible and active_source(room, docs, ref.get("doc"), ref.get("page")):
             return CAPABILITIES[explicit], ref
         return self._local_target(course, room, docs, graph, ref, intent, focus, question)
 
@@ -207,14 +215,14 @@ class LearningModel(Store):
         return visible[:8] if outgoing else visible, signatures, corrections[:4]
 
     def context(self, course, room, docs, graph=None, *, rooms=None, focus="", question="", ref=None,
-                outgoing=True, authorized=None, now=None, intent_override=None):
+                outgoing=True, authorized=None, now=None, intent_override=None, focus_node=None):
         """Depend on the current goal, actual attempts, and directly relevant skills."""
         rooms = (rooms or {}) | {course: room}
         graph = graph or {}
         ref = ref or {}
         material = docs.get(ref.get("doc")) or next((docs[i] for i in room.get("ids", ()) if i in docs), {})
         intent = self.intent(course, room, material, intent_override)
-        cap, source = self._target(course, room, docs, graph, ref, intent, focus, question)
+        cap, source = self._target(course, room, docs, graph, ref, intent, focus, question, focus_node)
         cap_id = cap.id if cap else ""
         allowed = self._allowed(rooms, docs, course, outgoing, authorized)
         local = [row for row in self.db.execute(_LOCAL, (allowed, course, cap_id, cap_id))
@@ -257,7 +265,8 @@ class LearningModel(Store):
                       active_claims=claims if outgoing else [c for c in claims if c["state"] == "active"],
                       learner_corrections=corrections, refs=refs)
         record["dependency_stamp"] = dict(
-            course=course, focus=focus, question=question, ref=ref, intent_override=intent_override, outgoing=outgoing,
+            course=course, focus=focus, focus_node=focus_node, question=question, ref=ref,
+            intent_override=intent_override, outgoing=outgoing,
             digest=fingerprint([room.get("outline", {}).get("revision"), intent.revision, record, signatures]))
         if not outgoing:
             record.update(related=related, claims=claims, source=source)
@@ -269,6 +278,7 @@ class LearningModel(Store):
         if room is None or room.get("archive"):
             return False
         fresh = self.context(course, room, docs, self._graph(course, room), rooms=rooms, now=now,
+                             focus_node=stamp.get("focus_node"),
                              **{name:stamp[name] for name in ("focus","question","ref","outgoing","intent_override")})
         return fresh["dependency_stamp"]["digest"] == stamp.get("digest")
 

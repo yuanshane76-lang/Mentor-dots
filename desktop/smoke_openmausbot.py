@@ -73,6 +73,8 @@ async def exercise(case, page, output):
         raise AssertionError(await page.evaluate("""() => ({
             state:typeof S, rpc:typeof rpc, ready:document.readyState, toast:document.querySelector('#toast')?.textContent
         })"""),browser_errors) from error
+    await page.get_by_role("heading", name="从一份材料开始学").wait_for()
+    case.assertTrue(await page.get_by_role("button", name="导入学习材料", exact=True).is_visible())
     slide=[(title,"条件概率。"+text) for title,text in CONDITION_SLIDES]
     raw=base64.b64encode(deck(slide)).decode()
     case.provider.extend(*(tool_call(op) for op in PREPARATION_ACTIONS),"先确认条件事件缩小了哪一组样本。")
@@ -113,6 +115,14 @@ async def exercise(case, page, output):
     await page.wait_for_function("!pending && !busy")
     case.assertEqual(await messages.locator(".mine").count(),initial+1)
     case.assertEqual(await messages.locator(".mine").last.inner_text(),"继续")
+
+    await page.locator("#courseMapEntry").click()
+    await page.get_by_role("heading", name="学习主线").wait_for()
+    active_point = page.locator('.studyPoint[aria-current="step"]')
+    case.assertTrue(await active_point.is_visible())
+    case.assertTrue(await page.evaluate("syllabusView.network.pathProgress.active === c.position.topic"))
+    await page.keyboard.press("Escape")
+    await page.locator("#modal").wait_for(state="hidden")
 
     case.provider.extend(tool_call("start_practice"), "请独立算一遍，留意给定条件。")
     await send(page,"可以出一道题让我试试吗？")
@@ -171,7 +181,7 @@ async def main():
     output=OUTPUT/"ui"
     output.mkdir(parents=True,exist_ok=True)
     try:
-        case.setup_profile("maus")
+        case.setup_profile()
         async with async_playwright() as playwright:
             browser=await playwright.chromium.launch(channel=os.environ.get("MENTOR_BROWSER_CHANNEL","msedge"),headless=True)
             try:

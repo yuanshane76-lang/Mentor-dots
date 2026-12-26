@@ -64,7 +64,7 @@
   <button id="veil" onclick="dismiss()" aria-label="关闭侧栏"></button>
   <section id="drawer" hidden aria-label="学习详情"></section>
 </div>
-<dialog id="modal">
+<dialog id="modal" aria-labelledby="title">
   <div class="spread"><h2 id="title"></h2><button class="icon" id="cancel" aria-label="关闭" onclick="$('modal').close()"></button></div>
   <div id="form"></div><p id="err" role="alert"></p>
 </dialog>

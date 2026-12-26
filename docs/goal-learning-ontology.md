@@ -43,7 +43,7 @@
 | [teaching.py](../desktop/teaching.py)、[mentor.py](../desktop/mentor.py)、[quizbank.py](../desktop/quizbank.py) | 适配或复用 | 保留现有判题、间隔复测、能力升级和历史回放语义。记录可核验任务的题型与量规版本 |
 | [portrait.py](../desktop/portrait.py)、[study_route.py](../desktop/study_route.py)、[lesson_memory.py](../desktop/lesson_memory.py) | 接入 | 本课证据、相关经历、推断和更正分开显示与检索 |
 | [preparation.py](../desktop/preparation.py)、[preparation_agent.py](../desktop/preparation_agent.py) | 接入 | 复用临时 Pi 备课会话、MCP 工具、断点和草案预览 |
-| [tutor_agent.py](../desktop/tutor_agent.py)、[bot_manager.py](../desktop/bot_manager.py)、[lesson.mjs](../desktop/tutor-agent/lesson.mjs) | 接入 | 生成上下文、限制动作、处理串流及失效。优先沿用已有管道和模型调用预算 |
+| [tutor_agent.py](../desktop/tutor_agent.py)、[bot_manager.py](../desktop/bot_manager.py)、原 `lesson.mjs` | 接入 | 生成上下文、限制动作、处理串流及失效。优先沿用已有管道和模型调用预算 |
 | [faculty.py](../desktop/faculty.py)、[return.js](../desktop/return.js) | 适配 | 时间分配、方案解释、恢复、批准和回执仍走原路径 |
 | [campus.js](../desktop/campus.js)、[workspace.js](../desktop/workspace.js)、[learning.js](../desktop/learning.js)、[preparation.js](../desktop/preparation.js) | 按场景调整 | 对话依据、本人更正、切换目标、画像和首课入口。配套样式沿用现有组件 |
 | `desktop/test_learning_model*.py`、`desktop/smoke_learning_model.py`、`docs/learning-ontology-check.md` | 新建 | 可重复测试、主窗与小窗体验、迁移与回退记录 |

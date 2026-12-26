@@ -1,14 +1,29 @@
-# Mentor-dots 教师协作架构
+# Mentor-dots 学习协作架构
 
-学生从上次卡住的地方接着学。老师负责了解困难、选择讲法、提出练习、约定回访。班主任协调跨科时间。任何模型都没有批准课表或直接赋予掌握等级的工具。
+Mentor 跟进学习目标与进度，结合截止时间和作答证据推荐下一步。Dot 在具体主题中陪用户理解材料、练习和复测。日程调整由用户确认，掌握状态由可核对的作答更新。
+
+## 统一运行时
+
+```mermaid
+flowchart LR
+    Entry["Mentor / 课程 Dot / 后台任务"] --> Context["桌面宿主组装本轮上下文"]
+    Context --> Agent["OpenMausBot 执行任务"]
+    Agent --> Model["本机转发到已配置模型"]
+    Agent --> MCP["本轮 MCP 工具"]
+    MCP --> Learning["学习本体、备课、画像和日程"]
+    MCP --> Office["dsh-office 文件处理"]
+    MCP --> Search["公开网页、论文和仓库检索"]
+```
+
+检索使用独立任务，模型只收到公开问题和本轮检索结果。办公工具只读取本轮附件和当前对话可用的文件，生成结果经桌面宿主核验后随消息保存。
 
 ## 从「还是没听懂」到下一次跟进
 
 1. [桌面入口](../desktop/desktop.py)读取已有学习档案和模型配置。Mentor、每门课的 Dot 和后台回顾在 [OpenMausBot](../desktop/maus_worker.py) 中使用各自的 Bot 身份。
-2. [BotManager](../desktop/bot_manager.py)给同一位老师串行处理消息，最多三位老师同时工作。主窗和小窗共享会话。学生可以切走，其他窗口提交的过期操作会被拒绝。
+2. 同一会话内按顺序处理消息，最多三个 Bot 同时工作。主窗和小窗共享会话，提交前会核验记录版本。 [BotManager](../desktop/bot_manager.py)
 3. [School](../desktop/school.py)在短事务内预演定位或核验动作。卡住时维持原页和小点。预演回滚后再请求模型，期间数据库可以正常读写。在线讲解跳过本机模板。
 4. [上下文组装](../desktop/tutor_agent.py)按本轮任务取用课程目标、当前页、作答证据、连续求助次数、未完练习和教学便签。普通对话最多恢复最近六轮，每轮保留至多 800 字输入和 1100 字回复。课堂短指令只取与讲解位置匹配的近两轮。旧记录缺少位置标记时，按课件原文重新定位。
-5. OpenMausBot 为本轮打开会话并按角色注册 MCP 工具。Dot 可以查前页、先修关系和作答，也可以用 `load_skill` 读取教学指引。办公文件任务与明确的公开检索使用现有的 [Pi 工具适配](../desktop/tutor-agent/lesson.mjs)，课堂短指令不会打开文件工作区。
+5. OpenMausBot 为本轮打开会话并按角色注册 MCP 工具。Dot 可以查前页、先修关系和作答，也可以用 `load_skill` 读取教学指引。办公和公开检索沿用同一引擎按各自的权限执行。 [办公工具](../desktop/office_tools.py) · [公开检索工具](../desktop/research.py)
 6. 模型给出讲解和拟执行操作。桌面端核对本轮开放的工具、参数、档案、页码、材料版本、题目、模型与日程，仍有效时才提交。任务结束后释放临时会话和工具权限，学习记录保存在桌面档案。
 
 回答及工具执行状态会实时显示。模型返回可显示的思考字段时，界面按流式分段展示。OpenMausBot 只接触本机转发凭据，服务商密钥保留在桌面程序中。 [DeepSeek 请求与续答格式](https://api-docs.deepseek.com/guides/thinking_mode/) · [百炼流式思考字段](https://www.alibabacloud.com/help/en/model-studio/deep-thinking)
@@ -74,8 +89,8 @@
 
 ## 生命周期和费用
 
-- [进程桥接](../desktop/pi_worker.py)使用标准输入输出和请求 ID。Node 常驻，空闲 15 分钟的老师实例可释放。进程退出后从已提交档案重新构建会话。模型密钥不会写入会话或命令行。
-- 完全退出应用后不运行。托盘内检查复测、考试、逾期任务和主动回访。Pi 单轮请求上限按任务区分，普通教学为 4 次，带办公工作区的会话为 10 次，备课为 24 次。后台每天最多六个回合，至少间隔五分钟，失败最多再尝试一次。跨日普通交接、课表版本变更或课程归档会使旧任务失效。受静音、免打扰和预算限制，预约时间不保证精确送达。
+- 桌面应用启动一个 OpenMausBot 服务，普通对话、后台回顾和办公复用此进程。任务会话和临时工具权限随回合释放，从已提交档案重建后续上下文。 [运行时](../desktop/maus_worker.py)
+- 托盘内检查复测、考试、逾期任务和主动回访。单轮模型请求上限按任务区分，普通教学为 4 次，办公为 10 次，备课为 24 次，直接公开检索为 8 次。后台每天最多六个回合，至少间隔五分钟，失败最多再尝试一次。跨日普通交接、课表版本变更或课程归档会使旧任务失效。受静音、免打扰和预算限制，预约时间不保证精确送达。
 - 备课、在线讲解和跟进使用当前模型。老师会按需使用相关课件摘录。AI 请求失败时可以重试，课件和已有学习记录仍可查看。安装步骤见[安装说明](../INSTALL.md#教师运行环境)。
 
 ## 共享学习本体
@@ -89,15 +104,16 @@
 
 ## 验证范围
 
-在 `desktop` 目录使用项目虚拟环境运行以下检查。全部使用临时档案、自编材料和模拟响应。课堂测试需要安装 [Pi 依赖](../INSTALL.md#教师运行环境)。浏览器检查另需 Python Playwright 和 Chromium，仅供开发测试。
+在 `desktop` 目录使用项目虚拟环境运行以下检查。全部使用临时档案、自编材料和模拟响应。端到端测试使用已安装的 OpenMausBot 和办公工具。浏览器检查另需 Python Playwright 和 Chromium。 [运行环境](../INSTALL.md#教师运行环境)
 
 | 检查 | 结果 |
 | --- | --- |
-| `python -B -m unittest discover -s . -p 'test_*.py'` | 本轮 329 项通过 |
-| [课堂操作回归](../desktop/test_lesson_navigation.py) · `python -B -m unittest -v test_lesson_navigation` | 从实际按钮绑定和手打消息走到 Pi 请求、工具权限和 SQLite，检查重开、越权、草稿和课程边界 |
+| `python -B -m unittest discover -s . -p "test_*.py"` | 完整桌面回归 |
+| [课堂操作回归](../desktop/test_lesson_navigation.py) · `python -B -m unittest -v test_lesson_navigation` | 从实际按钮绑定和手打消息走到 OpenMausBot、MCP 和 SQLite，检查重开、越权、草稿和课程边界 |
 | [界面回放](../desktop/smoke_lesson_navigation.py) · `python -B smoke_lesson_navigation.py` | 用无界面 Chromium 加载应用模板，依次换两次例子、问位置、继续。检查等待时的气泡、窄窗表格、下一页和持久化记录。截图和 `steps.json` 在 `desktop/build/navigation/` |
-| [教师运行时测试](../desktop/test_tutor_agent.py) | 真实 Pi SDK 对接本地模拟流式服务，调用上下文、Skill 和便签工具。三位老师在同一进程并发。另验证切科、重开、调课、次日复测、静音与失败恢复 |
+| [运行时测试](../desktop/test_tutor_agent.py) | OpenMausBot 对接本地模拟流式服务，调用上下文、Skill 和便签工具，验证三个 Bot 在同一进程并发 |
+| `python -B -m unittest -v test_office_agent_flow test_research test_preparation_agent` | 用同一运行时测试办公文件生成和读回、取消后的文件清理、检索上下文隔离及备课发布 |
 | `smoke_reading.py` | WebView2 中保存一次设置，点击「没看懂」直接收到模拟讲解。公式排版、分步演示、修订和忘记卡点、分栏拖动和窄窗返回通过 |
 | `smoke_learning_flow.py`、`smoke_workspace.py`、`smoke_quick_import.py` | 两门课的进度、作答与画像、模拟次日、服务切换和离线操作通过 |
 
-上述自动检查不调用付费模型。另行运行的 DeepSeek 实测见[真实教学验收](teacher-field-test.md)。本轮重新运行了全量单测和课堂界面回放，表中其余 WebView2 场景沿用已有记录。百炼真实兼容性、本轮 Windows 发行包仍未验证。
+上述检查使用本机模拟模型服务。另有早期使用 DeepSeek 的实测记录。 [真实教学验收](teacher-field-test.md)

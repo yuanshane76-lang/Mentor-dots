@@ -1,9 +1,11 @@
 """One-action enrollment and asynchronous plan production, using private test profiles."""
 import base64
+from contextlib import closing
 from datetime import datetime
 from functools import partial
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 from threading import Event, Thread
 import unittest
@@ -181,6 +183,35 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(room["preparation"]["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]],
                                                          "reason": "知识点与所标的原文对不上"}])
         self.assertGreater(room["outline"]["topics"], 0)
+
+    def test_legacy_ready_card_projects_its_summary_without_rewriting_history(self):
+        self.enroll()
+        self.finish()
+        summary = (
+            "备课完成，课表草案已生成，等你确认。\n\n"
+            "**草案概览**：先学条件概率，再看贝叶斯定理。\n\n"
+            "**仍需核对的两处**：\n"
+            "1. 有 1 批（页）原文在回看后仍未核对清楚，需要你确认该页的表述。\n"
+            "2. 先修依据不明确，因此课表只按主题顺序排列。\n\n"
+            "先用自己的话说明已知条件如何改变分母。\n\n"
+            "课表草案还需你确认后才会执行。"
+        )
+        unverified = [[self.docs[0], 1, 2]]
+        with closing(sqlite3.connect(self.api._school.path)) as db, db:
+            state = json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            state["rooms"][self.k]["preparation"].update(summary=summary, unverified=unverified)
+            db.execute("UPDATE school SET body=?", (json.dumps(state),))
+        displayed = self.call(k=self.k)["rooms"][self.k]["preparation"]
+        self.assertEqual(displayed["coverage"], [{"doc": self.docs[0], "ranges": [[1, 2]]}])
+        self.assertEqual(displayed["summary"],
+                         "**学习路径**：先学条件概率，再看贝叶斯定理。\n\n"
+                         "**学习顺序**：先修依据不明确，因此学习路径按主题组织。\n\n"
+                         "先用自己的话说明已知条件如何改变分母。")
+        with closing(sqlite3.connect(self.api._school.path)) as db:
+            saved = json.loads(db.execute("SELECT body FROM school").fetchone()[0])
+            saved_prep = saved["rooms"][self.k]["preparation"]
+            self.assertEqual(saved_prep["summary"], summary)
+            self.assertEqual(saved_prep["unverified"], unverified)
 
     def test_oversized_relation_list_does_not_discard_the_course(self):
         self.enroll()

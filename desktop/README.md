@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [安装与启动](../INSTALL.md) · [可选云服务](../INSTALL.md#可选云服务) · [打包与自检](#打包与自检)
 
-从 `desktop.py` 启动后，主窗口显示 Mentor 和各门课的 Dot。Mentor 协调各科时间，Dot 负责本课的讲解与复测。「材料与学习空间」可以按页读课件、调整单份材料的任务或进入交互实验。
+从 `desktop.py` 启动后，主窗口显示 Mentor 和各学习主题的 Dot。Mentor 跟进目标、进度与下一步，Dot 帮你理解材料、练习和复测。「材料与学习空间」支持查看原页、调整单份材料的任务或进入交互实验。
 
 ## 体验与升级
 
@@ -37,7 +37,7 @@
 
 可以直接问「某位作者最近发了什么」「找几篇关于图像压缩的论文」「GitHub 有哪些开源项目」，或从「＋ → 联网检索」输入公开问题。正文中的编号和下方的来源都可以点开。社交动态依赖公开索引，可能有延迟，不会登录你的社交账号。
 
-Pi 可以在自由对话里选择加载 search Skill。明确的检索请求会直接进入检索上下文。这个上下文只使用当前问题、时间和至多三轮连续的公开检索问答。普通学习对话里的课程和画像仍按原有规则发给你选择的模型，检索工具不会自动拿到这些记录。没有附件或课件引用时才开放搜索。要禁用当轮搜索，可以在消息中注明「不要联网」。
+明确的检索请求会直接进入公开检索任务。自由对话中，OpenMausBot 也可以通过加载 search Skill 切换过去。检索模型只收到当前公开问题、时间和至多三轮连续的公开检索问答。要禁用当轮搜索，可以在消息中注明「不要联网」。
 
 | 工具 | 数据源与用途 |
 | --- | --- |
@@ -46,7 +46,7 @@ Pi 可以在自由对话里选择加载 search Skill。明确的检索请求会�
 | search_papers | [arXiv API](https://info.arxiv.org/help/api/user-manual.html) 搜索论文题名、作者和摘要，支持按提交日期排序 |
 | search_github | [GitHub 仓库搜索](https://docs.github.com/en/rest/search/search#search-repositories) 返回仓库、简介、星数和最近推送时间 |
 
-内置 [Exa 搜索 Skill](../skills/search/SKILL.md) 来自 [exa-mcp-server 54f2e2d](https://github.com/exa-labs/exa-mcp-server/tree/54f2e2d196b21b4cfc6d6464aed220cdb7b16752/skills/search)，保留[原始许可](../skills/search/LICENSE)。Pi 通过私有管道发现本轮的只读工具，检索上下文没有修改日程、画像或文件的工具。工具结果正文不单独存档，本机保留回答、工具记录与来源索引。
+OpenMausBot 通过 MCP 调用本轮授权的公开检索工具。本机保留回答、工具记录与来源索引。 [Exa 搜索 Skill](../skills/search/SKILL.md) · [上游版本](https://github.com/exa-labs/exa-mcp-server/tree/54f2e2d196b21b4cfc6d6464aed220cdb7b16752/skills/search) · [原始许可](../skills/search/LICENSE)
 
 在 desktop 目录运行 `python -m unittest test_research test_preparation_agent` 检查检索与备课隔离。装有 Playwright 及 Chromium 时运行 `python smoke_research.py` 检查菜单、引用链接和窄窗口。这两组测试都用临时学习档案与模拟服务。
 
@@ -89,11 +89,11 @@ Pi 可以在自由对话里选择加载 search Skill。明确的检索请求会�
 
 ![黄金分割法实验，观察区间并作出选择](docs/lab.png)
 
-## 让 Mentor 安排复习
+## 用 Mentor 决定下一步
 
-- **设置节点**　在每门课的「引导学习 → 考试节点」填写考试时间、首轮完成日期，选择纳入排课的材料。
-- **排第一张课表**　在 Mentor 的「学习安排 → 安排全科时间」设置每天的空档，也可以单独指定某天休息。Mentor 会列出考试节点前或未来 90 天内排不下的时长。
-- **调整今天的时间**　发「今晚只有半小时」，打开「对比并确认」查看变化。可以选「确认调整」「换个方案」或「保留原计划」。在「学习安排 → 查看已确认课表」检查最终安排。
+- 点击「推荐下一步」，或告诉 Mentor「今晚还有半小时，先做什么？」它会把时长用作本轮参考，并结合当前学习目标和进度给建议。
+- 在主题的「引导学习 → 考试节点」可以补充考试时间或首轮完成日期。
+- 要改日程时，直接说「帮我调整今天的学习日程，我还有 30 分钟」。在「学习计划」查看建议，经你确认后生效。
 
 ## 桌面操作
 

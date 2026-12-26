@@ -623,6 +623,8 @@ def _merge(graph, nodes, row, initials):
     target.update(label=label, aliases=[n for n in forms if n != label], refs=list(refs.values()))
     graph["edges"] = edges
     graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in merged or n is target]
+    for unit in graph.get("studyPath", ()):
+        unit["topics"] = list(dict.fromkeys(target["id"] if ident in merged else ident for ident in unit["topics"]))
     for key, node in nodes.items():
         if node["id"] in merged:
             nodes[key] = target

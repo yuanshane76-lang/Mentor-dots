@@ -6,15 +6,16 @@ import re
 import threading
 from time import monotonic
 
+from office_tools import OfficeTools
 from office_workspace import OfficeWorkspace
-from pi_worker import PiWorker, TurnStopped
 from research import ResearchTools, LABELS as RESEARCH_LABELS
+from task_tools import TurnStopped
 from tutor_agent import LESSON_END, split_lesson_reply, teaching_presentation, validate
 from learning_review import ReviewTools
 
 INTERACTIVE = {"chat", "startPrepared", "teachPoint", "lesson", "reflect", "hint", "answer", "reveal", "quiz"}
-OFFICE_FORMAT = re.compile(r"(?:PPTX?|Word|DOCX|XLSX?|Excel|PDF|幻灯片|演示文稿|电子表格|文档)", re.I)
-OFFICE_ACTION = re.compile(r"生成|制作|做成|帮我做|做一[个份套]|写一份|创建|修改|编辑|转成|转换|导出|合并|整理成|读回")
+OFFICE_FORMAT = re.compile(r"PPTX?|Word|DOCX|XLSX?|Excel|PDF|幻灯片|演示文稿|演示稿|电子表格|文档", re.I)
+OFFICE_ACTION = re.compile(r"生成|制作|做成|帮我做|[做写](?:一)?[个份套]|创建|改成|修改|编辑|转成|转换|导出|合并|整理成|读回|读取")
 TOOL_LABELS = {
     **RESEARCH_LABELS,
     "plan_work": "制定任务计划",
@@ -24,8 +25,8 @@ TOOL_LABELS = {
     "show_steps": "准备分步演示",
     "present_lesson": "组织讲解图示",
     "start_practice": "准备练习",
-    "contact_homeroom": "请 Mentor 协调",
-    "ask_subject": "请课程 Dot 跟进",
+    "contact_homeroom": "请 Mentor 跟进",
+    "ask_subject": "请 Dot 接续",
     "propose_plan": "拟定学习安排",
     "schedule_followup": "安排回访",
     "propose_learning_claim": "登记理解判断",
@@ -60,6 +61,7 @@ class TurnActivity:
         self.reasoning_left = self.MAX_REASONING_CHARS
         self.presentation = None
         self.lesson_source = None
+        self.lesson_topic = ""
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.finishing = False
@@ -93,7 +95,7 @@ class TurnActivity:
             if self.lesson_source and text.startswith("#") and "\n" not in text and not topic:
                 text = ""
             return dict(status=self.status, text=text, timeline=timeline, presentation=self.presentation,
-                        lessonTopic=topic, lessonSource=self.lesson_source)
+                        lessonTopic=topic or (self.lesson_topic if self.lesson_source else ""), lessonSource=self.lesson_source)
 
     def append(self, delta, replace):
         with self.lock:
@@ -160,10 +162,9 @@ class TurnActivity:
 
 
 class BotManager:
-    def __init__(self, app, learning_runtime=None):
+    def __init__(self, app, worker):
         self.app = app
-        self.worker = PiWorker()
-        self.learning_runtime = learning_runtime if learning_runtime is not None else self.worker
+        self.worker = worker
         self.lanes = defaultdict(threading.Lock)
         self.limit = threading.BoundedSemaphore(3)
         self.activity = {}
@@ -185,32 +186,16 @@ class BotManager:
 
     def close(self):
         self.worker.close()
-        if self.learning_runtime is not self.worker:
-            self.learning_runtime.close()
 
     def warmup(self):
-        if self.learning_runtime is not self.worker:
-            try:
-                self.learning_runtime.warmup(lambda: not self.app._quitting)
-            except (ValueError, OSError):
-                # Interactive turns report startup failures and can try the service again.
-                pass
+        try:
+            self.worker.warmup(lambda: not self.app._quitting)
+        except (ValueError, OSError):
+            # Interactive turns report startup failures and can try the service again.
+            pass
 
-    def ask(self, connection, context, *, office=False, **callbacks):
-        runtime = self.worker if office or context.get("research") else self.learning_runtime
-        return runtime.ask(connection, context, **callbacks)
-
-    def _stage(self, k, label):
-        self.activity[k] = {
-            "read_study_context:learning_evidence":"正在核对过往作答",
-            "read_study_context:related_materials":"正在对照其他课件",
-            "read_study_context:knowledge_network":"正在查找先修知识",
-            "read_study_context:previous_page":"正在翻阅前一页",
-            "load_skill":"正在调整讲法", "remember_focus":"正在整理学习记录",
-            "show_steps":"正在整理分步演示","start_practice":"正在准备练习","contact_homeroom":"正在请 Mentor 协调",
-            "ask_subject":"正在请课程 Dot 跟进", "propose_plan":"正在拟定安排",
-            "schedule_followup":"正在安排回访"
-        }.get(label,"正在组织回复")
+    def ask(self, connection, context, **options):
+        return self.worker.ask(connection, context, **options)
 
     def run(self, op, args):
         key = self._stream_key(args.get("k", "home"), args.get("clientTurn"))
@@ -259,11 +244,18 @@ class BotManager:
                     return {"interrupted": True}
                 return school.call(op, args, now)
             stream.lesson_source = context.pop("lessonSource", None)
+            stream.lesson_topic = turn.get("revisit_topic") or turn.get("display_topic", "")
             office = None
             if "officeHistory" in context:
-                office = resources.enter_context(OfficeWorkspace(school.path.parent / "office-files"))
-                office.configure(context, args.get("attachments", []), context.pop("officeHistory", []))
-                turn["attachments"] = office.attachments
+                history = context.pop("officeHistory")
+                attachments = args.get("attachments", [])
+                question = turn["question"]
+                office_request = ("readingPage" not in args and OFFICE_ACTION.search(question)
+                                  and (OFFICE_FORMAT.search(question) or any(row["name"] in question for row in history)))
+                if attachments or turn.get("officeWork") or office_request:
+                    office = resources.enter_context(OfficeWorkspace(school.path.parent / "office-files"))
+                    office.configure(context, attachments, history)
+                    turn["attachments"] = office.attachments
                 context["publicPlan"] = True
             checked_at = 0.0
             valid = True
@@ -287,18 +279,10 @@ class BotManager:
                 if app._version != route["revision"] or app._quitting:
                     raise ValueError("模型设置已更改，请刷新。")
                 self.activity[k] = "正在处理消息" if op == "chat" else "正在准备讲解"
-                question = turn["question"]
-                office_request = (office is not None and "readingPage" not in args
-                                  and OFFICE_FORMAT.search(question) and OFFICE_ACTION.search(question))
-                office_turn = bool(turn.get("officeWork") or args.get("attachments") or office_request)
-                # The research helper starts a clean turn before querying public services.
-                research = ResearchTools() if context.get("research") or (
-                    context.get("searchSkill") and (self.learning_runtime is self.worker or office_turn)) else None
-                packet = self.ask(connection, context, office=office_turn,
-                                         current=current,
-                                         mcp=research.request if research else None,
-                                         progress=lambda label: self._stage(k, label.split(":")[0] if label.startswith("load_skill:") else label),
-                                         delta=stream.append, event=stream.event, stopped=stream.stopped.is_set)
+                office_tools = resources.enter_context(OfficeTools(context.pop("office"), current, stream.stopped.is_set)) if office else None
+                research = ResearchTools() if not office and (context.get("research") or context.get("searchSkill")) else None
+                packet = self.ask(connection, context, office=office_tools, research=research, current=current,
+                                  delta=stream.append, event=stream.event, stopped=stream.stopped.is_set)
                 turn.update(tools=packet.get("tools",[]),usage=packet.get("usage",{}))
                 effects = validate(packet, context["actions"])
                 reply = packet["reply"].strip()[:4200]

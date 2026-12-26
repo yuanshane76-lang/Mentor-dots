@@ -32,7 +32,7 @@ body.resizingPanes,body.resizingPanes *{cursor:col-resize!important;user-select:
 #learningActions .paneBack{display:none}
 #app.workspace .paneBack,#app.readerExpanded .paneBack{display:inline-flex}
 #app.reading:not(.readerExpanded) #chat .content{width:calc(100% - 24px)}
-#app.reading:not(.readerExpanded) #chat header{padding-inline:12px}
+#app.reading:not(.readerExpanded) #top{padding-inline:12px}
 #app.reading:not(.readerExpanded) #chat header .name{min-width:0;overflow:hidden}
 #app.reading:not(.readerExpanded) #chat header .name span{display:none}
 #app.reading:not(.readerExpanded) #chat #messages .msg>.face{display:none}

@@ -1,4 +1,4 @@
-"""Teacher sessions, collaboration, scheduling and Pi tool calls against isolated providers."""
+"""Teacher sessions, collaboration, scheduling and MCP calls against isolated providers."""
 import base64
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -6,7 +6,6 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import shutil
 import tempfile
 from threading import Thread, Barrier, Event
 import time
@@ -18,8 +17,7 @@ import app
 from desktop import Desktop
 from model_settings import ModelSettings
 from sample_course import deck
-from test_learning_model_flow import lesson as model_lesson
-import tutor_agent
+from test_learning_model_flow import SOURCE, lesson as model_lesson, short_tool_name
 
 
 class TutorAgentTest(unittest.TestCase):
@@ -78,6 +76,28 @@ class TutorAgentTest(unittest.TestCase):
             self.assertIn("模型设置",self.api.desk("lesson",dict(k=self.k,text="没看懂"))["error"])
             self.assertEqual(teacher.call_count,3)
 
+    def test_reexplanation_keeps_the_original_lesson_after_an_off_topic_attempt(self):
+        title = "给自由变量先定一个值"
+        original = "先挑一个还没有定下来的变量，给它一个值，然后检查其他变量还有哪些合法选择。"
+        with patch.object(self.api._bots.worker,"ask",side_effect=[
+                dict(reply=f"## {title}\n\n{original}"),
+                dict(reply="## 约束有几条\n\n先来看旁边的约束数量。"),
+                dict(reply="想成先挑一个空格填数，再看别的空格还能填什么。")]) as teacher:
+            started = self.call("lesson")
+            self.call("lesson",text="没看懂")
+            first_help = teacher.call_args.args[1]
+            helped = self.call("chat",text="还是没懂")
+            second_help = teacher.call_args.args[1]
+        for context in (first_help, second_help):
+            self.assertEqual(context["lesson"]["原讲解"], {"知识点":title,"内容":original})
+            self.assertNotIn("当前小点",context["lesson"])
+            self.assertNotIn("后续原文边界",context["lesson"])
+            self.assertIn("每次只确定一项",context["supplement"]["current_page"])
+        self.assertEqual(second_help["history"][-1]["topic"], "约束有几条")
+        self.assertEqual(helped["position"], dict(started["position"], scaffold=2))
+        self.assertEqual(helped["messages"][-1]["lessonTopic"], title)
+        self.assertFalse(helped["proof"])
+
     def test_existing_enabled_model_ignores_obsolete_teacher_switch(self):
         self.enable()
         path = self.home / "model-settings.json"
@@ -116,7 +136,7 @@ class TutorAgentTest(unittest.TestCase):
             self.assertNotIn("error",self.api.desk("lesson",dict(k=other)))
             self.assertNotIn("自由变量",str(agent.call_args.args[1]["lesson"]))
             self.assertEqual(agent.call_args.args[1]["history"],[])
-            self.call("chat",text="今晚只有四十分钟")
+            self.call("chat",text="今晚只有四十分钟，帮我调整今晚的学习日程")
             self.assertIn("从空格开始",str(agent.call_args.args[1]["history"]))
             self.assertNotIn("缩小样本",str(agent.call_args.args[1]))
         self.reopen(local_testing=True)
@@ -129,7 +149,7 @@ class TutorAgentTest(unittest.TestCase):
             packet=agent.call_args.args[1]
             self.assertEqual(packet["session"],"home")
             self.assertNotIn("ask_subject",packet["actions"])
-            self.assertEqual(len(packet["lesson"]["各科上报"]),2)
+            self.assertEqual(len(packet["lesson"]["学习主题"]),2)
             self.assertNotIn("自由变量",str(packet))
             self.assertNotIn("今晚只有",str(packet))
         s=self.api.desk("get",{})
@@ -353,8 +373,8 @@ class TutorAgentTest(unittest.TestCase):
             self.assertIn("error",self.api.desk("lesson",dict(k=self.k)))
         self.assertFalse(self.call("get")["messages"])
 
-    @unittest.skipUnless(shutil.which("node") and (tutor_agent.AGENT.parent/"node_modules").exists(),"Pi dev modules unavailable")
-    def test_pi_tools_and_concurrent_teachers_over_openai_stream(self):
+    @unittest.skipUnless(SOURCE, "OpenMausBot runtime unavailable")
+    def test_mcp_tools_and_concurrent_dots_over_openai_stream(self):
         requests=[]
         concurrent=Barrier(3)
         release_first_reply=Event()
@@ -376,15 +396,17 @@ class TutorAgentTest(unittest.TestCase):
                     delta={"role":"assistant","content":revisions.pop(0)}
                     reason="stop"
                 elif len(requests)==1:
+                    names = {short_tool_name(row["function"]["name"]): row["function"]["name"]
+                             for row in payload["tools"]}
                     delta={"role":"assistant","tool_calls":[{
                         "index":0,"id":"call_context","type":"function",
-                        "function":{"name":"read_study_context","arguments":'{"section":"learning_evidence"}'}
+                        "function":{"name":names["read_study_context"],"arguments":'{"section":"learning_evidence"}'}
                     },{
                         "index":1,"id":"call_skill","type":"function",
-                        "function":{"name":"load_skill","arguments":'{"skill":"deep-inquiry"}'}
+                        "function":{"name":names["load_skill"],"arguments":'{"skill":"deep-inquiry"}'}
                     },{
                         "index":2,"id":"call_note","type":"function",
-                        "function":{"name":"remember_focus","arguments":'{"note":"先弄清空格的意思"}'}
+                        "function":{"name":names["remember_focus"],"arguments":'{"note":"先弄清空格的意思"}'}
                     }]}
                     reason="tool_calls"
                 else:
@@ -407,7 +429,9 @@ class TutorAgentTest(unittest.TestCase):
         worker.start()
         self.addCleanup(server.shutdown)
         self.enable()
+        self.api._bots.worker.source = Path(SOURCE).resolve()
         self.api._connection=replace(self.api._connection,endpoint=f"http://127.0.0.1:{server.server_port}/v1/chat/completions")
+        self.api._bots.warmup()
         turn="0"*32
         with ThreadPoolExecutor(max_workers=1) as pool:
             request=pool.submit(self.call,"lesson",clientTurn=turn)

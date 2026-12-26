@@ -1,11 +1,12 @@
-"""Exercise shared learning through normal desktop APIs and real Pi.
+"""Exercise shared learning through normal desktop APIs and real OpenMausBot.
 
 The HTTP service is a deterministic loopback fixture. It demonstrates the data
 and control flow. Its replies do not measure the behavior of a production model.
 """
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, suppress
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -13,7 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
 import json
 from pathlib import Path
-import shutil
+import os
+import re
 import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
@@ -26,7 +28,7 @@ from builder_fixture import respond
 from desktop import Desktop
 from drills import build_v1
 from model_settings import ModelSettings
-from pi_worker import AGENT
+from maus_worker import installed_source
 from sample_course import deck
 
 
@@ -47,10 +49,18 @@ PREPARATION_ACTIONS = (
 )
 FULL_REPLY = "从已经判为正例的一组开始：这一组有多少条，哪几条是真的正例？"
 INTRO_REPLY = "先画一张四格混淆矩阵，区分模型预测与人工核对的结果。"
+SOURCE = os.getenv("MENTOR_OMB_SOURCE")
+if not SOURCE:
+    with suppress(ValueError):
+        SOURCE = installed_source()
 
 
 def tool(name, **arguments):
     return name, arguments
+
+
+def short_tool_name(name):
+    return re.sub(r"^lesson_[a-f0-9]{12}_", "", name)
 
 
 def lesson(body):
@@ -66,6 +76,8 @@ def lesson(body):
         except (TypeError, ValueError):
             continue
         if isinstance(packet, dict):
+            if isinstance(packet.get("本轮任务"), dict):
+                return dict(packet["本轮任务"], 近期对话=packet.get("近期对话", []))
             return packet
     return {}
 
@@ -88,11 +100,12 @@ class SplitReply:
 
 
 class FixtureProvider:
-    """Script OpenAI-compatible SSE responses while capturing real Pi requests."""
+    """Script OpenAI-compatible SSE responses while capturing requests from OpenMausBot."""
 
     def __init__(self):
         self.moves = deque()
         self.requests = []
+        self.wire_requests = []
         self.errors = []
         self.lock = Lock()
         fixture = self
@@ -114,8 +127,21 @@ class FixtureProvider:
                         self.send_error(500)
 
             def reply(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                wire = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body = deepcopy(wire)
+
+                names = {}
+                for item in body.get("tools", []):
+                    actual = item["function"]["name"]
+                    name = short_tool_name(actual)
+                    names[name] = actual
+                    item["function"]["name"] = name
+                for message in body.get("messages", []):
+                    for call in message.get("tool_calls", []):
+                        function = call["function"]
+                        function["name"] = short_tool_name(function["name"])
                 with fixture.lock:
+                    fixture.wire_requests.append(wire)
                     fixture.requests.append(body)
                     index = len(fixture.requests)
                     if not fixture.moves:
@@ -129,14 +155,13 @@ class FixtureProvider:
                 reason = "tool_calls" if action else "stop"
                 if action:
                     name, args = action
-                    names = [t["function"]["name"] for t in body.get("tools", [])]
                     if name not in names:
-                        raise AssertionError(f"Expected {name}, got {names}")
+                        raise AssertionError(f"Expected {name}, got {list(names)}")
                     delta = {"role": "assistant", "tool_calls": [{
                         "index": 0,
                         "id": f"call_goal_{index}",
                         "type": "function",
-                        "function": {"name": name, "arguments": json.dumps(args)},
+                        "function": {"name": names[name], "arguments": json.dumps(args)},
                     }]}
                 else:
                     delta = {"role": "assistant", "content": final}
@@ -175,8 +200,7 @@ class FixtureProvider:
         self.thread.join(timeout=5)
 
 
-@unittest.skipUnless(shutil.which("node") and (AGENT.parent / "node_modules").is_dir(),
-                     "Pi runtime unavailable")
+@unittest.skipUnless(SOURCE, "OpenMausBot runtime unavailable")
 class LearningModelFlow(unittest.TestCase):
     def setUp(self):
         self.profile_dir = Path(self.enterContext(TemporaryDirectory(prefix="mentor-ontology-")))
@@ -195,6 +219,7 @@ class LearningModelFlow(unittest.TestCase):
         if hasattr(self, "api"):
             self.api._bots.close()
         self.api = Desktop(self.profile_dir)
+        self.api._bots.worker.source = Path(SOURCE).resolve()
         self.api._school.simulated_time = NOW
         self.api._connection = replace(self.api._connection, endpoint=self.provider.endpoint)
         self.addCleanup(self.api._bots.close)
@@ -440,11 +465,13 @@ class LearningModelFlow(unittest.TestCase):
         interview_text = "空间位置数少不等于端到端耗时成比例减少，要测量编码、解码及去噪。"
         question = "空间位置降到 1/64，能承诺服务快 64 倍吗？"
         self.set_intent(paper, "course", "了解论文思路")
+        self.provider.extend("先看图像怎样被编码成更小的表示。")
+        anchor = self.call("lesson", paper)["rooms"][paper]["position"]
+        self.assertTrue(anchor)
         opened, overview = self.teaching(paper, question, summary_text)
         self.assertIn("了解论文思路", overview["intent"]["text"])
         self.assertIn(summary_text, opened["messages"][-1]["text"])
-        anchor = opened["position"]
-        self.assertTrue(anchor)
+        self.assertEqual(opened["position"], anchor)
         self.set_intent(paper, "finish")
         self.assertTrue(self.context(paper)["intent"]["finished"])
         self.teaching(paper, "这次想准备产品面试，讨论耗时与画质。",
@@ -482,7 +509,7 @@ class LearningModelFlow(unittest.TestCase):
         self.assertIsNotNone(draft, updated["rooms"]["home"]["messages"][-1])
         self.assertNotIn(paper, {row["k"] for row in draft["plan"]})
         self.assertIn(evaluation, {row["k"] for row in draft["plan"]})
-        gap_reports = lesson(self.provider.requests[-1])["各科上报"]
+        gap_reports = lesson(self.provider.requests[-1])["学习主题"]
         self.assertTrue(any(row["目标缺口"]["intent"]["finished"] for row in gap_reports.values()))
         self.assertEqual(lesson(self.provider.requests[-1])["后台事件"]["原因"], "学习目标已变化")
         self.assertEqual(updated["plan"], confirmed["plan"])
@@ -622,13 +649,40 @@ class LearningModelFlow(unittest.TestCase):
         self.assertIn("刚才只是一个类比，先讨论计算量。", str(latest["learner_corrections"]))
         self.assertNotIn(claim["text"], str(latest))
 
+    def test_mentor_uses_available_time_for_advice_and_drafts_on_request(self):
+        course, _ = self.enroll("潜扩散论文", PAPER_SLIDES, goal="overview")
+        previous = self.call("get")["proposal"]
+        confirmed = self.call("approve", id=previous["id"])
+
+        def check_advice(body):
+            packet = lesson(body)
+            self.assertEqual(packet["本轮可用分钟"], 20)
+            self.assertIn("潜扩散论文", str(packet["学习主题"]))
+            self.assertNotIn("默认每日分钟", packet)
+            self.assertNotIn("propose_plan", {item["function"]["name"] for item in body.get("tools", [])})
+            return "先花十分钟梳理论文在解决什么问题，再记下一个疑问。"
+
+        self.provider.extend(check_advice)
+        advised = self.call("chat", "home", text="我今天只有20分钟，先做什么？")
+        self.assertIsNone(advised["proposal"])
+        self.assertEqual(advised["plan"], confirmed["plan"])
+        self.assertEqual(advised["version"], confirmed["version"])
+
+        self.provider.extend(tool("propose_plan", minutes=20), "先做最近要完成的阅读任务，再留一点时间回顾。")
+        planned = self.call("chat", "home", text="帮我调整今天的学习日程，我今天只有20分钟。")
+        self.assertEqual(planned["proposal"]["today"], 20)
+        self.assertIn(course, {item["k"] for item in planned["proposal"]["plan"]})
+        self.assertEqual(planned["plan"], confirmed["plan"])
+        self.assertEqual(planned["version"], confirmed["version"])
+
     def test_model_cannot_propose_claim_with_unissued_reference(self):
         paper, _ = self.enroll("潜扩散论文", PAPER_SLIDES)
         self.provider.extend(tool("propose_learning_claim", text="无依据的猜测", ref="foreign_ref"),
                              "这是一个待核对的问题。")
         result = self.api.desk("chat", dict(k=paper, text="潜空间是什么？"))
-        # Either Pi's argument validator or the host may reject the action. No
-        # state may contain it even if a textual reply survives validation.
+        self.assertNotIn("error", result)
+        self.assertIn("操作超出范围", str(self.provider.requests[-1]["messages"][-1]["content"]))
+        self.assertTrue(any(row["status"] == "failed" for row in self.room(paper)["messages"][-1]["timeline"]))
         self.assertFalse(active_learning(self.context(paper)))
         self.assertFalse(self.room(paper)["proof"])
         self.assertNotIn("无依据的猜测", json.dumps(result, ensure_ascii=False))

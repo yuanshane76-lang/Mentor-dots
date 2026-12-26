@@ -52,12 +52,11 @@ function compareProposal(){
  if(!p)return info('草案已过期，请重新生成。')
  const old=p.previous
  const block=(title,plan)=>`<section class="compare"><strong>${title}</strong>${list(plan)}</section>`
- const controls=opBtn('确认调整','approve',{id:p.id},'p')+opBtn('换个方案','other',{id:p.id})+opBtn('保留已确认课表','reject',{id:p.id})
+ const controls=opBtn('确认调整','approve',{id:p.id},'p')+opBtn('换个方案','other',{id:p.id})+opBtn('保留现有安排','reject',{id:p.id})
  dialog('调整前后对比',`
-  <div class="compare-scroll" tabindex="0" role="region" aria-label="课表对比内容">
-  <div class="reason">${esc(p.explanation||'请检查时段和学科。')}</div>
-  <small>每日 ${esc(p.opts.start)} 起 ${p.opts.minutes} 分钟${p.today!=null?'，仅今天 '+p.today+' 分钟':''}，最多排 90 天</small>
-  <small>${esc(p.opts.exceptions)}</small>${gap(p)}${handoffs(p,true)}
+  <div class="compare-scroll" tabindex="0" role="region" aria-label="学习安排对比">
+  ${p.explanation?`<div class="reason">${esc(p.explanation)}</div>`:''}
+  ${p.today!=null?`<small>今天可用 ${p.today} 分钟</small>`:''}${gap(p)}${handoffs(p,true)}
   ${old?`<details><summary>上份草案${old.today!=null?' · 今天 '+old.today+' 分钟':''}</summary>${opBtn('恢复这份草案','restoreProposal',{id:p.id})}${list(old.plan)}</details>`:''}
   <div class="grid plan-diff">${block('已确认',S.plan)}${block('本次建议',p.plan)}</div>
   </div>
@@ -65,8 +64,7 @@ function compareProposal(){
 }
 function proposalSummary(p){
  const old=p.previous, origin=p.source
- const minutes=p.today==null?'按每日空档':('今天 '+p.today+' 分钟')
- return `<small class="draft-limit">${minutes}${old?'　上份草案已保留':''}</small>
+ return `${p.today!=null?`<small class="draft-limit">今天可用 ${p.today} 分钟</small>`:''}
   <p class="reason">${esc(p.explanation)}</p>${handoffs(p)}
   <div class="quick">
    ${old?opBtn('恢复上份草案'+(old.today!=null?' · '+old.today+' 分钟':''),'restoreProposal',{id:p.id}):''}
@@ -96,7 +94,7 @@ function nextAction(){
  return `<section class="sheet resumeBox"><small>今天先试这一题　/　${esc(r.name)}　/　约 5 分钟</small>
   <h3>${esc(same?r.quiz.label||r.quiz.concept:e.concept)}</h3><p>${same?'先接上没答完的题，复测可以稍后再做。':esc(why)+'。换个情境，再独立判断一次。'}</p>
   <div class="quick">${same?btn('接着作答',"selectRoom('"+key+"')",'Play','p'):opBtn('独立试一次','reviewPoint',{k:key,concept:e.concept},'p')}
-   ${opBtn('晚点提醒','later',{k:key})}${btn('安排各科时间','draft()','ListChecks','pill')}</div></section>`
+   ${opBtn('晚点提醒','later',{k:key})}</div></section>`
 }
 
 // A typed answer belongs to one question, not the teacher's message composer.
@@ -163,17 +161,25 @@ async function flushAnswer(){
 
 function stepActions(m){
  const read=btn('看原页','read()','BookOpen','pill')
- if(m.lessonEnd)return `<div class="quick stepActions">${c.position?opBtn('试一道题','quiz',{},'p'):read}${btn('选择课件',"showPanel('docs')",'FolderOpen','pill')}</div>`
+ const map=(m.lessonPoint||c.outline?.mode==='wiki')?btn('学习地图','courseMap(false,true)','Waypoints','pill'):''
+ if(m.lessonEnd)return `<div class="quick stepActions">${c.position?opBtn('试一道题','quiz',{},'p'):read}${btn('选择课件',"showPanel('docs')",'FolderOpen','pill')}${map}</div>`
  if(c.goalBrief?.finished)return '<div class="quick stepActions">'+
-  opBtn('继续这个目标','setLearningIntent',{mode:'resume',revision:c.goalBrief.revision},'p')+read+'</div>'
+  opBtn('继续这个目标','setLearningIntent',{mode:'resume',revision:c.goalBrief.revision},'p')+read+map+'</div>'
  const request=(text,style)=>lessonButton(text,'lesson',{text},style)
  const source=m.lessonSource
- const next=source&&source.doc===c.next?.doc&&source.page===c.next?.page&&
+ const canRead=source&&c.ids.includes(source.doc)?'':read
+ if(source?.citation&&c.outline?.mode==='wiki')return `<div class="quick stepActions">
+  ${lessonButton('接着学','lesson',{text:'继续学'},'p')}${map}
+ </div>`
+ if(m.lessonIntent==='stuck')return `<div class="quick stepActions">
+  ${request('懂了，继续','p')}${request('还是没懂')}${map}${canRead}
+ </div>`
+ const next=c.outline?.mode!=='wiki'&&source&&source.doc===c.next?.doc&&source.page===c.next?.page&&
   Number.isInteger(m.lessonNextPage)&&m.lessonNextPage>source.page
   ?`<small>下一点在第 ${m.lessonNextPage} 页</small>`:''
  return `<div class="quick stepActions">
   ${request('继续','p')}${request('换个例子')}${request('没看懂')}
-  ${opBtn('试一道题','quiz')}${source&&c.ids.includes(source.doc)?'':read}${next}
+  ${opBtn('试一道题','quiz')}${map}${canRead}${next}
  </div>`
 }
 function returnToLesson(){
@@ -191,8 +197,12 @@ function returnToLesson(){
   const why=due.focus||(['待验证','上次尚未独立完成','上次用过提示'][due.level]||'已到间隔复测时间')
   bits.push(`<div><small>${esc(due.concept)} · ${esc(why)}</small>${opBtn('独立复测','reviewPoint',{concept:due.concept},waiting||msg?.lessonStep?'pill':'p')}</div>`)
  }
- if(!bits.length&&!msg?.lessonStep&&!msg?.lessonEnd&&pos?.line&&c.next?.doc===pos.doc&&c.next.page===pos.page&&msg?.action!=='read'){
-  bits.push(`<div><small>上次学到第 ${pos.page} 页 · ${esc(pos.line.slice(0,48))}</small>${opBtn('继续讲','lesson')}</div>`)
+ if(!bits.length&&!msg?.lessonStep&&!msg?.lessonEnd&&pos?.line&&msg?.action!=='read'){
+  const topic=pos.topic&&c.messages.findLast(row=>row.lessonPoint===pos.topic&&row.lessonTopic)?.lessonTopic
+  if(pos.topic||c.next?.doc===pos.doc&&c.next.page===pos.page){
+   const resume=topic?`上次学到 ${topic}`:`上次学到第 ${pos.page} 页 · ${pos.line.slice(0,48)}`
+   bits.push(`<div><small>${esc(resume)}</small>${opBtn('继续讲','lesson')}</div>`)
+  }
  }
  return bits.length?`<section class="backToClass" aria-label="接着学">${bits.join('')}</section>`:''
 }

@@ -1,6 +1,6 @@
 # Mentor-dots · OpenMausBot 候选版验收
 
-这份记录保留切换前的对照证据。现在日常版使用 OpenMausBot，直接从 [安装与启动](../INSTALL.md) 进入原来的学习空间。本轮试验用 OpenMausBot 跑通了课程 Dot、Mentor 和私有回顾的分工。作答证据能改变下一步行动，已确认课表仍由本人修改。Pi 对照也通过了同一套后台回顾接口。
+这份记录保留切换前的对照证据。试验用 OpenMausBot 跑通了课程 Dot、Mentor 和私有回顾的分工，作答证据会影响下一步建议。早期 Pi 对照也通过了同一套后台回顾接口。日常版现已将办公和公开检索一并接入 OpenMausBot，下面的测试和耗时记录对应试验版本。 [当前架构](teacher-runtime.md) · [安装与启动](../INSTALL.md)
 
 ## 怎样打开和复验
 

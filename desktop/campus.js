@@ -38,15 +38,17 @@ function liveTurn(text='',files=[]){
   message('<div class="liveFocus"></div><div class="liveTimeline"></div><div class="liveVisual"></div><div class="bodyText liveReply" hidden></div><small class="liveStatus" role="status">正在等待回复…</small>')
  const node=template.content.lastElementChild
  const user=text?template.content.firstElementChild:null
+ const welcome=user&&$('messages').querySelector('.welcome')
  node.classList.add('liveTurn')
  if(user)user.dataset.sending=''
+ if(welcome)welcome.hidden=true
  $('messages').append(template.content)
  const stream=$('stream')
  if(user)stream.scrollTop=stream.scrollHeight
  return {id,node,reply:node.querySelector('.liveReply'),status:node.querySelector('.liveStatus'),
   focus:node.querySelector('.liveFocus'),timeline:node.querySelector('.liveTimeline'),visual:node.querySelector('.liveVisual'),
   text:'',focusKey:'',timelineKey:'',visualKey:'',room:k,
-  remove(){user?.remove();node.remove()}}
+  remove(){user?.remove();node.remove();if(welcome)welcome.hidden=false}}
 }
 function showTeacherProgress(turn, snapshot){
  if(!turn.node.isConnected||!snapshot.active)return
@@ -213,7 +215,7 @@ async function refresh(){
 function identity(id){
  const r=S.rooms[id],index=Object.keys(S.rooms).indexOf(id)
  const avatar=r.avatar??(id==='home'?0:1+(index-1)%4)
- return {avatar,name:r.displayName,role:id==='home'?'学习计划':r.nickname?r.name:''}
+ return {avatar,name:r.displayName,role:id==='home'?'学习管理助手':r.nickname?r.name:''}
 }
 const av=(id,size=37)=>face(identity(id).avatar,size)
 function stateOf(id){
@@ -223,10 +225,10 @@ function stateOf(id){
  if(r.preparation?.phase==='running')return '正在制定学习计划…'
  if(r.mute)return '已静音'
  if(S.watch?.k===id)return S.watch.paused?'跟课已暂停':'正在跟课'
- if(id==='home')return S.proposal?'在等你确认调整':'统筹学习时间和考试节点'
+ if(id==='home')return S.proposal&&!S.proposal.automatic?'有一份学习安排建议':'跟进目标与学习进度'
  if(r.quiz)return r.quiz.stage?'等你再试一次':'等你独立作答'
  if(r.reviews.length)return r.reviews.length+' 项待复测'
- return r.ids.length+' 份材料 · '+(r.exam?r.exam.slice(5,10)+' 考试':'未设考试时间')
+ return r.ids.length+' 份材料'+(r.exam?' · '+r.exam.slice(5,10)+' 考试':'')
 }
 function visibleMessages(room){
  if(!productionLearning())return room.messages
@@ -259,7 +261,7 @@ function roster(){
  $('roster').innerHTML=ids.filter(i=>!S.rooms[i].archive).map(person).join('')+
  (closed.length?`<details id="archives" ${opened?'open':''}><summary>归档课程 · ${closed.length}</summary>${closed.map(person).join('')}</details>`:'')+
  (ids.length?'':'<p class="note center">没有匹配的会话或消息</p>')
- $('nav').innerHTML=`<button class="nav" onclick="togglePanel('plan')">${ico('ListChecks',20)}学习计划<span>${S.proposal?'有待确认方案':''}</span></button>
+ $('nav').innerHTML=`<button class="nav" onclick="togglePanel('plan')">${ico('ListChecks',20)}学习计划<span>${S.proposal&&!S.proposal.automatic?'有安排建议':''}</span></button>
   ${btn('学习画像',"openPortrait()",'ChartNoAxesCombined','nav')}
   ${btn('学习记录',"togglePanel('records')",'BookMarked','nav')}
   ${btn('材料与学习空间',"run('open',{mode:'study'})",'FolderOpen','nav')}
@@ -268,9 +270,13 @@ function roster(){
 }
 function head(){
  const home=k==='home',w=S.watch,{name,role}=identity(k)
+ const starting=showWelcome()
  const switchSize=iconBtn(mini?'打开主窗口':'打开私聊小窗',"run('open',{mode:'"+(mini?'main':'mini')+"'})",'Expand')
+ const map=!home&&c.ids.length
+  ?`<button id="courseMapEntry" class="plain" aria-haspopup="dialog" onclick="courseMap()">${ico('Waypoints',17)}学习地图</button>`:''
  $('top').innerHTML=iconBtn('展开会话列表','fold()','PanelLeft','show',19)+
   `<button class="name" onclick="togglePanel('profile')" title="会话资料">${av(k,38)}<strong>${esc(name)}</strong>${role?'<span>'+esc(role)+'</span>':''}${ico('ChevronDown',15)}</button>${blank}
+  ${map}
   <button class="plain" onclick="${home?"togglePanel('plan')":"readerFile()"}" title="${home?'学习计划':'课件'}">${ico(home?'ListChecks':'FolderOpen')}<span>${home?'学习计划':'课件'}</span></button>
   <span class="vline"></span>${iconBtn('学习记录',"togglePanel('records')",'PanelRight')}${switchSize}${iconBtn('更多','more()','Ellipsis','',20)}`
  $('bar').innerHTML=w?`${esc(S.rooms[w.k].name)} · ${esc(w.paused?'暂停中':w.status)} ${btn(w.paused?'恢复':'暂停',"run('hold')",'','pill')}${btn('停止',"run('stop')",'','pill')}`:S.silent===S.today?'今日免打扰中  '+btn('恢复通知',"run('quiet')",'','pill'):''
@@ -278,25 +284,35 @@ function head(){
   $('bar').innerHTML=sampleBanner()
   document.body.classList.add('sampling')
  }
- $('msg').disabled=false;$('msg').placeholder='发消息给'+name+'…'
+ $('msg').disabled=false;$('msg').placeholder=starting?'想学什么？也可以先告诉 Mentor 你的目标…':'发消息给'+name+'…'
  paintAttachedPage()
  $('tools').innerHTML=iconBtn('添加','composerPlus()','Plus','',21)+
- `<button class="plain" onclick="${home?'planMenu()':'learnMenu()'}">${ico(home?'ListChecks':'BookOpen',16)}${home?'学习安排':'引导学习'}${ico('ChevronDown',14)}</button>
+ `${home?(starting?'':btn('推荐下一步','askMentor()','Target','plain')):`<button class="plain" onclick="learnMenu()">${ico('BookOpen',16)}引导学习${ico('ChevronDown',14)}</button>`}
  ${home?'':btn('小测','practice()','Pencil','plain')}${blank}<small id="modeStatus" role="status"></small>${iconBtn('发送','send()','ArrowUp','send',21)}
  <button id="stopReply" class="icon" aria-label="停止回复" title="停止回复" onclick="stopReply()" hidden><span></span></button>`
  paintOfficeUploads()
  resizeInput()
 }
-function planMenu(){
- dialog('学习安排',btn('安排全科时间','draft()','ListChecks','p')+btn('查看已确认课表','agenda()','Clock3')+(S.proposal?btn('查看待确认方案','review()','FileClock'):'')+btn('新建课程','enroll()','Plus')+btn('打开材料库',"run('open',{mode:'study'})",'FolderOpen'))
+async function askMentor(){
+ if(busy||pending)return
+ const topic=k==='home'?'':c.name
+ $('modal').close()
+ if(topic)await selectRoom('home')
+ if(k!=='home')return
+ dismiss()
+ const input=$('msg')
+ input.focus({preventScroll:true})
+ if(input.value.trim()||officeUploads.get(k)?.length)return
+ input.value=topic?`我想推进「${topic}」，现在先做什么？`:'结合我的学习目标和进度，我现在先做什么？'
+ return send()
 }
 function learnMenu(){
  const goal=!S.sample&&!c.archive?btn('调整学习目标','learningGoal()','Target'):''
- dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+goal+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('课程本体','courseMap()','BookOpen')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'Dot 会根据你卡住的地方和近期作答调整讲解。':'连接模型后，就可以开始学习。')+'</small>')
+ dialog('引导学习',lessonButton('继续讲下一点','lesson',{},'p')+goal+btn('看课件','read()','BookOpen')+btn('小测与交互实验','practice()','Pencil')+btn('学习地图','courseMap()','Waypoints')+btn('知识点与复习','mastery()','History')+btn('本课学习画像','openPortrait(k)','ChartNoAxesCombined')+btn('学习档案','profile()','NotebookPen')+btn('跟我看窗口','follow()','Eye')+btn('考试节点','course()','Target')+'<small>'+(lessonOnline()?'Dot 会根据你卡住的地方和近期作答调整讲解。':'连接模型后，就可以开始学习。')+'</small>')
 }
 
 function composerPlus(){
- const current=k==='home'?btn('新建课程','enroll()','BookOpen'):btn('课件与跟课',"$('modal').close();togglePanel('docs')",'FolderOpen')
+ const current=k==='home'?btn('新建学习主题','enroll()','BookOpen'):btn('材料与原页',"$('modal').close();togglePanel('docs')",'FolderOpen')
  const lookup=!S.sample&&!officeUploads.get(k)?.length&&attachedPage?.room!==k
   ?btn('联网检索','insertSearch()','Search')+'<small>公开关键词会发给 Exa、arXiv 或 GitHub。Exa 限流时改用 Bing 搜索，Jina Reader 读取结果页。</small>':''
  dialog('添加',(S.sample?'':btn('添加对话附件','pickOfficeUploads()','Paperclip','p'))+lookup+current)
@@ -434,7 +450,7 @@ function rememberTimeline(details){
 
 function stampFor(at){return `<div class="stamp">${at.startsWith(S.today)?'今天':at.slice(0,10)}　${at.slice(11,16)}</div>`}
 const message=(body,extra='')=>`<div class="msg">${av(k)}<div class="words">${body}${extra}</div></div>`
-const jump=act=>({review:['查看草案','review()'],agenda:['查看课表','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['新建课程','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['安排时间','draft()'],ai:['模型设置','modelSettings()']}[act])
+const jump=act=>({review:['查看安排建议','review()'],agenda:['查看学习安排','agenda()'],reviews:['查看复测','mastery()'],read:['继续学习',"run('lesson')"],create:['导入学习材料','enroll()'],quiz:['再来一题',"run('quiz')"],draft:['问 Mentor','askMentor()'],ai:['模型设置','modelSettings()']}[act])
 
 async function followStudyReview(id){
  try{
@@ -449,28 +465,62 @@ async function followStudyReview(id){
   }
  }catch(error){info(error.message)}
 }
+function showWelcome(){
+ return k==='home'&&!S.sample&&Object.keys(S.rooms).length===1&&!c.messages.some(m=>m.mine||m.botReply)
+}
+const welcomeGoalExample='我想在一周内读懂一篇论文，每天有 30 分钟。'
+function useWelcomeGoal(){
+ if(busy||pending)return
+ const input=$('msg')
+ if(!input.value.trim()){
+  input.value=welcomeGoalExample
+  markDraft()
+ }
+ input.focus({preventScroll:true})
+ input.setSelectionRange(input.value.length,input.value.length)
+}
+function pickFirstMaterial(){
+ if(busy||pending)return
+ enroll()
+ $('file')?.click()
+}
 function welcome(){
- return `<div class="hero sheet welcome" ondragover="event.preventDefault()" ondrop="event.preventDefault();enroll(false,event.dataTransfer.files)">
-  <div class="lineup">${[1,2,3].map(i=>face(i,45)).join('')}</div>
-  <h2>今天想从哪门课开始？</h2>
-  <p>拖入同一门课的 PDF 或 PPTX，Dot 会梳理知识点，帮你安排怎么学。考试时间可以稍后再填。</p>
-  <div class="quick">${btn('导入课件','enroll()','Plus','p')}</div>
-  ${btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link')}</div>`
+ return `<section class="hero sheet welcome" aria-labelledby="welcomeTitle"
+  ondragover="event.preventDefault();this.classList.add('dragging')"
+  ondragleave="if(!this.contains(event.relatedTarget))this.classList.remove('dragging')"
+  ondrop="event.preventDefault();this.classList.remove('dragging');if(event.dataTransfer.files.length)enroll(false,event.dataTransfer.files)">
+  <div class="welcomeLead">${av('home',48)}<div>
+   <h2 id="welcomeTitle">从一份材料开始学</h2>
+   <p>Dot 陪你读材料、做练习，Mentor 帮你跟进进度。</p>
+  </div></div>
+  <ol class="welcomeSteps" aria-label="开始学习的步骤">
+   <li><span aria-hidden="true">1</span><div><b>选材料</b><small>论文或课件</small></div></li>
+   <li><span aria-hidden="true">2</span><div><b>选目标</b><small>用预设，或自己写</small></div></li>
+   <li><span aria-hidden="true">3</span><div><b>开始学</b><small>跟 Dot 学第一点</small></div></li>
+  </ol>
+  <div class="welcomeStart">${btn('导入学习材料','pickFirstMaterial()','Plus','p')}
+   <small>可拖入 PDF 或 PPTX</small>
+   ${Object.keys(S.docs).length?btn('打开已有材料',"run('open',{mode:'study'})",'FolderOpen','link'):''}
+  </div>
+  <div class="welcomeGoal"><div><b>手边没有材料？先聊聊目标</b><small>「${esc(welcomeGoalExample)}」</small></div>
+   ${btn('试填示例','useWelcomeGoal()','MessageCircle','outline')}</div>
+ </section>`
 }
 function proposal(p){
  const rows=p.plan.slice(0,3).map(t=>`<div class="line">${av(t.k,30)}<b class="cut" title="${esc(t.title)}">${esc(S.rooms[t.k].name)} · ${esc(t.title)}</b>${blank}<span class="when">${t.start.slice(5,10)===S.today.slice(5)?'今天':t.start.slice(5,10)} ${t.start.slice(-5)} – ${t.end.slice(-5)}</span></div>`).join('')
- return `<div class="sheet"><div class="minor">${ico('Clock3',16)}<b>调课建议 · ${p.plan.length} 项</b>${blank}等你确认</div>
+ return `<div class="sheet"><div class="minor">${ico('Clock3',16)}<b>学习安排建议 · ${p.plan.length} 项</b>${blank}等你确认</div>
  ${proposalSummary(p)}
- ${rows||'<p class="note">新课表里没有待学任务。</p>'}${p.plan.length>3?'<small>还有 '+(p.plan.length-3)+' 项，请展开查看完整安排。</small>':''}${gap(p)}
+ ${rows||'<p class="note">这份建议暂无待学任务。</p>'}${p.plan.length>3?'<small>还有 '+(p.plan.length-3)+' 项，可展开查看。</small>':''}${gap(p)}
  <div class="quick">${btn('对比并确认','review()','ListChecks','p')}${opBtn('保留原计划','reject',{id:p.id})}</div></div>`
 }
 function thread(scroll){
- const home=k==='home',p=home&&S.proposal,q=c.quiz
- const first=home&&Object.keys(S.rooms).length===1&&!c.messages.some(msg=>msg.mine)
+ const home=k==='home',q=c.quiz
+ const p=home&&!S.proposal?.automatic?S.proposal:null
+ const first=showWelcome(), wasWelcome=!!$('welcomeTitle')
  let prev='',html=''
- const messages=visibleMessages(c)
+ const messages=visibleMessages(c).filter(m=>!home||!m.welcome)
  for(const [i,m] of messages.entries()){
-  const action=m.action==='review'&&!S.proposal?undefined:m.practiceConcept?['再来一题','run("reviewPoint",{concept:'+JSON.stringify(m.practiceConcept)+'})']:jump(m.action)
+  const action=m.action==='review'&&(!S.proposal||home&&S.proposal.automatic)?undefined:m.practiceConcept?['再来一题','run("reviewPoint",{concept:'+JSON.stringify(m.practiceConcept)+'})']:jump(m.action)
   const last=i===messages.length-1
   if(!prev||prev.slice(0,10)!==m.at.slice(0,10)||Date.parse(m.at)-Date.parse(prev)>1800000) html+=stampFor(m.at)
   prev=m.at
@@ -497,7 +547,7 @@ function thread(scroll){
     extra+=`<div class="lessonBasis">${btn(claimId?'查看 Dot 的判断':'查看可参考的经历',open,'BookOpen','link')}</div>`
    }
   }
-  if(last&&!q&&!p&&!first&&action&&!m.lessonStep&&!m.lessonEnd&&!(c.reviews.length&&(m.practiceConcept||m.action==='reviews')))extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('课程本体','courseMap()','BookMarked','pill'):''):''}</div>`
+  if(last&&!q&&!p&&!first&&action&&!m.lessonStep&&!m.lessonEnd&&!(c.reviews.length&&(m.practiceConcept||m.action==='reviews')))extra+=`<div class="quick">${btn(...action,'ArrowRight','pill')}${m.action==='read'?btn('打开原页','read()','BookOpen','pill')+(c.ids.length>1?btn('学习地图','courseMap()','Waypoints','pill'):''):''}</div>`
   if(last&&!home&&!q&&!c.archive&&!c.preparation&&c.ids.length&&c.outline?.mode!=='wiki'&&!c.outline?.checked&&!S.sample&&m.action==='read'){
    extra+=existingPlanAction()
   }
@@ -512,7 +562,7 @@ function thread(scroll){
  if(home&&!first&&(!p||Object.values(S.rooms).some(r=>!r.archive&&(r.quiz||r.pending.length||r.reviews.length))))html+=nextAction()
  if(!home&&!q&&!c.archive)html+=returnToLesson()
  if(q)html+=message(questionCard(q))
- if(!html)html=message(home?'告诉我你今天有多少空闲时间。':'准备好后，我们从上次的位置继续。',btn(home?'安排时间':'继续讲',home?'draft()':"run('lesson')",'Play','pill'))
+ if(!html)html=message(home?'可以从你的目标和进度里挑一件现在能做的事。':'准备好后，我们从上次的位置继续。',btn(home?'推荐下一步':'继续讲',home?'askMentor()':"run('lesson')",'Play','pill'))
  const box=$('stream'),end=box.scrollHeight-box.scrollTop-box.clientHeight<70
  const old=$('blank'),focus=old&&document.activeElement===old,pos=old?.selectionStart
  const reading=thinkingPositions($('messages'))
@@ -523,7 +573,9 @@ function thread(scroll){
   bindAnswer($('blank'),q,c.answerInput)
   if(focus){$('blank').focus({preventScroll:true});$('blank').setSelectionRange(pos,pos)}
  }
- if(scroll||end){
+ if(first){
+  if(scroll||!wasWelcome)box.scrollTop=0
+ }else if(scroll||end){
   box.scrollTop=box.scrollHeight
   // A small window can show only part of a card. Start at the question,
   // or at the reason choices after submission, instead of the last button.
@@ -557,7 +609,7 @@ function showPanel(key){
  let title,body
  if(key==='plan'){
   title='学习计划'
-  body=(S.proposal?btn('查看待确认方案','review()','ListChecks','p'):'')+dashboard(ids)
+  body=dashboard(ids)+(S.proposal?btn('查看安排建议','review()','ListChecks'):'')
  }else if(key==='docs'&&!home){
   title='课件'
   const docs=c.ids.filter(i=>S.docs[i])
@@ -570,13 +622,13 @@ function showPanel(key){
  }else if(key==='profile'){
   title='会话资料'
   body=`<div class="profile center">${av(k,93)}<h2>${esc(name)} · ${esc(role)}</h2><p class="note">${esc(stateOf(k))}</p></div>${btn('修改称呼和头像','editTeacher()','Pencil')}`+
-  (home?`<div class="block">我会根据你的考试日期和空闲时间安排各科复习，调整课表前请你确认。</div>${btn('学习计划',"showPanel('plan')",'ListChecks')}${btn('桌面与提醒','prefs()','Settings')}`:
+  (home?`<div class="block">跟进学习目标与进度，帮你选一个现在可以开始的任务。</div>${btn('学习计划',"showPanel('plan')",'ListChecks')}${btn('桌面与提醒','prefs()','Settings')}`:
   `<div class="block"><b>学习偏好</b><p>${esc([c.profile.background,c.profile.style,c.profile.depth].filter(Boolean).join(' · '))}</p>${btn('编辑学习档案','profile()','Pencil','pill')}</div>
-  <div class="block"><b>课程目标</b><p>${esc(c.profile.goal||c.scope||'尚未设置')}</p><p>考试 · ${c.exam.replace('T',' ')||'未设置'}<br>首轮完成 · ${c.due||'未设置'}</p>${btn('编辑考试节点','course()','Target','pill')}</div>
-  ${btn('查看学习记录',"showPanel('records')",'BookMarked')}${btn('请 Mentor 安排时间','draft()','ListChecks')}`)
+  <div class="block"><b>学习目标</b><p>${esc(c.profile.goal||c.scope||'尚未设置')}</p><p>考试 · ${c.exam.replace('T',' ')||'未设置'}<br>首轮完成 · ${c.due||'未设置'}</p>${btn('编辑学习节点','course()','Target','pill')}</div>
+  ${btn('查看学习记录',"showPanel('records')",'BookMarked')}${btn('问 Mentor 下一步','askMentor()','Target')}`)
  }else{
   title='学习记录'
-  body=home?`<div class="dsub">各科学习进度</div>`+ids.filter(i=>!S.rooms[i].archive).map(i=>{
+  body=home?`<div class="dsub">学习主题</div>`+ids.filter(i=>!S.rooms[i].archive).map(i=>{
    const t=S.rooms[i]
    return `<button class="preview" onclick="selectRoom('${i}').then(()=>showPanel('records'))">${av(i,34)}<div>${esc(t.name)}<small>独立通过 ${t.skills.filter(s=>!s.special&&s.level>=3).length} · 待复测 ${t.reviews.length}</small></div>${ico('ChevronRight',15)}</button>`
   }).join('')+(!ids.length?btn('创建第一门课','enroll()','Plus','p'):'')+btn('计划调整记录','historyView()','History'):
@@ -634,7 +686,7 @@ $('msg').onblur=()=>{if(!busy&&!pending&&dirty)saveComposer()}
 $('search').oninput=roster
 $('modal').oncancel=e=>{if(busy||pending)e.preventDefault()}
 $('cancel').innerHTML=ico('X')
-$('barActions').innerHTML=iconBtn('新建课程','enroll()','Pencil')+iconBtn('切换会话列表','fold()','PanelLeft')
+$('barActions').innerHTML=iconBtn('新建学习主题','enroll()','Pencil')+iconBtn('切换会话列表','fold()','PanelLeft')
 document.addEventListener('keydown',e=>{
  if($('modal').open)return
  if(e.key==='Escape'){if(paneView)closeLearningPane();else dismiss()}

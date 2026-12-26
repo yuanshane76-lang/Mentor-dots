@@ -1,6 +1,7 @@
-"""Run the bundled chat UI against a temporary course and the loopback Pi test provider."""
+"""Run the bundled UI against a temporary course and the loopback model fixture."""
 import asyncio
 import json
+import os
 from pathlib import Path
 
 from playwright.async_api import async_playwright
@@ -127,7 +128,7 @@ async def run():
     try:
         case.setUp()
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
+            browser = await playwright.chromium.launch(channel=os.environ.get("MENTOR_BROWSER_CHANNEL"), headless=True)
             try:
                 output, evidence = await drive(case, browser)
             finally:

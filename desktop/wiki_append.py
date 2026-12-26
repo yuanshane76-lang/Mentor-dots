@@ -5,6 +5,7 @@ import re
 
 from course_author import _ambiguous, _distinct
 from course_graph import MAX_NODES, MAX_REFS, _LEXICON, _key, _would_cycle
+from course_path import units
 
 
 def _term(name):
@@ -133,6 +134,9 @@ def integrate(existing, generated, added):
                   objective=prior.get("objective") or result.get("objective", ""),
                   corrections=prior.get("corrections", []) + result.get("corrections", []),
                   checked=[n["id"] for n in nodes if n["id"] in checked])
+    if "studyPath" in prior or "studyPath" in result:
+        result["studyPath"] = units(dict(result, studyPath=[*prior.get("studyPath", ()), *result.get("studyPath", ())]),
+                                    mapping=mapped)
     pending = [i for i in prior.get("pendingDocs", []) if i not in added]
     if pending:
         result["pendingDocs"] = pending

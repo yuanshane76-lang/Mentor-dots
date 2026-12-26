@@ -6,6 +6,8 @@ still owns time allocation, and only the student's actual answers confer credit.
 from collections import defaultdict
 
 from course_graph import _would_cycle
+from course_path import named_topic, priorities, units
+from lesson_steps import continuation
 from portrait import build_portrait
 from teaching import LEVELS
 
@@ -70,6 +72,7 @@ def annotate(lessons, graph):
     the saved material. Preserve manual titles even for tasks on a matching page.
     """
     nodes = {n["id"]: n for n in graph["nodes"]}
+    focus = priorities(graph)
     by_page = defaultdict(lambda: defaultdict(list))
     for key, node in nodes.items():
         for ref in node["refs"]:
@@ -84,6 +87,9 @@ def annotate(lessons, graph):
         if not score:
             continue
         keys = [key for key in scores if scores[key] == score]
+        if score == 1 and focus:
+            core = sorted((key for key in keys if key in focus), key=focus.__getitem__)
+            keys = core[:1] or keys
         matched = [nodes[key] for key in keys]
         labels = "、".join(n["label"] for n in matched[:2])
         if len(keys) > 2:
@@ -116,11 +122,11 @@ def annotate(lessons, graph):
     return out
 
 
-def _locations(room, docs):
+def _locations(room, docs, graph):
     """Tasks identify the selected page range. Completing one does not make
     its page unavailable for a subsequent verification or spaced review.
     """
-    allowed = set(room.get("ids", [])) - set(room.get("excluded", []))
+    allowed = set(room.get("ids", [])) - set(room.get("excluded", [])) - set(graph.get("pendingDocs", ()))
     pages = {}
     if not room.get("archive"):
         for doc in room.get("ids", []):
@@ -128,7 +134,84 @@ def _locations(room, docs):
                 continue
             for task in docs[doc].get("tasks", []):
                 pages.setdefault((doc, task["page"]), task.get("uid", ""))
+            if graph.get("mode") == "wiki":
+                for page in range(1, docs[doc]["count"]+1):
+                    pages.setdefault((doc,page), "")
     return pages
+
+
+def _references(graph, pages):
+    return {node["id"]: [dict(ref,uid=pages[_page(ref)]) for ref in node["refs"] if _page(ref) in pages]
+            for node in graph["nodes"]}
+
+
+def _discussion(graph, room, references):
+    replies = [row for row in room.get("messages", ()) if row.get("botReply")]
+    recent = max(0, len(replies)-40)
+    discussed = []
+    for index,row in enumerate(replies):
+        ident = row.get("lessonPoint")
+        if (ident not in references and (ident or "lessonPoint" not in row) and
+                index>=recent and row.get("lessonStep") and row.get("lessonTopic")):
+            ident = named_topic(graph,row["lessonTopic"])
+        if ident in references:
+            discussed.append(ident)
+    return discussed
+
+
+def _focused(position, references, discussed):
+    here = (position.get("doc"),position.get("page"),position.get("i"))
+    exact = {ident: ref for ident,refs in references.items()
+             if (ref := next((r for r in refs if (*_page(r),r.get("line"))==here),None))}
+    # A persisted focus wins. Older rooms can recover it from their last actual
+    # lesson and matching original anchor, independently of the reading bookmark.
+    candidates = [position.get("topic"), *reversed(discussed), *exact]
+    ident = next((ident for ident in candidates if references.get(ident)),None)
+    return dict(id=ident,ref=exact.get(ident,references[ident][0])) if ident else None
+
+
+def focus(graph, room, docs):
+    if not graph or graph.get("mode")!="wiki":
+        return None
+    refs = _references(graph,_locations(room,docs,graph))
+    position = room.get("learning",{}).get("position") or {}
+    discussed = [] if refs.get(position.get("topic")) else _discussion(graph,room,refs)
+    return _focused(position,refs,discussed)
+
+
+def topic_ref(graph, room, docs, ident):
+    return next(iter(_references(graph,_locations(room,docs,graph)).get(ident,())),None)
+
+
+def _within_topic(active, refs, docs, load):
+    if not active or load is None:
+        return None
+    ref = active["ref"]
+    doc, page = _page(ref)
+    if type(ref.get("line")) is not int:
+        return None
+    step = continuation(docs[doc],load(doc),page,ref["line"])
+    if step:
+        return next((r for r in refs[active["id"]] if
+                     (r["doc"],r["page"],r.get("line"))==(doc,step["page"],step["i"])),None)
+
+
+def _next_topic(sequence, points, visited):
+    start = next((ident for ident in sequence if ident not in visited and points[ident]["eligible"]),None)
+    if not start:
+        return None
+    pending, seen = [start], set()
+    # Follow the current target's actual prerequisites before later topics.
+    while pending:
+        ident = pending.pop()
+        if ident in seen or not points[ident]["eligible"]:
+            continue
+        seen.add(ident)
+        missing = points[ident]["missing"]
+        if not missing:
+            return ident
+        pending.extend(reversed(missing))
+    return None
 
 
 def _reason(point, titles):
@@ -151,7 +234,7 @@ def _reason(point, titles):
     return "尚无应用题通过记录，先回原页学习。"
 
 
-def network(graph, room, docs, now):
+def network(graph, room, docs, now, load=None, *, finished=False):
     """Project one raw room. Never derive mastery from order, read pages,
     completed tasks, a classmate's course, a recall or a standalone drill.
     """
@@ -160,18 +243,24 @@ def network(graph, room, docs, now):
     # history retain its grades, but never queue work for an archived course.
     view = build_portrait({"subject": dict(room, archive=False)}, docs, now, {"subject": graph})
     by_id = {p["graphId"]: p for c in view["courses"] for p in c["points"] if p.get("graphId")}
-    pages = _locations(room, docs)
+    pages = _locations(room, docs, graph)
+    refs = _references(graph,pages)
+    wiki = graph.get("mode")=="wiki"
+    topic_units = {ident: unit["title"] for unit in units(graph) for ident in unit["topics"]}
+    focus = {ident:index for index,ident in enumerate(topic_units)}
     position = room.get("learning", {}).get("position") or {}
-    here = (position.get("doc"), position.get("page"), position.get("i"))
+    discussed = _discussion(graph,room,refs)
+    active = _focused(position,refs,discussed)
+    active_id = active["id"] if active else None
     points = {}
     for node in graph["nodes"]:
         key = node["id"]
         p = by_id.get(key, {})
-        available = [r for r in node["refs"] if _page(r) in pages]
+        available = refs[key]
         review = p.get("reviewRef")
         exact = next((r for r in available if review and _page(r) == _page(review)), None)
-        resume = next((r for r in available if (*_page(r), r.get("line")) == here), None)
-        ref = exact or resume or next(iter(available), None)
+        resume = active["ref"] if active_id==key else None
+        ref = (resume if wiki else exact) or exact or resume or next(iter(available),None)
         level = p.get("level", 0)
         can_review = bool(exact and p["canReview"])
         points[key] = dict(
@@ -183,20 +272,26 @@ def network(graph, room, docs, now):
             at=p.get("at", ""), reviewDue=bool(can_review and p["reviewDue"]),
             due=p.get("due", ""), intervalAt=p.get("intervalAt", ""),
             canReview=can_review, concept=p["name"] if can_review else "",
-            eligible=bool(ref), missing=[], ref={**ref, "uid": pages[_page(ref)]} if ref else None,
+            eligible=bool(ref), missing=[], ref=ref,
         )
 
+    visited = set(discussed) | {ident for ident,point in points.items() if point["verified"]}
+    if active_id is not None:
+        visited.add(active_id)
     needed = set()
     for before, after in _prerequisites(graph):
-        if not points[before]["verified"]:
+        if not points[before]["verified"] and (not wiki or before not in visited):
             points[after]["missing"].append(before)
             if points[after]["eligible"]:
                 needed.add(before)
 
+    next_core = next((ident for ident in focus if ident not in visited and points[ident]["eligible"]),None)
+    if next_core and points[next_core]["missing"]:
+        next_core = None
     choices = []
     for i, (key, point) in enumerate(points.items()):
         point["reason"] = _reason(point, titles)
-        if not point["eligible"]:
+        if wiki or not point["eligible"]:
             continue
         if point["reviewDue"]:
             rank, kind = 0, "review"
@@ -205,19 +300,40 @@ def network(graph, room, docs, now):
         elif point["level"] < 3 or point["risk"]:
             rank = 1 if key in needed else 2 if point["risk"] else 3
             kind = "verify" if point["canReview"] else "learn"
+            if rank==3 and focus and key!=next_core:
+                continue
         elif point["level"] == 3 and point["canReview"]:
             rank, kind = 4, "transfer"
         else:
             continue
-        choices.append((rank, point["due"] if rank == 0 else "", not point["current"], i, key, kind))
+        choices.append((rank, point["due"] if rank == 0 else "",
+                        focus.get(key,len(focus)) if rank == 3 else 0, not point["current"], i, key, kind))
 
     recommendation = None
-    if choices and not room.get("quiz"):
-        _, _, _, _, key, kind = min(choices)
+    can_continue = not (room.get("quiz") or finished or room.get("archive"))
+    if wiki:
+        within, key = None, None
+        if can_continue:
+            within = _within_topic(active,refs,docs,load)
+            key = active_id if within else _next_topic(focus or points,points,visited)
+        if key:
+            unit = topic_units.get(key,"")
+            reason = "接着讲这个知识点的下一小步。" if within else points[key]["reason"]
+            recommendation = dict(id=key,label=titles[key],kind="step" if within else "learn",unit=unit,
+                                  reason=reason,ref=within or points[key]["ref"],concept="",canReview=False)
+        next_core = key if key in focus and key!=active_id else None
+    elif choices and can_continue:
+        _, _, _, _, _, key, kind = min(choices)
         p = points[key]
-        recommendation = dict(id=key, label=titles[key], kind=kind, reason=p["reason"],
+        unit = topic_units.get(key, "")
+        reason = f"先抓住「{unit}」里的这个核心概念。" if unit and kind == "learn" and p["level"] == 0 else p["reason"]
+        recommendation = dict(id=key, label=titles[key], kind=kind, reason=reason, unit=unit,
                               ref=p["ref"], concept=p["concept"], canReview=p["canReview"])
+    for ident in focus:
+        points[ident]["pathState"] = ("current" if ident==active_id else "visited" if ident in visited
+                                      else "next" if ident==next_core else "locked")
     summary = {field: sum(p[field] for p in points.values())
                for field in ("verified", "mastered", "eligible", "reviewDue")}
     summary["topics"] = len(points)
-    return dict(points=points, next=recommendation, summary=summary)
+    return dict(points=points, next=recommendation, summary=summary, focus=active,
+                pathProgress=dict(active=active_id,next=next_core,visited=sum(ident in visited for ident in focus)))

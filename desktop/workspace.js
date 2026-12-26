@@ -244,7 +244,7 @@ async function openPortrait(course='home',conceptId='',learningFocus=false){
  dialog('学习画像',`<div class="folio">
   <nav id="folioNav" aria-label="课程掌握目录"></nav><article id="folioPage"></article></div>`)
  const nav=$('folioNav')
- nav.innerHTML=`<button data-course="-1">${ico('Layers3',16)}全科概览</button><small>我的课程 · ${data.courses.length}</small>`+
+ nav.innerHTML=`<button data-course="-1">${ico('Layers3',16)}学习总览</button><small>学习主题 · ${data.courses.length}</small>`+
  data.courses.map((v,i)=>`<button data-course="${i}">${S.rooms[v.k]?av(v.k,22):ico('BookOpen',17)}<span class="cut" title="${esc(v.name)}">${esc(v.name)}</span>
   ${v.summary.reviewDue?`<em>${v.summary.reviewDue} 到期</em>`:''}</button>`).join('')
  for(const el of nav.querySelectorAll('button'))el.onclick=()=>folioPage(+el.dataset.course)
@@ -268,7 +268,7 @@ function folioPage(index,learningFocus=false){
  const page=$('folioPage'), summary=group.summary
  for(const el of $('folioNav').querySelectorAll('button'))el.setAttribute('aria-current',String(+el.dataset.course===index))
  const refresh=iconBtn('刷新学习画像','openPortrait(folioData.courses[folioIndex]?.k)','RefreshCw')
- const title=subject?esc(subject.name):'全科概览'
+ const title=subject?esc(subject.name):'学习总览'
  const desc=subject?`${subject.documents} 份材料${subject.exam?'　·　'+folioTime(subject.exam)+' 考试':''}`:
  `${data.summary.courses} 门在学课程　·　${summary.documents} 份材料`
  const heading=`<div class="spread"><h1>${title}</h1><div class="row">${subject?btn('编辑偏好','folioEdit()','Pencil','pill'):''}${refresh}</div></div>

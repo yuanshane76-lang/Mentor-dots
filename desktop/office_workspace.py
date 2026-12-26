@@ -1,4 +1,4 @@
-"""Stage explicitly attached files and generated artifacts for one Pi chat turn."""
+"""Stage explicitly attached files and generated artifacts for one chat turn."""
 from base64 import b64decode
 from binascii import Error as DecodeError
 from pathlib import Path

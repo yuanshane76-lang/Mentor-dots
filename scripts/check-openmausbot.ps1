@@ -25,6 +25,9 @@ if (-not (Test-Path -LiteralPath $python)) { throw '请先按 INSTALL.md 准备 
 if (-not (Test-Path -LiteralPath (Join-Path $SourceDirectory 'node_modules'))) {
     throw '请先运行 install-openmausbot.ps1 安装运行环境。'
 }
+if ($Mode -eq 'Check' -and -not (Test-Path -LiteralPath (Join-Path $desktopDirectory 'tutor-agent\node_modules\@huiliyi37\dsh-office'))) {
+    throw '请先在 desktop 目录运行 npm ci --prefix tutor-agent，安装办公工具。'
+}
 $launch = [System.Diagnostics.ProcessStartInfo]::new()
 $launch.FileName = $python
 $launch.WorkingDirectory = $desktopDirectory
@@ -36,7 +39,7 @@ $launch.EnvironmentVariables['MENTOR_OMB_SOURCE'] = $SourceDirectory
 $launch.EnvironmentVariables['MENTOR_PILOT_OUTPUT'] = $OutputDirectory
 $launch.Arguments = switch ($Mode) {
     'Walkthrough' { '-B -X utf8 smoke_openmausbot.py' }
-    default { '-B -X utf8 -m unittest -v test_openmausbot_pilot' }
+    default { '-B -X utf8 -m unittest -v test_openmausbot_pilot test_office_agent_flow test_research test_preparation_agent' }
 }
 $verification = [System.Diagnostics.Process]::Start($launch)
 try {

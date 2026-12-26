@@ -1,16 +1,3 @@
-function preparationCoverage(sources){
- if(!sources?.length)return ''
- const files=sources.map(({doc,ranges,reason})=>`<div class="coverageFile"><small>${esc(S.docs[doc].name)} · ${esc(reason||'旧记录未保存具体原因')}</small>
-   <div class="coveragePages">${ranges.map(([first,last])=>btn(
-    first===last?'第 '+first+' 页':'第 '+first+'–'+last+' 页',
-    'readSource('+JSON.stringify({doc,page:first})+')','BookOpen','pill')).join('')}</div></div>`).join('')
- return `<details class="planCoverage">
-  <summary>部分片段未生成知识点 · 查看原因和页码</summary>
-  <small>这些页的原文已读到，其中部分片段未通过核对。已核对的内容可以继续学，点页码可打开原页。</small>
-  ${files}
- </details>`
-}
-
 // One message per upload. The Python teacher owns progress even when a WebView is hidden.
 function preparationCard(p){
  const summary=[p.added.length+' 份课件',p.pages+' 页',c.exam?c.exam.slice(5,10)+' 考试':''].filter(Boolean).join('　·　')
@@ -34,13 +21,12 @@ function preparationCard(p){
    ${retry&&lessonOnline()?`<small>重试会复用已有的核验结果，并向 ${esc(S.providerLabel)} · ${esc(S.model)} 发送剩余批次，按量计费。</small>`:''}${skipped}</section>`
  }
  const proposed=S.proposal,rows=(proposed?.plan||S.plan).filter(t=>t.k===k)
- const minutes=rows.reduce((total,t)=>total+t.minutes,0),days=new Set(rows.map(t=>t.start.slice(0,10)))
  const gap=proposed?.gaps?.[k]||0, first=rows[0]
  const start=c.opening
- const timing=first?(first.start.startsWith(S.today)?'今天':first.start.slice(5,10))+' '+first.start.slice(11,16):''
- const meta=[summary,c.outline?.mode==='wiki'&&c.outline.topics?c.outline.topics+' 个知识点':'',days.size?days.size+' 天':'',minutes?'共 '+minutes+' 分钟':''].filter(Boolean)
+ const timing=first&&!proposed?.automatic?(first.start.startsWith(S.today)?'今天':first.start.slice(5,10))+' '+first.start.slice(11,16):''
+ const meta=[summary,c.outline?.mode==='wiki'&&c.outline.topics?c.outline.topics+' 个知识点':''].filter(Boolean)
  const canRetry=['failed','stopped'].includes(p.phase)&&S.model&&!S.sample
- const heading=p.phase==='failed'?'在线备课未完成':proposed&&first?'学习计划已生成':proposed&&gap?'需要调整学习时间':first?'已安排学习时间':'课件已整理'
+ const heading=p.phase==='failed'?'在线备课未完成':start?'学习路径已整理':'材料已整理'
  let opening='',primary=''
  if(start){
   const source=(S.docs[start.doc]?.name||'课件')+' · 第 '+start.page+' 页'
@@ -49,22 +35,21 @@ function preparationCard(p){
   const question=start.review?start.concept:productionLearning()?start.title||'开始这一节':start.question
   opening=`<div class="firstClass"><small>${esc(source)}</small>
    <b>${esc(start.missing?'本段缺少可核对的正文，请先看原页。':question)}</b>
-   ${start.missing?'':`${reason?`<p>${esc(reason)}</p>`:''}<small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`}</div>`
+   ${start.missing?'':`${reason?`<p>${esc(reason)}</p>`:''}${start.minutes?`<small>${start.review?'复测':'本节'}约 ${start.minutes} 分钟${timing&&!start.target?'　·　'+(proposed?'建议 ':'已安排 ')+esc(timing):''}</small>`:''}`}</div>`
   primary=start.missing?btn('打开原页','readSource('+JSON.stringify({doc:start.doc,page:start.page})+')','BookOpen','p'):
-    (start.review?opBtn:lessonButton)(start.review?'开始复测':'开始学习','startPrepared',{uid:start.uid,job:p.id},'p')
+    (start.review?opBtn:lessonButton)(start.review?'开始复测':'开始学习','startPrepared',
+     {uid:start.uid,job:p.id,...(start.topic?{topic:start.topic}:{})},'p')
  }
- const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('ListChecks',16)}查看课表</button>`:first?btn('查看课表','agenda()','ListChecks','pill'):btn('安排时间','draft()','ListChecks','pill')
+ const schedule=proposed?`<button id="quickSchedule" class="pill" onclick="review()">${ico('Clock3',16)}查看时间建议</button>`:first?btn('查看学习安排','agenda()','Clock3','pill'):''
  return `<section id="preparationCard" class="teachingPlan" aria-label="学习计划">
   <div class="planHeading">${ico('BookMarked',20)}<strong>${heading}</strong></div>
   <small>${esc(meta.join('　·　'))}</small>
   ${p.summary&&(p.goalRevision??0)===(c.goalBrief?.revision??0)?`<p class="bodyText">${lessonMarkup(p.summary)}</p>`:''}
   ${c.goalBrief?.text?`<section class="planGoal"><b>${esc(c.goalBrief.text)}</b><small>${esc(c.goalBrief.finish_condition)}</small></section>`:''}
   ${opening}
-  ${gap?`<p class="timeGap">截止前还有 ${gap} 分钟未排入，可请 Mentor 调整学习时间。</p>`:''}
-  ${p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
-  ${preparationCoverage(p.coverage)}
-  <div class="quick">${primary}${productionLearning()&&!first&&!proposed?'':schedule}${btn('课程本体','courseMap()','','pill')}${!S.sample&&!c.archive?btn('调整学习目标','learningGoal()','Target','pill'):''}</div>
-  ${proposed&&start?`<small>${S.version?'已确认课表保持不变。':'可以直接学习。'}确认安排后，你会按时收到提醒。</small>`:''}
+  ${gap&&!proposed?.automatic?`<p class="timeGap">截止前还有 ${gap} 分钟待安排。</p>`:''}
+  ${p.phase!=='ready'&&p.reason?`<small class="planFallback">${esc(p.reason)}</small>`:''}
+  <div class="quick">${primary}${btn('学习地图','courseMap()','Waypoints','pill')}${!S.sample&&!c.archive?btn('调整学习目标','learningGoal()','Target','pill'):''}${schedule}</div>
   ${canRetry?`<div class="planFoot"><small>重试将重新发送本次所选课件正文至 ${esc(S.providerLabel)} · ${esc(S.model)}，按量计费。</small>${btn('重试备课','retryTeachingPlan()','','pill')}</div>`:''}
   ${skipped}</section>`
 }

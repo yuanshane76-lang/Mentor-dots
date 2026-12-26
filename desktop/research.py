@@ -24,7 +24,7 @@ def may_search(text):
 
 
 def public_lookup(text, previous=False):
-    """Fast path for explicit lookups. Pi can also choose the search Skill in free chat."""
+    """Fast path for explicit lookups. An ordinary turn can also select the search Skill."""
     if not may_search(text):
         return False
     return bool(re.search(
@@ -167,6 +167,7 @@ def _public_query(value):
 
 class ResearchTools(TaskTools):
     name = "Mentor-dots public research"
+    tool_names = frozenset(LABELS)
 
     def __init__(self):
         self.sources = []
@@ -265,7 +266,7 @@ class ResearchTools(TaskTools):
                 if len(result) >= 5:
                     break
             summary = f"找到 {len(result)} 条公开来源" if result else "没有找到可核实的结果"
-            return dict(results=result, summary=f"{via} · {summary}")
+            return dict(results=result, summary=f"{via} · {summary}", subject=query)
         except ValidationError:
             raise
         except HTTPError as exc:

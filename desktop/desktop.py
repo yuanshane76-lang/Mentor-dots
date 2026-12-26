@@ -17,6 +17,7 @@ from bot_manager import BotManager, INTERACTIVE
 from course_author import BatchOutputError
 from model_settings import ModelRequestError
 from follow import Watch,choices
+from maus_worker import OpenMausWorker, installed_source
 import local_reset
 import win32gui
 import win32con
@@ -33,21 +34,17 @@ MINI_TITLE = "Mentor-dots · 学习对话"
 class Desktop(Studio):
     def __init__(self, home=HOME, enable=True, *, local_testing=False, openmaus_source=None, learning_review=False):
         if home == HOME and enable and not local_testing and openmaus_source is None:
-            from maus_worker import installed_source
             openmaus_source = installed_source()
         super().__init__(home,enable)
         from step_advice import Coaching
         self._coach=Coaching()
         self.require_ai = enable and not local_testing
         self._school=School(self._library, ai_only=self.require_ai,review=bool(openmaus_source or learning_review))
-        runtime = None
-        if openmaus_source:
-            from maus_worker import OpenMausWorker
-            def name_for(k):
-                room=self._school.call("get",{"k":k})["rooms"].get(k)
-                return room["displayName"] if room else "课程 Dot"
-            runtime = OpenMausWorker(openmaus_source, home / "runtime-logs", name_for)
-        self._bots = BotManager(self, runtime)
+        def name_for(k):
+            room = self._school.call("get", {"k": k})["rooms"].get(k)
+            return room["displayName"] if room else "课程 Dot"
+
+        self._bots = BotManager(self, OpenMausWorker(openmaus_source, home / "runtime-logs", name_for))
         from course_builder import CourseBuilder
         self._builder=CourseBuilder(self._school,self.model_status,self._sender,self._vision_route)
         from syllabus import Review

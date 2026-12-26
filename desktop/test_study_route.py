@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 import unittest
 
+import course_path
 import faculty
 import materials
 import school
@@ -177,6 +178,89 @@ class StudyRoute(unittest.TestCase):
         self.assertIsNone(self.network()["next"])
         tasks = school.tasks(self.room, self.docs)
         self.assertEqual(study_route.annotate(tasks, self.graph), tasks)
+
+    def test_main_path_outranks_an_unverified_bookmark_and_can_teach_unscheduled_pages(self):
+        self.graph.update(mode="wiki", edges=[], studyPath=[
+            dict(title="术语与范围", outcome="用自己的话说出样本空间。", topics=["S", "P"]),
+        ])
+        self.room["learning"]["position"] = dict(doc="A", page=1, i=1)
+        self.docs["B"]["tasks"] = self.docs["B"]["tasks"][1:]
+        net = self.network()
+        self.assertTrue(net["points"]["J"]["current"])
+        self.assertEqual(net["next"]["id"], "S")
+        self.assertEqual((net["next"]["ref"]["page"], net["next"]["ref"]["uid"]), (1,""))
+        self.assertEqual(net["summary"]["verified"], 0)
+        self.assertEqual(study_route.order(self.graph), [])
+        self.assertEqual(net["pathProgress"],dict(active="J",next="S",visited=0))
+        self.assertEqual([net["points"][i]["pathState"] for i in ("S","P")], ["next","locked"])
+        self.room["messages"].append(dict(botReply=True,lessonPoint="S"))
+        net = self.network()
+        self.assertEqual(net["pathProgress"],dict(active="S",next="P",visited=1))
+        self.assertEqual([net["points"][i]["pathState"] for i in ("S","P")], ["current","next"])
+        self.assertEqual(net["summary"]["verified"], 0)
+        self.room["excluded"] = ["B"]
+        self.assertEqual(self.network()["next"]["id"], "P")
+
+    def test_reply_marks_only_the_named_concept_without_changing_reading_position(self):
+        before = dict(doc="A",page=1,i=1)
+        query = dict(op="chat",question="能讲讲条件概率吗？")
+        self.assertEqual(course_path.discussion_point(self.graph,query,before,"条件概率的分母","先缩小样本空间。"),"P")
+        self.assertIsNone(course_path.discussion_point(self.graph,dict(op="chat",question="你能帮我做什么？"),
+                                                       before,"可以帮你学习","例如讲条件概率。"))
+        self.assertEqual(before,dict(doc="A",page=1,i=1))
+
+    def test_prerequisite_does_not_unlock_later_path_points(self):
+        self.graph.update(mode="wiki", studyPath=[dict(title="概率", outcome="解释不同的概率。", topics=["P", "J"])])
+        net = self.network()
+        self.assertEqual(net["next"]["id"], "S")
+        self.assertIsNone(net["pathProgress"]["next"])
+        self.assertEqual([net["points"][ident]["pathState"] for ident in ("P", "J")], ["locked", "locked"])
+
+    def test_continuation_stays_on_a_grounded_step_then_follows_the_path(self):
+        self.pages["A"] = [["条件概率", "先确定已经发生的事件。", "这一行属于其他主题。", "联合概率"]]
+        self.graph.update(mode="wiki", edges=[], studyPath=[dict(title="概率", outcome="", topics=["P", "J"])])
+        self.conditional["refs"].append(dict(doc="A",page=1,line=1,quote=self.pages["A"][0][1]))
+        self.joint["refs"][0]["line"] = 3
+        self.room["bookmark"] = dict(doc="B",page=1,uid="B-0")
+        self.room["learning"]["position"] = dict(doc="A",page=1,i=0,topic="P")
+        self.room["messages"].append(dict(botReply=True,lessonPoint="J"))
+        plan = study_route.network(self.graph,self.room,self.docs,self.now,self.pages.__getitem__)
+        self.assertEqual(plan["focus"]["id"],"P")
+        self.assertEqual((plan["next"]["id"],plan["next"]["kind"],plan["next"]["ref"]["line"]),("P","step",1))
+        self.assertIsNone(plan["pathProgress"]["next"])
+        self.room["messages"].clear()
+        self.room["learning"]["position"]["i"] = 1
+        plan = study_route.network(self.graph,self.room,self.docs,self.now,self.pages.__getitem__)
+        self.assertEqual((plan["next"]["id"],plan["next"]["ref"]["line"]),("J",3))
+        self.assertEqual(plan["summary"]["verified"],0)
+        self.assertEqual(self.room["bookmark"]["doc"],"B")
+
+    def test_old_lesson_titles_keep_their_visual_trail_after_new_discussion(self):
+        self.graph.update(mode="wiki", edges=[], studyPath=[dict(title="概率", outcome="", topics=["P", "J", "S"])])
+        self.room["messages"].extend([
+            dict(botReply=True, lessonStep=True, lessonTopic="条件概率的分母"),
+            dict(botReply=True, lessonTopic="联合概率"),
+            dict(botReply=True, lessonPoint="S"),
+        ])
+        net = self.network()
+        self.assertEqual(net["pathProgress"], dict(active="S", next="J", visited=2))
+        self.assertEqual(net["points"]["P"]["pathState"], "visited")
+        self.assertEqual(net["summary"]["verified"], 0)
+
+    def test_original_sections_group_batches_and_put_an_abstract_metric_with_results(self):
+        pages = [["Abstract", "检验指标", "核心方法"],
+                 ["1 Introduction", "研究背景", "2 Model Architecture", "组件介绍"],
+                 ["3 Results", "结果说明", "References"]]
+        features = [node("M", "检验指标", ("A", 1, 1, "检验指标")),
+                    node("C", "核心方法", ("A", 1, 2, "核心方法")),
+                    node("D", "组件介绍", ("A", 2, 3, "组件介绍")),
+                    node("R", "结果说明", ("A", 3, 1, "结果说明"))]
+        features[0]["chapter"] = "评价指标"
+        original = dict(nodes=features, edges=[])
+        path = course_path.derive(original, [(dict(id="A", goal="overview"),pages)])
+        self.assertEqual([unit["title"] for unit in path], ["问题与动机", "模型架构", "主要结果"])
+        self.assertEqual([unit["topics"] for unit in path], [["C"], ["D"], ["M","R"]])
+        self.assertEqual(original["edges"], [])
 
 
 if __name__ == "__main__":

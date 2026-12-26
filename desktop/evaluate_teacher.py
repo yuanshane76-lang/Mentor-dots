@@ -57,7 +57,7 @@ def evaluate(connection, count, output):
                 ("chat",dict(text="还是没懂，自由和取值为 0 有什么区别？换个例子。")),
                 ("quiz",{}),
                 ("chat",dict(text="我想先把三个位置都写成0，这样算还没决定吗？先提示我。")),
-                ("chat",dict(text="我今晚只有四十分钟，能帮我告诉班主任吗？")),
+                ("chat",dict(text="我今晚只有四十分钟，能请 Mentor 帮我调整日程吗？")),
                 ("handoff",{}),
                 ("chat",dict(text="昨天我卡在哪里了？接着那里讲。")),
             ]

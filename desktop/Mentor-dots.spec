@@ -29,10 +29,10 @@ for skill in ('course-ppt-tutor','student-memory','concept-check','deep-inquiry'
               'learning-guardian','learning-goal-manager','multi-domain-dashboard','progress-tracker','search'):
     a.datas.append((f'mentor-skills/{skill}/SKILL.md',f'../skills/{skill}/SKILL.md','DATA'))
 a.datas.append(('mentor-skills/search/LICENSE','../skills/search/LICENSE','DATA'))
-for agent_file in ('lesson.mjs','office.mjs'):
+for agent_file in ('office_worker.mjs','office.mjs'):
     path=f'tutor-agent/{agent_file}'
     a.datas.append((path,path,'DATA'))
-# A packaged build can include Pi and its pinned Office Skill after npm ci.
+# A packaged build can include the Office tools and KaTeX after npm ci.
 if Path('tutor-agent/node_modules').is_dir():
     a.datas.extend((str(f),str(f),'DATA') for f in Path('tutor-agent/node_modules').rglob('*') if f.is_file())
 pyz = PYZ(a.pure)

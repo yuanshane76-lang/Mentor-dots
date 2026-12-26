@@ -9,6 +9,7 @@ import threading
 import time
 
 import course_author as author
+import course_path
 import page_review
 import syllabus
 from materials import check
@@ -74,6 +75,7 @@ class Session:
                 graph["warnings"].append(f"{name} · 未直接引用第 { '、'.join(absent) } 页，仍可查看原文。")
         graph.update(mode="wiki", model=self.route["model"], objective=self.objective,
                      corrections=list(self.changes.values()), calls=self.calls)
+        graph["studyPath"] = course_path.derive(graph, self.rows())
         self.draft = graph
         self.stage = "edit"
 
@@ -106,6 +108,8 @@ def edited(graph, data):
     original_ids = ids
     ids = {n["id"] for n in kept}
     result["nodes"] = kept
+    if "studyPath" in result:
+        result["studyPath"] = course_path.units(result)
     result["checked"] = [n["id"] for n in kept]
     choices = data.get("choices", [])
     suggested = result.pop("suggestions", [])

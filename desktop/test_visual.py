@@ -66,6 +66,7 @@ class TeacherUI(unittest.TestCase):
         self.assertEqual([room["avatar"] for room in rooms.values()],[0,1,2])
         self.assertEqual(rooms["home"]["displayName"], "Mentor")
         self.assertEqual(rooms["home"]["messages"][0]["text"], MENTOR_INTRO)
+        self.assertTrue(rooms["home"]["messages"][0]["welcome"])
         self.assertTrue(any(m["mine"] and m["text"] == LEGACY_INTRO for m in rooms["home"]["messages"]))
         self.assertEqual(state["proposal"]["id"], plan["id"])
         self.assertEqual(rooms[self.k]["name"],"高级运筹学")

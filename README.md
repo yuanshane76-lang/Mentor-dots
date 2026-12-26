@@ -4,12 +4,12 @@
 
 <h1 align="center">Mentor-dots</h1>
 
-<p align="center"><strong>Windows 桌面 AI 学习助手</strong><br>
-上传课件，每门课都有一个 Dot，陪你从上次卡住的地方接着学。Mentor 帮你安排各科复习时间。</p>
+<p align="center"><strong>Windows 桌面 AI 学习管理助手</strong><br>
+Mentor 跟进你的目标与进度，帮你决定下一步。导入学习材料后，Dot 陪你理解知识点、练习和复测。</p>
 
 <p align="center">
   <a href="INSTALL.md">安装与启动</a> ·
-  <a href="docs/teacher-runtime.md">教师协作架构</a> ·
+  <a href="docs/teacher-runtime.md">学习协作架构</a> ·
   <a href="docs/teacher-field-test.md">真实教学验收</a> ·
   <a href="docs/decision.md">本轮产品决策与证据</a> ·
   <a href="desktop/README.md">桌面端使用与开发</a>
@@ -17,17 +17,19 @@
 
 ![课程对话中的散点图练习](desktop/docs/teacher-plots.png)
 
-Mentor、课程 Dot、备课与后台回顾运行在 OpenMausBot 上。完成[安装步骤](INSTALL.md)后，双击 [dev.cmd](dev.cmd) 就能打开日常学习空间。更新后请先从托盘完全退出旧实例。
+Mentor、课程 Dot、备课、后台回顾、公开检索和办公文件任务都由 OpenMausBot 驱动。每轮按需加载 Skill 和 MCP 工具。安装后双击开发版启动器即可打开学习空间。更新后请先从托盘完全退出旧实例。 [安装步骤](INSTALL.md) · [开发版启动器](dev.cmd)
 
 ## 让 Dot 从上次卡住的地方接着讲
 
 在「模型设置」中启用模型后，Dot 会结合本课画像、作答记录和近期对话讲解。点「换个例子」会停在当前知识点，Dot 可以引用其他课件或提供分步演示。你可以在课程画像中更正或忘记 Dot 记录的卡点。Dot 可把时间冲突交给 Mentor，Mentor 也能请某一门课的 Dot 跟进。课表变更由你确认。在线讲解和后台跟进按模型用量计费。
 
-## 上传课件，直接从第一课开始
+## 导入学习材料，直接开始
 
-一次选好同一门课的 PDF 或 PPTX，考试时间可填可不填。点「上传并制定学习计划」后，直接进入课程 Dot 的对话。Dot 在后台梳理知识点并安排学习。可以切到其他会话，回来点「开始学习」。Mentor 建议的时间安排需要你确认才会生效。
+一次选好同一主题的 PDF 或 PPTX，考试时间选填。点「上传并制定学习计划」后，Dot 会在对话里整理知识点和学习顺序，完成后可以直接开始。
 
 提交会把本次选中课件的正文发送给上传窗口标明的模型，按量计费。[查看处理范围与费用](INSTALL.md#可选云服务)
+
+点击 Mentor 对话里的「推荐下一步」，或直接说「我现在只有 20 分钟，先做什么？」Mentor 会结合学习目标、进度和截止时间推荐一项行动。要改具体时间，可以说「帮我调整今天的学习日程，我只有 20 分钟」，再查看并确认建议。
 
 ![自编概率论示例课的学习计划，模型响应为模拟数据](desktop/docs/quick-plan.png)
 

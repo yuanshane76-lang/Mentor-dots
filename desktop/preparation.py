@@ -4,6 +4,7 @@ import re
 import uuid
 
 import course_author as author
+import course_path
 from course_builder import Session, edited
 from learning_model.policy import PRESETS, goal_preset
 from materials import check
@@ -18,10 +19,29 @@ STOPPED = "备课已停止，可以用已导入的课件重新备课。"
 # Older automatic plans saved the ranges as warning text in the course Wiki.
 _LEGACY_COVERAGE = re.compile(r"^\d+ 批结果未通过核验，相关原页仍可阅读。$")
 _LEGACY_RANGE = re.compile(r"^(.+) · 第 (\d+)–(\d+) 页所在批次的结果未通过验证。$")
+_LEGACY_SCHEDULE_NOTICE = re.compile(
+    r"(?:^|(?<=[\n。！？]))[ \t]*(?:备课完成[，,][ \t]*)?"
+    r"课表草案(?:已生成|还需|需要|由)[^。！？\n]*确认[^。！？\n]*[。！？]?"
+)
+_LEGACY_COVERAGE_NOTES = re.compile(
+    r"(?m)^\*\*仍需核对的两处\*\*[：:][ \t]*\n"
+    r"1\.[ \t]*有[ \t]*\d+[ \t]*批(?:（页）)?原文[^\n]*未核对清楚[^\n]*\n"
+    r"2\.[ \t]*"
+)
 
 
 def legacy_coverage(prep):
     return prep["phase"] == "ready" and bool(_LEGACY_COVERAGE.fullmatch(prep.get("reason", "")))
+
+
+def learning_summary(text, has_coverage=False):
+    """Project the saved teaching summary into the current conversation card."""
+    summary, removed = _LEGACY_SCHEDULE_NOTICE.subn("", text)
+    if removed:
+        summary = summary.replace("**草案概览**", "**学习路径**")
+    if has_coverage:
+        summary = _LEGACY_COVERAGE_NOTES.sub("**学习顺序**：", summary)
+    return summary.replace("因此课表只按主题顺序排列", "因此学习路径按主题组织").strip()
 
 
 def coverage(prep, docs, warnings=()):
@@ -220,11 +240,12 @@ class Teacher:
                             知识点数=len(session.nodes), 未通过核对的片段数=len(rejected_batches))
 
             wiki = None
+            shown = []
             profile = None
             draft = None
 
             def build_graph():
-                nonlocal wiki
+                nonlocal wiki, shown
                 if saved["extracted"] != total:
                     raise ValidationError("正文还有未核对的批次，请先用 review_materials 继续。")
                 if not session.nodes:
@@ -257,9 +278,11 @@ class Teacher:
                     session.calls = count
                     session.finish(graph)
                     wiki = edited(session.draft,{})
+                    shown = course_path.catalogue(wiki)
                 return dict(知识点=len(wiki["nodes"]), 有据先修关系=len(wiki["edges"]),
                             未通过核对的片段数=len(rejected_batches),
-                            首批知识点=[node["label"] for node in wiki["nodes"][:5]])
+                            可组织的知识点=[dict(编号=i, 名称=node["label"], 主题=node["chapter"],
+                                                  要点=node["summary"][:95]) for i,node in enumerate(shown,1)])
 
             def build_profile():
                 nonlocal profile
@@ -269,10 +292,15 @@ class Teacher:
                 profile = update(graph=wiki, preview="profile")
                 return profile
 
-            def draft_plan():
+            def draft_plan(units=None):
                 nonlocal draft
                 if profile is None:
                     raise ValidationError("请先调用 build_learning_profile 核对已有学习证据。")
+                if units is not None:
+                    try:
+                        wiki["studyPath"] = course_path.from_agent(units,shown)
+                    except ValueError as error:
+                        raise ValidationError(str(error)) from None
                 step("制定学习计划")
                 draft = update(graph=wiki, preview="plan")
                 return draft
@@ -305,7 +333,7 @@ class Teacher:
                 build_graph()
                 build_profile()
                 draft_plan()
-            step("保存课程本体与课表草案")
+            step("保存知识点与学习顺序")
             check_route()
             update(phase="ready", graph=wiki, invite=bool(route.get("teachers")) and not self.planner,
                    unverified=rejected_batches, summary=reply,

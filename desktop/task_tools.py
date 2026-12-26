@@ -1,4 +1,4 @@
-"""A single task's JSON-RPC/MCP surface on the existing private Pi pipe."""
+"""The JSON-RPC/MCP surface for one scoped task."""
 import json
 
 
@@ -8,6 +8,10 @@ class ValidationError(ValueError):
 
 class ToolUnavailable(ValidationError):
     """No further attempts with this tool are useful in the current turn."""
+
+
+class TurnStopped(ValueError):
+    pass
 
 
 class TaskTools:

@@ -8,13 +8,65 @@
 .exchange{font-size:13px;margin:10px 0;padding:9px 12px;background:var(--bar);border-radius:10px}
 .exchange summary,.mapNotice summary,.mapConsent summary{cursor:pointer;font-weight:600}
 .exchange[open] summary{margin-bottom:7px}
+.coverageFile{margin:9px 0}
+.coveragePages{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .reportRow{padding:9px 0;justify-content:space-between;border-top:1px solid var(--line)}
 .reportRow:last-child{padding-bottom:0}
 .reportRow div+div{text-align:right;font-variant-numeric:tabular-nums}
 #modal:has(.syllabus){width:min(930px,95%);padding:20px 23px}
+#modal[open]:has(.syllabus){display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+#modal:has(.syllabus)>#form{min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px 5px 10px;margin-inline:-5px}
+#modal:has(.syllabus)>#err:empty{display:none}
 .syllabus,.mapConsent{display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
 .syllabusTop{justify-content:space-between;flex-wrap:wrap}
 .syllabusTop strong{font-size:15px}
+.studyPath{display:grid;gap:12px;min-width:0;--point:#176846}
+.studyPathIntro{display:flex;align-items:baseline;flex-wrap:wrap;gap:7px 14px;margin-top:6px}
+.studyPathIntro h3,.studyUnit h4{margin:0}
+.studyPathIntro h3{font-size:19px}
+.studyProgress{margin-left:auto}
+.studyUnits,.studyTopics{list-style:none;margin:0;padding:0}
+.studyUnits{display:grid;gap:8px;--rail:#d3ded6;--branch-width:28px}
+.studyUnits>li{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr);align-items:start;gap:16px;min-width:0}
+.studyUnits>li::before,.studyUnits>li::after{content:"";position:absolute;left:13px;top:22px;background:var(--rail)}
+.studyUnits>li::before{width:var(--branch-width);height:1px}
+.studyUnits>li:not(:last-child)::after{bottom:-30px;width:1px}
+.studyUnits>li[data-state=current]::before{background:#56a17a;animation:studyLink .45s ease-out both;transform-origin:left}
+.studyNumber{z-index:1;display:grid;place-items:center;width:26px;height:26px;margin-top:9px;border:1px solid var(--rail);border-radius:50%;background:white;color:#62716a;font-size:12px;font-weight:650}
+.studyUnits>li[data-state=current] .studyNumber{background:var(--point);border-color:var(--point);color:white}
+.studyUnits>li[data-state=next] .studyNumber,.studyUnits>li[data-state=visited] .studyNumber{background:#e9f3ee;color:var(--point)}
+.studyUnit{display:grid;grid-template-columns:minmax(119px,.28fr) minmax(0,1fr);align-items:start;gap:6px 12px;min-width:0;padding:9px 11px;border:1px solid #e4eae6;background:#f8faf9;border-radius:11px}
+.studyUnits>li[data-state=current] .studyUnit{background:linear-gradient(110deg,#eaf6ee,#f8fcf9 73%);border-color:#9fcbaf}
+.studyUnits>li[data-state=next] .studyUnit{background:white;border-color:#bfd5c8}
+.studyUnits>li[data-state=locked] .studyUnit{border-color:transparent}
+.studyUnitHeading h4{font-size:14px;line-height:21px}
+.studyUnits>li[data-state=locked] h4{color:#5e6b63}
+#form .studyUnitHeading small{font-size:11px;color:var(--point)}
+.studyPointGoal,.studyRelated{grid-column:2;margin:2px 0 0;font-size:13px;color:#4b5752;line-height:1.5}
+.studyPointGoal{grid-row:2}
+.studyRelated,.studyAside{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px}
+.studyRelated .pill{padding:4px 8px;font-size:12px}
+.studyAside{padding:7px 10px;border-radius:9px;background:#f1f8f3}
+.studyTopics{grid-column:2;grid-row:1;display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;min-width:0}
+.studyTopics>li{position:relative;display:flex;align-items:center;gap:3px;max-width:100%}
+.studyTopics>li+li::before{content:"";position:absolute;left:-10px;top:50%;width:8px;border-top:1px solid var(--rail)}
+.studyPoint{display:inline-flex;min-width:0;align-items:center;justify-content:flex-start;gap:7px;padding:5px 9px;border:1px solid #dce5df;border-radius:999px;background:white;text-align:left;line-height:1.4;font-size:12.5px;overflow-wrap:anywhere;scroll-margin-block:10px}
+.studyPoint>span:last-child{min-width:0}
+.studyPointMark{width:7px;height:7px;flex:none;border:1px solid currentColor;border-radius:50%}
+.studyTopics>li[data-state=locked] .studyPoint{background:#f4f6f5;color:#65726b}
+.studyTopics>li[data-state=visited] .studyPoint{color:#335d48;background:#ebf4ef}
+.studyTopics>li[data-state=visited] .studyPointMark{background:currentColor}
+.studyTopics>li[data-state=next] .studyPoint{color:var(--point);border-color:#88b99b}
+.studyPoint[aria-current=step]{color:#0d5737;border-color:#5cad80;background:#e0f4e8;font-weight:650}
+.studyPoint[aria-current=step] .studyPointMark{background:#248951;animation:studyFocus .85s ease-out}
+.studyEvidence{align-self:flex-start;color:#3b6450;font-size:11px;white-space:nowrap}
+@keyframes studyFocus{0%{box-shadow:0 0 0 0 #419c67aa}100%{box-shadow:0 0 0 8px #419c6700}}
+@keyframes studyLink{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.studyPoint[aria-current=step] .studyPointMark,.studyUnits>li[data-state=current]::before{animation:none}}
+.topicIndex>summary{padding:9px 0;cursor:pointer;font-weight:600}
+.topicIndex>summary span{font-weight:400;color:var(--mute);margin-left:6px}
+.topicIndex[open]>.mapFilters{margin-bottom:8px}
+.studyPath .routeHead .p{padding:7px 11px;font-size:13px}
 .mapFilters,.mapGrid{display:grid;grid-template-columns:minmax(160px,34%) minmax(0,1fr)}
 .mapFilters{gap:7px;grid-template-columns:1.4fr 1fr .7fr}
 .mapNotice{color:#855915;background:#fcf7ec;padding:8px 12px;border-radius:8px;font-size:13px}
@@ -32,6 +84,7 @@
 #topicDetail .altNames{color:#5c6571;margin-top:2px}
 #topicDetail .edge,.mapNote{margin-top:12px;font-size:13px}
 .mapNote{background:#f1f5f3;padding:12px;border-radius:9px}
+#form .mapNote>small{margin-top:9px}
 .mapSource{padding:13px 0 0;margin-top:14px;border-top:1px solid var(--line)}
 .mapSource b{font-size:12.5px;color:#535860}
 .mapSource p{margin:7px 0 3px}
@@ -39,6 +92,10 @@
 .mapConsent pre{white-space:pre-wrap;overflow:auto;font-size:12px;max-height:25dvh;background:var(--bar);padding:9px}
 @media(max-width:640px){
  #modal:has(.syllabus){padding:14px}
+ .studyUnits>li{gap:9px}
+ .studyUnits{--branch-width:22px}
+ .studyUnit{grid-template-columns:minmax(0,1fr);gap:6px;padding:8px}
+ .studyTopics,.studyPointGoal,.studyRelated{grid-column:1;grid-row:auto}
  .mapFilters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
  #topicSearch{grid-column:1/-1}
  .mapGrid{grid-template-columns:minmax(0,1fr);grid-template-rows:32% minmax(0,1fr);height:max(280px,50dvh)}
