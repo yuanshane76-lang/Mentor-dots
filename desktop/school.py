@@ -714,7 +714,7 @@ class School:
             if not graph:
                 return
             network=study_route.network(graph,room,docs,now)
-            upcoming=network["next"] if not network["focus"] else None
+            upcoming=network["nextLesson"] if not network["focus"] else None
             if not upcoming:
                 self._openings[key]=(stamp,None)
                 return
@@ -979,7 +979,7 @@ class School:
                         agent["previous_topic"]=focused["id"]
                     target=focused
                     if direction in ("continue","start") or (direction=="stuck" and not target):
-                        target=study_view(self._study_graph(graph,c,docs))["next"]
+                        target=study_view(self._study_graph(graph,c,docs))["nextLesson"]
                         if "nextPoint" in a:
                             expected=a["nextPoint"]
                             check(isinstance(expected,dict) and target and c.get("outline",{}).get("revision")==expected.get("revision")
@@ -1223,7 +1223,7 @@ class School:
                         proposal = s["proposal"] if s["proposal"] is not previous else None
                         rows = [task for task in (proposal or {}).get("plan",[]) if task["k"]==k]
                         graph = self._study_graph(graph_for(k,c),c,docs)
-                        next_point = study_view(graph)["next"]
+                        next_point = study_view(graph)["nextLesson"]
                         draft = dict(状态="学习路径已整理",
                                      本主题任务数=len(rows), 预计学习分钟=sum(task["minutes"] for task in rows),
                                      第一项=next_point["label"] if next_point else "",

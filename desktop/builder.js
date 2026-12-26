@@ -204,16 +204,16 @@ function routeHead(v){
  const purpose=next?.kind==='learn'?v.topics.get(next.id)?.goal:''
  return `<div class="routeHead"><div><b>${next?esc(({review:'到期复测',verify:'独立检验',transfer:'变式练习',step:'接着学',learn:started?'下一点':'建议先学'})[next.kind])+' · '+esc(next.label):c.quiz?'先完成当前练习':'概念掌握进度'}</b>
  ${next?`<small>${esc(purpose||next.reason)}</small>`:a.verified?`<small>已独立验证 ${a.verified} / ${a.topics}</small>`:''}</div>
- <div class="mapButtons">${next?btn(next.canReview?'去验证':next.kind==='step'?'继续这个点':started?'学下一点':'从这里学','learnNext()','Play','p'):''}</div></div>`
+ <div class="mapButtons">${next?btn(next.kind==='review'?'开始复测':next.canReview?'去验证':next.kind==='step'?'继续这个点':started?'学下一点':'从这里学','learnNext()','Play','p'):''}</div></div>`
 }
-function learnNext(){
- const v=syllabusView,n=v.network.next
+function learnNext(n=syllabusView.network.next){
+ const v=syllabusView
  if(k!==v.owner||!n||busy||pending)return
+ if(n.canReview)return run('reviewPoint',{concept:n.concept})
  if(v.graph.mode==='wiki'){
   $('modal').close()
   return tutorLesson('lesson',{text:'继续',nextPoint:{topic:n.id,ref:n.ref,revision:v.revision}})
  }
- if(n.canReview)return run('reviewPoint',{concept:n.concept})
  return teachPoint(n.ref.doc,n.ref.page,n.ref.line,n.id)
 }
 function topicNetwork(v,n,edges){

@@ -90,7 +90,7 @@ function studyPoint(n,status){
 function startStudyPoint(i){
  const v=syllabusView,n=v.nodes[i],point=v.network.points[n.id]
  if(k!==v.owner||busy||pending||point.pathState!=='next'||!point.ref||c.quiz)return
- if(v.graph.mode==='wiki'&&v.network.next?.id===n.id)return learnNext()
+ if(v.graph.mode==='wiki'&&v.network.nextLesson?.id===n.id)return learnNext(v.network.nextLesson)
  return teachPoint(point.ref.doc,point.ref.page,point.ref.line,n.id)
 }
 async function courseMap(reset=false,focusCurrent=false){

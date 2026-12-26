@@ -82,9 +82,12 @@ class WikiPlan(unittest.TestCase):
         for level, kind, answer, reason in [(4, "transfer", "4/20", "只看触发提示的20笔"),
                                             (5, "review", "5/23", "只看触发提示的23笔")]:
             self.fx.api._school.simulated_time += timedelta(days=1, minutes=1)
-            due = self.call("courseMap")["network"]["next"]
+            network = self.call("courseMap")["network"]
+            due = network["next"]
             self.assertEqual((due["kind"], due["id"], due["concept"]),
                              ("review", self.topic, "条件概率"))
+            self.assertEqual(network["focus"]["id"], self.topic)
+            self.assertEqual((network["nextLesson"]["kind"], network["nextLesson"]["id"]), ("step", self.topic))
             draft = self.draft_plan()
             review = draft["plan"][0]
             self.assertTrue(review["review"])

@@ -253,6 +253,7 @@ def network(graph, room, docs, now, load=None, *, finished=False):
     active = _focused(position,refs,discussed)
     active_id = active["id"] if active else None
     points = {}
+    review_refs = {}
     for node in graph["nodes"]:
         key = node["id"]
         p = by_id.get(key, {})
@@ -263,6 +264,8 @@ def network(graph, room, docs, now, load=None, *, finished=False):
         ref = (resume if wiki else exact) or exact or resume or next(iter(available),None)
         level = p.get("level", 0)
         can_review = bool(exact and p["canReview"])
+        if can_review:
+            review_refs[key] = exact
         points[key] = dict(
             level=level, label=LEVELS[level], verified=level >= 3, mastered=level == 5,
             attempts=p.get("attempts", 0), independent=p.get("independent", 0),
@@ -291,11 +294,11 @@ def network(graph, room, docs, now, load=None, *, finished=False):
     choices = []
     for i, (key, point) in enumerate(points.items()):
         point["reason"] = _reason(point, titles)
-        if wiki or not point["eligible"]:
+        if not point["eligible"]:
             continue
         if point["reviewDue"]:
             rank, kind = 0, "review"
-        elif point["missing"]:
+        elif wiki or point["missing"]:
             continue
         elif point["level"] < 3 or point["risk"]:
             rank = 1 if key in needed else 2 if point["risk"] else 3
@@ -309,7 +312,7 @@ def network(graph, room, docs, now, load=None, *, finished=False):
         choices.append((rank, point["due"] if rank == 0 else "",
                         focus.get(key,len(focus)) if rank == 3 else 0, not point["current"], i, key, kind))
 
-    recommendation = None
+    next_lesson = None
     can_continue = not (room.get("quiz") or finished or room.get("archive"))
     if wiki:
         within, key = None, None
@@ -319,21 +322,23 @@ def network(graph, room, docs, now, load=None, *, finished=False):
         if key:
             unit = topic_units.get(key,"")
             reason = "接着讲这个知识点的下一小步。" if within else points[key]["reason"]
-            recommendation = dict(id=key,label=titles[key],kind="step" if within else "learn",unit=unit,
-                                  reason=reason,ref=within or points[key]["ref"],concept="",canReview=False)
+            next_lesson = dict(id=key,label=titles[key],kind="step" if within else "learn",unit=unit,
+                               reason=reason,ref=within or points[key]["ref"],concept="",canReview=False)
         next_core = key if key in focus and key!=active_id else None
-    elif choices and can_continue:
+    recommendation = next_lesson
+    if choices and can_continue:
         _, _, _, _, _, key, kind = min(choices)
         p = points[key]
         unit = topic_units.get(key, "")
         reason = f"先抓住「{unit}」里的这个核心概念。" if unit and kind == "learn" and p["level"] == 0 else p["reason"]
         recommendation = dict(id=key, label=titles[key], kind=kind, reason=reason, unit=unit,
-                              ref=p["ref"], concept=p["concept"], canReview=p["canReview"])
+                              ref=review_refs[key] if kind == "review" else p["ref"],
+                              concept=p["concept"], canReview=p["canReview"])
     for ident in focus:
         points[ident]["pathState"] = ("current" if ident==active_id else "visited" if ident in visited
                                       else "next" if ident==next_core else "locked")
     summary = {field: sum(p[field] for p in points.values())
                for field in ("verified", "mastered", "eligible", "reviewDue")}
     summary["topics"] = len(points)
-    return dict(points=points, next=recommendation, summary=summary, focus=active,
+    return dict(points=points, next=recommendation, nextLesson=next_lesson, summary=summary, focus=active,
                 pathProgress=dict(active=active_id,next=next_core,visited=sum(ident in visited for ident in focus)))
